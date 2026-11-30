@@ -2,6 +2,7 @@
 
 /* 엔진 규칙: 점검 규칙(템플릿+기준값), 추천 규칙(R1~R17), 엔진 기준값을 사용자가 직접 관리한다.
    켜기·끄기, 수준·기준값·이유 고치기, 수의사 검토 표시, 기본값 되돌리기, 변경 이력, 새 규칙 만들기, 저장 전 미리보기. */
+import { Tip } from "@/components/help/Help";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { engineApi, type RuleIn } from "@/lib/api";
 import { DISEASES, label } from "@/lib/cases";
@@ -480,6 +481,11 @@ export default function EngineRules({ token, flash }: { token: string; flash: (m
   return (
     <section className="er">
       <div className="er-intro">
+        <p className="er-legend">
+          <span>{t("수준")}<Tip term="rule_level" /></span>
+          <span>{t("출처")}<Tip term="rule_source" /></span>
+          <span>{t("검토")}<Tip text={t("수의사가 규칙 내용을 확인했다는 표시입니다. 규칙을 고치면 풀려 다시 검토하게 됩니다.")} /></span>
+        </p>
         <p>
           {t("점검·추천은 이 규칙들을 엔진이 해석해서 만듭니다. 규칙을 고치면 프로그램 편집기·추천 화면의 점검이 바로 바뀌고, 바꾼 내용은 이력에 남습니다.")}
         </p>

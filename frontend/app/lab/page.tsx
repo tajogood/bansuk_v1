@@ -1,5 +1,6 @@
 "use client";
 
+import { Tip } from "@/components/help/Help";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import LangToggle from "@/components/LangToggle";
 import NotificationBell from "@/components/NotificationBell";
@@ -148,7 +149,7 @@ function LabList({ session, isBansuk }: { session: Session; isBansuk: boolean })
       {farmId !== "" && houses.length > 0 && (
         <section className="cs-sec lb-trend">
           <div className="cs-sec-head">
-            <h2>{t("항체가 추이")}</h2>
+            <h2>{t("항체가 추이")}<Tip term="titre_group" /></h2>
             <select value={houseId} onChange={(e) => setHouseId(Number(e.target.value) || "")} aria-label={t("계사")}>
               <option value="">{t("계사 고르기")}</option>
               {houses.map((h) => (
@@ -582,7 +583,7 @@ function LabEdit({ session, id, caseId, farmId }: { session: Session; id: number
       </section>
 
       <section className="cs-sec">
-        <h2>{b.kind === "serology" ? t("항원별 역가군 분포") : t("시료별 결과")}</h2>
+        <h2>{b.kind === "serology" ? t("항원별 역가군 분포") : t("시료별 결과")}{b.kind === "serology" && <Tip term="titre_group" />}</h2>
         {b.kind === "serology" ? (
           <SeroEditor rows={b.sero} onChange={(sero) => set({ sero })} />
         ) : (

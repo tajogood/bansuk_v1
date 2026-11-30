@@ -5,6 +5,7 @@
    - 여러 줄을 골라 한꺼번에 옮기기·복제·지우기·묶기, 반복 접종 한 번에 넣기, 되돌리기/다시 하기.
    - 고치는 동안 서버 점검 엔진이 매뉴얼·일반 원칙 점검, 질병별 커버리지, 저장본과 바뀐 곳을 계속 보여 준다.
    - 저장: 초안 저장 / 확정 / 새 버전(초안·확정) — 모든 저장은 이력으로 남는다. */
+import { Tip, openHelp } from "@/components/help/Help";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, vaccinesApi } from "@/lib/api";
 import { DISEASES, label } from "@/lib/cases";
@@ -228,6 +229,9 @@ export default function ProgramWorkbench({
           <button type="button" className="pw-icon" onClick={redo} disabled={!future.length} title={t("다시 하기 (⇧⌘Z)")} aria-label={t("다시 하기")}>
             ↷
           </button>
+          <button type="button" className="ln-ghost" onClick={() => openHelp("vaccines-editor")} title={t("편집기 사용법")}>
+            ? {t("사용법")}
+          </button>
           <button type="button" className="ln-ghost" onClick={onClose}>
             {t("닫기")}
           </button>
@@ -384,15 +388,16 @@ export default function ProgramWorkbench({
                     <th className="c-sel">
                       <input type="checkbox" checked={sel.size > 0 && sel.size === rows.length} onChange={(e) => setSel(new Set(e.target.checked ? rows.map((r) => r.key) : []))} aria-label={t("모두 고르기")} />
                     </th>
-                    <th className="c-age">{t("일령")}</th>
+                    <th className="c-age">{t("일령")}<Tip term="age" /></th>
                     <th className="c-vac">{t("백신")}</th>
                     <th className="c-route">{t("경로")}</th>
-                    <th className="c-dose">{t("용량")}</th>
-                    <th className="c-grp" title={t("같은 날 한 번에 섞어 접종하거나(혼합) 쌍침·동시 접종하는 항목끼리 같은 글자(A, B…)를 붙입니다. 타임라인에서 같이 움직이고 주사 횟수를 셀 때 한 번으로 셉니다.")}>
+                    <th className="c-dose">{t("용량")}<Tip text={t("1수당 용량. 백신을 고르면 메모의 기본 용량이나 보통 쓰는 용량이 자동으로 들어갑니다. 제품 설명서가 우선입니다.")} /></th>
+                    <th className="c-grp">
                       {t("같이 접종")}
+                      <Tip term="mix_group" />
                     </th>
-                    <th className="c-win">{t("허용 ±일")}</th>
-                    <th className="c-opt">{t("조건부")}</th>
+                    <th className="c-win">{t("허용 ±일")}<Tip term="window" /></th>
+                    <th className="c-opt">{t("조건부")}<Tip term="conditional" /></th>
                     <th className="c-note">{t("메모")}</th>
                   </tr>
                 </thead>

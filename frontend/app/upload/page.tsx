@@ -1,5 +1,6 @@
 "use client";
 
+import { Tip } from "@/components/help/Help";
 import { useCallback, useEffect, useRef, useState } from "react";
 import LangToggle from "@/components/LangToggle";
 import NotificationBell from "@/components/NotificationBell";
@@ -235,6 +236,7 @@ export default function UploadPage() {
                   <input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} />
                   <span>
                     {t("앱에서 직접 입력한 날도 엑셀 값으로 덮어쓰기")}
+                    <Tip text={t("같은 날·같은 계사에 앱에서 직접 넣은 기록이 있을 때, 켜면 엑셀 값으로 바꾸고 끄면 앱 기록을 그대로 둡니다. 엑셀 칸이 비어 있으면 어느 쪽이든 지우지 않습니다.")} />
                     <small>{t("끄면 직접 입력한 날은 그대로 둡니다.")}</small>
                   </span>
                 </label>

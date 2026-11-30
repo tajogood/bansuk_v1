@@ -2,6 +2,7 @@
 
 /* 반석 계정 데스크탑 틀: 왼쪽 메뉴 + 넓은 본문 + ⌘K 빠른 이동.
    농장주 계정과 로그인 전에는 아무것도 감싸지 않는다 (농장주 입력은 휴대폰 화면). */
+import { HelpButton } from "./help/Help";
 import { useEffect, useMemo, useRef, useState } from "react";
 import LangToggle from "./LangToggle";
 import NotificationBell from "./NotificationBell";
@@ -177,6 +178,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
     { href: "/upload/", label: t("엑셀 올리기"), group: t("기록"), icon: "upload" },
     { href: `/flocks/?farm=${fid}`, label: t("계군 관리"), group: t("기록"), icon: "farm" },
     { href: "/lab/", label: t("질병 검사 결과"), group: t("기록"), icon: "lab" },
+    { href: "/help/", label: t("사용법 전체 보기"), group: t("도움말"), icon: "report" },
   ];
   const items: Item[] = !isBansuk ? farmItems : [
     { href: "/", label: t("전체 농장 현황"), group: t("현황"), icon: "home" },
@@ -188,6 +190,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
     { href: "/analysis/", label: t("데이터 분석기"), group: t("분석"), icon: "chart" },
     { href: "/report/", label: t("계군 성적 보고서"), group: t("분석"), icon: "report" },
     { href: "/admin/", label: t("계정·농장 관리"), group: t("설정"), icon: "users", hide: s.user.role !== "admin" },
+    { href: "/help/", label: t("사용법 전체 보기"), group: t("도움말"), icon: "report" },
   ].filter((i) => !i.hide);
   const active = (href: string) =>
     href === "/" ? path === "/" || (path.startsWith("/?") && !path.includes("mode=input")) : href.startsWith("/?") ? path === href : path.startsWith(href.split("?")[0]);
@@ -216,6 +219,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
           {t("찾기")}
           <kbd>⌘K</kbd>
         </button>
+        <HelpButton />
         <nav className="bs-nav">
           {groups.map((g) => (
             <div key={g} className="bs-group">

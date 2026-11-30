@@ -1,5 +1,6 @@
 "use client";
 
+import { Tip } from "@/components/help/Help";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LangToggle from "@/components/LangToggle";
 import NotificationBell from "@/components/NotificationBell";
@@ -417,6 +418,7 @@ export default function AnalysisPage() {
           {q.source === "production" && <label className="an-check">
             <input type="checkbox" checked={q.smooth} onChange={(e) => patchQ({ smooth: e.target.checked })} disabled={!["date", "age_days"].includes(q.x)} />
             {t("7일 이동평균 (날짜·일령 축)")}
+            <Tip term="moving_avg" />
           </label>}
           <div className="an-seg" role="radiogroup" aria-label={t("차트 형태")}>
             {(["line", "bar", "table"] as ChartKind[]).map((k) => (

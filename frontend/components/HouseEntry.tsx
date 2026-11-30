@@ -1,5 +1,6 @@
 "use client";
 
+import { Tip } from "@/components/help/Help";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "@/lib/i18n";
 import Keypad from "./Keypad";
@@ -188,7 +189,7 @@ export default function HouseEntry({ view, config, position, saving, onBack, onS
         {live.hasEggs ? (
           <>
             <div>
-              <span className="summary-label">{t("총 산란")}</span>
+              <span className="summary-label">{t("총 산란")}<Tip term="lay_rate" /></span>
               <strong>{live.eggs !== null ? t("{n}개", { n: num(live.eggs) }) : "–"}</strong>
             </div>
             <div>

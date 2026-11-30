@@ -2,6 +2,7 @@
 
 /* 백신프로그램 추천: 계군(또는 다음 입추 계획)을 고르면 근거(유행·혈청·농장 특성)와 규칙별 제안을 보여 주고,
    고른 제안을 반영한 일정을 미리 본 뒤 새 버전으로 만든다 (계군에 바로 적용 가능). */
+import { Tip } from "@/components/help/Help";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, vaccinesApi } from "@/lib/api";
 import { k, useLang, useT } from "@/lib/i18n";
@@ -209,7 +210,7 @@ export default function AdviceWorkbench({
             </>
           )}
           <label className="ad-field ad-grow">
-            <span>{t("기준 프로그램")}</span>
+            <span>{t("기준 프로그램")}<Tip text={t("다음 입추 계군에 쓸 프로그램의 출발점. 제안을 반영하면 이 프로그램의 새 버전이 만들어집니다.")} /></span>
             <select value={programId ?? ""} onChange={(e) => setProgramId(e.target.value ? Number(e.target.value) : null)}>
               <option value="">{t("고르세요")}</option>
               {programs.map((p) => (
@@ -248,7 +249,7 @@ export default function AdviceWorkbench({
         <div className={`ad-grid${loading ? " is-loading" : ""}`}>
           <section className="panel ad-signals">
             <div className="panel-head">
-              <h2>{t("근거")}</h2>
+              <h2>{t("근거")}<Tip term="signal" /></h2>
               <span className="cs-muted">{t("{n}건", { n: data.signals.length })}</span>
             </div>
             {data.signals.length === 0 && <p className="cs-empty">{t("지금 반영할 상황이 없습니다. 기준 프로그램을 그대로 써도 됩니다.")}</p>}

@@ -1,0 +1,778 @@
+/* 사용법(도움말) 내용: 화면별 설명·순서·요령·자주 묻는 질문, 용어집.
+   한국어·영어를 같이 적는다 (번역 사전 en.ts를 거치지 않는다). 대시보드 화면은 따로 설명하지 않는다.
+   roles: farm = 농장주 계정, staff = 수의사·연구원·관리자 계정. 비우면 둘 다. */
+
+export type L = { ko: string; en: string };
+export type Role = "farm" | "staff";
+export type HelpSection = { title: L; body?: L; steps?: L[]; roles?: Role[] };
+export type HelpTopic = {
+  id: string;
+  group: L;
+  title: L;
+  roles?: Role[];
+  /** 이 화면에서 도움말을 열면 이 주제를 먼저 보여 준다 */
+  match?: (path: string, q: URLSearchParams) => boolean;
+  summary: L;
+  sections: HelpSection[];
+  tips?: L[];
+  faq?: { q: L; a: L }[];
+  terms?: string[];
+  related?: string[];
+};
+
+const l = (ko: string, en: string): L => ({ ko, en });
+
+const G = {
+  start: l("시작하기", "Getting started"),
+  farm: l("농장 기록", "Farm records"),
+  health: l("질병·부검", "Health & necropsy"),
+  vaccine: l("백신 프로그램", "Vaccine programs"),
+  analysis: l("분석·보고서", "Analysis & reports"),
+  admin: l("설정", "Settings"),
+};
+
+const path = (p: string) => (x: string) => x === p || x === p + "/" || x.startsWith(p + "/");
+const vtab = (tab: string) => (x: string, q: URLSearchParams) => path("/vaccines")(x) && (q.get("tab") || "due") === tab;
+
+export const HELP: HelpTopic[] = [
+  {
+    id: "start",
+    group: G.start,
+    title: l("처음 쓰는 분께", "First steps"),
+    summary: l(
+      "로그인하고 메뉴를 찾아가는 방법, 알림과 화면 설정을 설명합니다. PC 화면은 왼쪽 메뉴의 '사용법', 휴대폰은 오른쪽 아래 ? 버튼을 누르면 지금 화면의 사용법이 열립니다.",
+      "How to sign in, find your way around, and use notifications and display settings. Press Help in the left menu (PC) or the ? button at the bottom right (phone) to open help for the current screen.",
+    ),
+    sections: [
+      {
+        title: l("로그인", "Signing in"),
+        steps: [
+          l("휴대폰 번호와 비밀번호(숫자)를 넣습니다.", "Enter your phone number and numeric password."),
+          l("처음 로그인할 때는 관리자에게 받은 임시 비밀번호(6자리)를 넣고, 새 비밀번호를 정합니다.", "On first sign-in, enter the 6-digit temporary password from your administrator and set a new one."),
+          l("한 번 로그인하면 그 기기에서는 다시 묻지 않습니다. 비밀번호를 잊었거나 계정이 잠기면 관리자에게 초기화·잠금 풀기를 부탁하세요.", "Once signed in, the device remembers you. If you forget the password or the account is locked, ask an administrator to reset or unlock it."),
+        ],
+      },
+      {
+        title: l("메뉴와 찾기", "Menus and search"),
+        steps: [
+          l("PC 화면은 왼쪽 메뉴에서 화면을 고릅니다. 계정 종류에 따라 보이는 메뉴가 다릅니다.", "On a PC, choose screens from the left menu. The menu depends on your account type."),
+          l("'찾기'(⌘K 또는 Ctrl+K)를 누르면 농장 이름이나 메뉴 이름으로 바로 이동할 수 있습니다.", "Press Find (⌘K or Ctrl+K) to jump straight to a farm or a menu by name."),
+          l("? 키를 누르면 지금 화면의 사용법이 열립니다 (글을 입력하는 중이 아닐 때).", "Press the ? key to open help for the current screen (when you are not typing)."),
+        ],
+      },
+      {
+        title: l("알림", "Notifications"),
+        body: l(
+          "종 모양 아이콘에 새 소식이 쌓입니다. 부검 일정 제안·확정, 부검 결과, 검사 결과 발행, 접종 일정 같은 소식을 누르면 해당 화면으로 갑니다.",
+          "New items collect under the bell icon: proposed or confirmed necropsy times, necropsy results, published lab results, vaccinations due. Click one to go to that screen.",
+        ),
+      },
+      {
+        title: l("화면 설정", "Display settings"),
+        steps: [
+          l("한국어/English 버튼으로 화면 언어를 바꿉니다.", "Switch the display language with the 한국어/English button."),
+          l("PC 화면 왼쪽 아래 '어둡게'로 어두운 화면을 쓸 수 있습니다.", "On the PC layout, use Dark at the bottom left for a dark theme."),
+          l("농장주 계정은 휴대폰 화면이 기본이고, PC에서는 'PC 화면으로 보기'로 넓게 볼 수 있습니다.", "Farm accounts default to the phone layout; on a PC choose PC view for a wider layout."),
+        ],
+      },
+    ],
+    related: ["daily-input", "cases"],
+  },
+
+  {
+    id: "daily-input",
+    group: G.farm,
+    title: l("일일 기록 입력", "Daily records"),
+    roles: ["farm", "staff"],
+    match: (x, q) => (x === "/" || x === "") && q.get("mode") === "input",
+    summary: l(
+      "계사(동)마다 하루 기록을 넣는 화면입니다. 폐사, 산란, 사료, 급수 같은 숫자를 넣으면 산란율과 수당 사료가 자동으로 계산됩니다.",
+      "Enter each house's daily figures here. Mortality, eggs, feed and water are entered as numbers; lay rate and feed per bird are calculated for you.",
+    ),
+    sections: [
+      {
+        title: l("하루 기록 넣기", "Entering a day"),
+        steps: [
+          l("날짜를 확인하고 동을 고릅니다. 동 목록에서 입력이 끝난 동은 표시가 바뀝니다.", "Check the date and choose a house. Finished houses are marked in the list."),
+          l("필수 칸(폐사, 산란 등)을 채웁니다. 칸 아래 '어제 값'을 참고하세요.", "Fill in the required fields (mortality, eggs and so on). Yesterday's value is shown under each field."),
+          l("선택 항목(온습도, 급수 등)은 비워 두어도 됩니다.", "Optional fields (temperature, humidity, water…) can be left blank."),
+          l("특이사항이 있으면 메모를 남기고 저장합니다.", "Add a note for anything unusual, then save."),
+        ],
+      },
+      {
+        title: l("저장할 때 확인", "Checks when saving"),
+        steps: [
+          l("필수 칸이 비어 있으면 어느 칸인지 알려 줍니다. '채우러 가기'나 '비운 채로 저장'을 고르세요.", "If required fields are empty you are told which ones. Choose Fill in or Save anyway."),
+          l("산란율이 100%를 넘으면 판 수·알 수를 다시 확인하라는 경고가 나옵니다.", "If lay rate goes over 100% you are asked to check the trays or egg count."),
+          l("인터넷이 끊겨도 입력은 기기에 저장되었다가 연결되면 보내집니다.", "If the connection drops, entries are kept on the device and sent when you are back online."),
+        ],
+      },
+    ],
+    tips: [
+      l("엑셀로 기록을 관리하는 농장은 '엑셀 올리기'로 한꺼번에 넣을 수 있습니다.", "Farms that keep records in Excel can load them all at once with Excel upload."),
+      l("계사·입력 항목·산란 단위는 농장마다 다르게 정해져 있습니다. 바꿔야 하면 관리자에게 요청하세요.", "Houses, fields and egg units are set per farm. Ask an administrator to change them."),
+    ],
+    terms: ["house", "flock", "age", "lay_rate"],
+    related: ["upload", "flocks"],
+  },
+
+  {
+    id: "upload",
+    group: G.farm,
+    title: l("엑셀 올리기", "Excel upload"),
+    match: (x) => path("/upload")(x),
+    summary: l(
+      "평소 쓰는 농장 엑셀 파일을 그대로 올려 생산 기록을 한꺼번에 넣습니다. 반영하기 전에 어떤 날이 새로 들어가고 어떤 날이 고쳐지는지 미리 보여 줍니다.",
+      "Upload the farm's usual Excel file to load production records in bulk. Before anything is saved you see which days will be added and which will change.",
+    ),
+    sections: [
+      {
+        title: l("올리는 순서", "How to upload"),
+        steps: [
+          l("농장을 고르고(수의사·관리자 계정) '엑셀 파일 고르기'를 누릅니다.", "Choose the farm (vet/admin accounts) and press Choose Excel file."),
+          l("파일을 읽으면 '새로 들어갈 날', '엑셀 값으로 고칠 날', '그대로 둘 날'이 나옵니다.", "After reading you see days to add, days to update from Excel, and days left as they are."),
+          l("내용을 확인하고 'N일 반영하기'를 누릅니다.", "Check the preview and press Apply N days."),
+        ],
+      },
+      {
+        title: l("규칙", "Rules"),
+        steps: [
+          l("앱에서 직접 입력한 날은 기본으로 그대로 둡니다. 덮어쓰려면 '직접 입력한 날도 덮어쓰기'를 켜세요.", "Days entered in the app are kept by default. Turn on Overwrite app-entered days to replace them."),
+          l("엑셀 칸이 비어 있으면 기존 값을 지우지 않습니다.", "Empty Excel cells never erase existing values."),
+          l("농장에 없는 계사 이름은 건너뜁니다. 계사와 계군은 엑셀로 만들지 않습니다.", "House names the farm doesn't have are skipped. Houses and flocks are never created from Excel."),
+        ],
+      },
+      {
+        title: l("되돌리기", "Undoing an upload"),
+        body: l(
+          "업로드 기록에서 '되돌리기'를 누르면 그 파일로 들어온 기록을 되돌립니다. 반영 뒤에 직접 고친 날은 되돌리지 않습니다. 원본 파일은 보관되어 '원본 받기'로 다시 받을 수 있습니다.",
+          "Press Undo in the upload history to remove what that file added. Days you edited by hand afterwards are kept. The original file is stored and can be downloaded again.",
+        ),
+      },
+    ],
+    faq: [
+      {
+        q: l("'아직 이 농장의 엑셀 양식이 등록되지 않았습니다'라고 나옵니다.", "It says no Excel format is registered for this farm."),
+        a: l("농장마다 엑셀 모양이 달라 양식을 먼저 등록해야 합니다. 관리자에게 파일 예시를 보내 주세요.", "Each farm's spreadsheet is different, so a format must be registered first. Send an example file to an administrator."),
+      },
+    ],
+    terms: ["house", "flock"],
+    related: ["daily-input", "flocks"],
+  },
+
+  {
+    id: "flocks",
+    group: G.farm,
+    title: l("계군 관리", "Flocks"),
+    match: (x) => path("/flocks")(x),
+    summary: l(
+      "계사마다 지금 키우는 계군(같은 날 들어온 닭 무리)을 등록하고, 이동·종료를 기록합니다. 일령, 백신 일정, 성적 비교가 모두 계군을 기준으로 돌아갑니다.",
+      "Register the flock in each house (birds placed on the same day) and record moves and depletion. Ages, vaccination schedules and performance comparisons all depend on flocks.",
+    ),
+    sections: [
+      {
+        title: l("입추 등록", "Registering a placement"),
+        steps: [
+          l("비어 있는 계사에서 '입추 등록'을 누릅니다.", "Press Register placement on an empty house."),
+          l("입추일, 입추 수수, 품종을 넣습니다. 부화장·계군 이름은 선택입니다.", "Enter placement date, number of birds and breed. Hatchery and flock name are optional."),
+          l("그 계사에 계군 없이 들어온 기존 기록이 있으면 자동으로 이 계군에 연결됩니다.", "Existing records for that house without a flock are linked to the new flock automatically."),
+        ],
+      },
+      {
+        title: l("계사 이동 (육성동 → 산란동)", "Moving houses (rearing → laying)"),
+        steps: [
+          l("'계사 이동'에서 옮길 계사와 옮긴 날을 고릅니다.", "In Move house, choose the new house and the move date."),
+          l("계군은 그대로 이어지므로 육성기 백신 프로그램과 산란 성적이 한 계군으로 연결됩니다.", "The flock continues, so the rearing vaccine program and laying performance stay linked."),
+          l("잘못 옮겼으면 '이동 되돌리기'로 마지막 이동을 취소합니다.", "Use Undo move to cancel the last move."),
+        ],
+      },
+      {
+        title: l("출하·종료", "Depletion"),
+        body: l(
+          "마지막 날과 이유를 적고 종료하면 계사가 비어 다음 입추를 받을 수 있습니다. 잘못 눌렀으면 지난 계군에서 '종료 취소'를 누르세요.",
+          "Enter the last day and reason to close the flock; the house becomes free for the next placement. If it was a mistake, press Undo depletion under past flocks.",
+        ),
+      },
+    ],
+    tips: [
+      l("잘못 만든 계군은 '잘못 등록한 계군 지우기'로 지웁니다. 일일 기록은 지워지지 않고 연결만 끊깁니다.", "Delete a flock created by mistake with Delete flock. Daily records stay; only the link is removed."),
+      l("계군 카드의 '백신 접종'을 누르면 그 계군의 접종 일정 화면으로 갑니다.", "Press Vaccination on a flock card to open its vaccination schedule."),
+    ],
+    terms: ["flock", "placement", "rearing_laying", "age"],
+    related: ["vaccination", "report"],
+  },
+
+  {
+    id: "cases",
+    group: G.health,
+    title: l("폐사·부검", "Mortality & necropsy"),
+    match: (x) => path("/cases")(x),
+    summary: l(
+      "폐사가 늘면 농장이 신고하고, 수의사가 부검 일정을 잡아 결과와 진단을 농장에 알리는 흐름입니다.",
+      "When mortality rises the farm reports it, a vet schedules a necropsy, and the results and diagnosis go back to the farm.",
+    ),
+    sections: [
+      {
+        title: l("폐사 신고 (농장)", "Reporting mortality (farm)"),
+        roles: ["farm"],
+        steps: [
+          l("'폐사 신고하기'를 누르고 동, 죽은 닭 수, 언제부터인지를 고릅니다.", "Press Report mortality and choose the house, number of dead birds and since when."),
+          l("보이는 증상을 모두 고르고, 하실 말씀과 사진을 더합니다 (선택).", "Select all symptoms you see, and add comments and photos (optional)."),
+          l("신고하면 수의사가 확인하고 부검 시간을 제안합니다. 알림이 오면 가능한 시간을 눌러 고르세요.", "A vet reviews the report and proposes necropsy times. When notified, tap the time that suits you."),
+        ],
+      },
+      {
+        title: l("일정 잡기 (수의사)", "Scheduling (vet)"),
+        roles: ["staff"],
+        steps: [
+          l("'확인해 주세요'의 새 신고를 열어 이 계사의 최근 폐사·산란 그래프를 봅니다.", "Open a new report under Needs attention and look at the house's recent mortality and lay chart."),
+          l("가능한 시간을 1~3개 보내면 농장이 하나를 고릅니다. 전화로 정했으면 '첫 시간으로 바로 확정'을 씁니다.", "Send 1–3 possible times for the farm to choose from, or confirm the first time right away if agreed by phone."),
+          l("전화로 받은 신고는 '전화로 받은 신고 대신 등록'으로 넣습니다.", "Register phone reports with Register on the farm's behalf."),
+        ],
+      },
+      {
+        title: l("부검 결과와 진단 (수의사)", "Results and diagnosis (vet)"),
+        roles: ["staff"],
+        steps: [
+          l("부검 수수, 장기별 소견(장기를 누르고 소견 고르기), 의심 질병, 의뢰한 검사를 적습니다.", "Record birds examined, findings by organ (click an organ, pick findings), suspected diseases and tests requested."),
+          l("'소견 요약'과 '권고'는 농장에 보이고, '내부 메모'는 보이지 않습니다.", "Summary and Recommendations are visible to the farm; Internal note is not."),
+          l("결과를 저장하면 농장에 알림이 갑니다. 검사 결과까지 보고 '최종 진단'을 정합니다.", "Saving the result notifies the farm. Set the Final diagnosis once lab results are in."),
+        ],
+      },
+    ],
+    tips: [
+      l("고병원성 조류인플루엔자가 의심되면 즉시 가축방역기관(1588-9060)에 신고해야 합니다.", "If highly pathogenic avian influenza is suspected, report to the animal disease authority (1588-9060) immediately."),
+      l("최종 진단은 유행 질병 통계와 부검 사진 학습에 쓰입니다.", "Final diagnoses feed the outbreak statistics and photo training."),
+    ],
+    terms: ["final_dx", "case_stage"],
+    related: ["lab", "photos", "epidemic"],
+  },
+
+  {
+    id: "lab",
+    group: G.health,
+    title: l("질병 검사 결과", "Lab results"),
+    match: (x) => path("/lab")(x),
+    summary: l(
+      "혈청 항체가(ELISA·HI)와 PCR 같은 검사 결과를 입력하고 농장에 발행합니다. 농장은 발행된 결과와 항체가 추이를 봅니다.",
+      "Enter serology (ELISA, HI) and PCR results and publish them to farms. Farms see published results and antibody trends.",
+    ),
+    sections: [
+      {
+        title: l("결과 입력 (수의사·연구원)", "Entering results (staff)"),
+        roles: ["staff"],
+        steps: [
+          l("'결과 입력'을 누르고 농장·계사, 시료 채취일, 검사 종류를 고릅니다. 부검에서 의뢰한 검사면 부검 건을 연결합니다.", "Press Enter result and choose farm, house, sampling date and test type. Link the necropsy case if it was requested there."),
+          l("혈청 검사는 항원마다 역가군(0~18)별 마리 수를 넣습니다. 평균은 자동 계산됩니다.", "For serology enter the number of birds in each titre group (0–18) per antigen. The mean is calculated."),
+          l("PCR 등은 시료마다 결과와 값(Ct 등)을 넣습니다.", "For PCR and similar tests, enter the result and value (Ct etc.) per sample."),
+          l("저장하면 '작성 중'으로 남고 농장에는 아직 안 보입니다.", "Saving keeps it as a draft; the farm cannot see it yet."),
+        ],
+      },
+      {
+        title: l("발행", "Publishing"),
+        roles: ["staff"],
+        body: l(
+          "결과 화면에서 '발행하고 농장에 알리기'를 누르면 농장에 보이고 알림이 갑니다. 발행한 결과를 고치면 농장에 '수정됨' 알림이 갑니다.",
+          "Press Publish and notify farm on the result to make it visible and send a notification. Editing a published result sends an Updated notification.",
+        ),
+      },
+      {
+        title: l("항체가 추이", "Antibody trends"),
+        body: l(
+          "계사를 고르면 항원별 평균 역가군이 일령에 따라 어떻게 바뀌었는지 그래프로 봅니다. 백신 접종 효과와 야외감염을 확인할 때 씁니다.",
+          "Choose a house to chart each antigen's mean titre group by age. Use it to check vaccine response and field infection.",
+        ),
+      },
+    ],
+    tips: [
+      l("표준 입력 양식(엑셀)을 받아 채워 올리면 여러 결과를 한꺼번에 넣을 수 있습니다.", "Download the standard Excel template, fill it in and upload it to enter many results at once."),
+      l("'질병 (유행 질병 집계용)'을 고르면 최근 유행 질병 화면에 반영됩니다.", "Choosing the Disease field counts the result in the outbreak screen."),
+    ],
+    terms: ["titre_group", "maternal", "field_infection"],
+    related: ["cases", "epidemic", "vaccines-advice"],
+  },
+
+  {
+    id: "epidemic",
+    group: G.health,
+    title: l("최근 유행 질병", "Recent outbreaks"),
+    match: (x) => path("/epidemic")(x),
+    summary: l(
+      "부검 최종 진단과 검사 결과를 모아 최근 어떤 질병이 어디서 늘고 있는지 보여 줍니다. 농장 이름은 보이지 않습니다.",
+      "Combines final necropsy diagnoses and lab results to show which diseases are rising and where. Farm names are not shown.",
+    ),
+    sections: [
+      {
+        title: l("보는 법", "Reading the screen"),
+        steps: [
+          l("위에서 기간(최근 N일)과 지역을 고릅니다.", "Choose the period (last N days) and region at the top."),
+          l("질병 카드는 발생 건수, 직전 기간 대비 변화, 주별 발생을 보여 줍니다.", "Disease cards show case counts, change against the previous period, and weekly cases."),
+          l("지도의 원을 누르면 그 지역만 봅니다. 지도를 한 번 누르면 휠로 확대할 수 있습니다.", "Click a circle on the map to filter to that region. Click the map once to zoom with the wheel."),
+        ],
+      },
+    ],
+    tips: [l("여기서 잡힌 유행은 백신 프로그램 추천의 근거(상황 신호)로 자동으로 쓰입니다.", "Outbreaks found here are used automatically as evidence (situation signals) for vaccine program recommendations.")],
+    terms: ["final_dx", "signal"],
+    related: ["vaccines-signals", "cases"],
+  },
+
+  {
+    id: "photos",
+    group: G.health,
+    title: l("부검 사진 태깅", "Necropsy photo tagging"),
+    roles: ["staff"],
+    match: (x) => path("/photos")(x),
+    summary: l(
+      "부검 사진에서 장기 영역을 그리고 소견을 달아, 장기·병변 자동 인식 모델을 학습시킬 데이터를 만듭니다.",
+      "Outline organs on necropsy photos and add findings to build training data for automatic organ and lesion recognition.",
+    ),
+    sections: [
+      {
+        title: l("태깅 순서", "Tagging"),
+        steps: [
+          l("'첫 사진부터 태깅 시작'을 누르거나 목록에서 사진을 고릅니다.", "Press Start tagging or pick a photo from the list."),
+          l("'윤곽 그리기'로 장기 둘레를 한 번에 그리거나 점을 찍고 첫 점을 다시 눌러 닫습니다.", "Use Draw outline to trace an organ in one stroke, or click points and click the first point to close."),
+          l("어떤 장기인지 고르고 그 장기의 소견을 고릅니다.", "Choose which organ it is and its findings."),
+          l("사진의 질병(수의사 판단)을 고르고 '완료하고 다음 사진'을 누릅니다.", "Set the photo's disease (vet's judgement) and press Done and next."),
+        ],
+      },
+      {
+        title: l("자동 표시", "Automatic outlines"),
+        body: l(
+          "장기마다 확인된 영역이 충분히 모이면 자동 인식을 켤 수 있습니다. 자동 표시는 '맞음'으로 확인하거나 '틀림'으로 지워야 완료됩니다.",
+          "Once enough confirmed outlines exist per organ, automatic recognition can be turned on. Automatic outlines must be confirmed or deleted before a photo is done.",
+        ),
+      },
+    ],
+    tips: [
+      l("단축키: D 그리기, Enter 윤곽 닫기, Esc 취소, Delete 영역 지우기.", "Shortcuts: D draw, Enter close outline, Esc cancel, Delete remove area."),
+      l("흐리거나 장기가 안 보이는 사진은 '건너뛰기'로 학습에서 뺍니다.", "Skip blurry photos or ones with no visible organs; they are left out of training."),
+    ],
+    related: ["cases"],
+  },
+
+  {
+    id: "vaccination",
+    group: G.vaccine,
+    title: l("계군 백신 접종", "Flock vaccination"),
+    match: (x) => path("/vaccination")(x),
+    summary: l(
+      "계군 하나의 접종 일정과 기록을 봅니다. 적용한 백신 프로그램에서 접종일이 자동으로 계산되고, 접종하면 기록을 남깁니다.",
+      "See one flock's vaccination schedule and records. Dates are calculated from the applied program; record each vaccination when it is done.",
+    ),
+    sections: [
+      {
+        title: l("프로그램 적용", "Applying a program"),
+        roles: ["staff"],
+        steps: [
+          l("'프로그램 적용'에서 확정된 프로그램 버전을 고르고 적용 시작일과 이유를 적습니다.", "In Apply program, choose a published program version, the start date and a reason."),
+          l("입추일 + 일령으로 접종 예정일이 만들어집니다.", "Due dates are placement date + age in days."),
+          l("바꾸면 '프로그램 변경 이력'에 남습니다.", "Changes are kept in the program change history."),
+        ],
+      },
+      {
+        title: l("접종 기록", "Recording vaccinations"),
+        steps: [
+          l("일정에서 백신을 누르고 접종일, 경로, 수수, 로트 번호를 적어 저장합니다.", "Click a vaccine in the schedule and record date, route, birds and lot number."),
+          l("프로그램에 없는 접종은 '프로그램 밖 접종 추가'로 넣습니다.", "Add vaccinations not in the program with Add off-program vaccination."),
+          l("조건부 항목은 조건(예: 유행 시)에 맞을 때만 접종합니다. 밀림·알림에서 빠집니다.", "Conditional items are only given when their condition applies (e.g. during an outbreak). They are not counted as overdue."),
+        ],
+      },
+    ],
+    tips: [l("'백신프로그램 변경 제안'이 보이면 '추천 보기'를 눌러 근거와 제안을 확인하세요.", "If Program change suggestions appear, press View suggestions to see the evidence.")],
+    terms: ["program_version", "conditional", "mix_group", "age"],
+    related: ["vaccines-due", "vaccines-advice", "flocks"],
+  },
+
+  {
+    id: "vaccines-due",
+    group: G.vaccine,
+    title: l("접종 일정 (전체)", "Vaccination schedule"),
+    roles: ["staff"],
+    match: vtab("due"),
+    summary: l(
+      "모든 농장의 밀린 접종, 이번 주 접종, 앞으로 N일 접종을 한눈에 봅니다.",
+      "See overdue, this week's and upcoming vaccinations across all farms.",
+    ),
+    sections: [
+      {
+        title: l("쓰는 법", "Using it"),
+        steps: [
+          l("'밀린 접종'부터 확인합니다. 예정일이 지나도 기록이 없는 접종입니다.", "Check Overdue first: vaccinations past their due date with no record."),
+          l("달력이나 목록으로 볼 수 있습니다. 항목의 버튼을 누르면 그 계군의 접종 화면으로 가서 기록을 남깁니다.", "View as a calendar or a list. Use an item's button to open that flock's vaccination screen and record it."),
+          l("'접종 일정 추가'로 프로그램과 별개인 일정을 잡을 수 있습니다.", "Use Add schedule for one-off vaccinations outside a program."),
+        ],
+      },
+    ],
+    related: ["vaccination", "vaccines-programs"],
+  },
+
+  {
+    id: "vaccines-advice",
+    group: G.vaccine,
+    title: l("추천·점검", "Recommendations & checks"),
+    roles: ["staff"],
+    match: vtab("advice"),
+    summary: l(
+      "계군(또는 다음 입추 계획)을 고르면 유행 질병, 혈청 결과, 농장 특성을 근거로 프로그램 변경을 제안하고, 반영한 일정을 미리 점검해 새 버전으로 만듭니다.",
+      "Choose a flock (or a planned placement). The engine proposes program changes based on outbreaks, serology and farm traits, checks the result, and saves it as a new version.",
+    ),
+    sections: [
+      {
+        title: l("순서", "Steps"),
+        steps: [
+          l("추천 대상: '진행 중 계군' 또는 '다음 입추 계획'(입추 예정일과 기준 프로그램)을 고릅니다.", "Target: choose a current flock or a planned placement (expected date and base program)."),
+          l("왼쪽에 근거(상황 신호)와 제안이 나옵니다. 제안마다 근거 규칙과 중요도가 붙습니다.", "Evidence (situation signals) and suggestions appear on the left, each with its rule and priority."),
+          l("반영할 제안을 고르면 오른쪽 미리보기에 바뀐 일정이 테두리로 표시되고 점검 결과가 바로 나옵니다.", "Selecting suggestions previews the new schedule on the right with changes outlined, and checks it immediately."),
+          l("이유를 적고 '새 버전 만들기'를 누릅니다. '이 계군에 바로 적용'을 켜면 오늘부터 적용됩니다.", "Add a reason and press Create new version. Turn on Apply to this flock now to apply it from today."),
+        ],
+      },
+      {
+        title: l("이미 지난 일령", "Ages already passed"),
+        body: l(
+          "진행 중 계군에서 이미 지난 일령의 제안은 적용할 수 없습니다. 다음 입추 계군의 프로그램에 반영하세요.",
+          "Suggestions for ages a current flock has passed can't be applied. Use them for the next placement's program.",
+        ),
+      },
+    ],
+    tips: [l("제안의 기준값(일령, 끄기·켜기)은 '엔진 규칙' 탭에서 바꿀 수 있습니다.", "Suggestion settings (ages, on/off) can be changed in the Engine rules tab.")],
+    terms: ["signal", "maternal", "field_infection", "program_version"],
+    related: ["vaccines-signals", "vaccines-engine", "vaccines-editor"],
+  },
+
+  {
+    id: "vaccines-programs",
+    group: G.vaccine,
+    title: l("프로그램과 버전", "Programs and versions"),
+    roles: ["staff"],
+    match: vtab("programs"),
+    summary: l(
+      "백신 프로그램 목록과 각 프로그램의 버전(계보)을 봅니다. 버전마다 바뀐 곳, 이유, 적용 계군의 산란 성적을 비교할 수 있습니다.",
+      "Browse vaccine programs and each program's versions. Compare what changed, why, and how flocks on each version performed.",
+    ),
+    sections: [
+      {
+        title: l("버전 보기", "Viewing versions"),
+        steps: [
+          l("왼쪽 목록에서 프로그램을 고르면 버전이 v1, v2…로 나옵니다.", "Choose a program on the left to see its versions v1, v2…"),
+          l("버전을 누르면 타임라인, 이전 버전과 달라진 곳, 변경 사유, 점검 결과, 적용 계군과 산란 성적이 나옵니다.", "Click a version for its timeline, changes from the previous version, reason, checks, and the flocks using it with their lay performance."),
+          l("'저장 이력'에는 저장할 때마다의 일정이 남아 그때 일정을 열거나 최신과 비교할 수 있습니다.", "Save history keeps the schedule at every save; open it or compare it with the latest."),
+          l("두 버전을 골라 비교하면 바뀐 곳과 질병별 접종 횟수를 나란히 봅니다.", "Pick two versions to compare changes and doses per disease side by side."),
+        ],
+      },
+      {
+        title: l("새로 만들기·고치기", "Creating and editing"),
+        steps: [
+          l("'새 프로그램'으로 빈 프로그램을, '복제해 새 프로그램'으로 다른 농장용 복사본을 만듭니다.", "New program starts empty; Fork creates a copy for another farm."),
+          l("'편집'을 누르면 편집기가 열립니다. 확정된 버전은 새 버전 초안으로 고칩니다.", "Edit opens the editor. Published versions are changed through a new draft version."),
+        ],
+      },
+    ],
+    terms: ["program_version", "draft", "lineage"],
+    related: ["vaccines-editor", "vaccines-advice"],
+  },
+
+  {
+    id: "vaccines-editor",
+    group: G.vaccine,
+    title: l("프로그램 편집기", "Program editor"),
+    roles: ["staff"],
+    summary: l(
+      "접종 항목(일령·백신·경로·용량·같이 접종·조건)을 표와 타임라인으로 고칩니다. 고칠 때마다 점검이 다시 돌아 문제를 바로 보여 줍니다.",
+      "Edit vaccination items (age, vaccine, route, dose, given with, condition) in a table and timeline. Checks re-run on every change.",
+    ),
+    sections: [
+      {
+        title: l("항목 고치기", "Editing items"),
+        steps: [
+          l("'+ 항목'으로 줄을 넣고 일령을 적습니다. 일령 아래에 주령이 같이 보입니다. 같은 백신을 간격을 두고 여러 번 넣을 때는 '반복 접종 넣기'를 씁니다.", "Add a row with + Item and enter the age in days; the week is shown underneath. Use Add repeated doses to add the same vaccine several times at an interval."),
+          l("백신 칸을 누르면 고르기 창이 열립니다. 초록은 추천, 회색은 가능, 빨강은 그 일령에 맞지 않는 백신이며 이유가 같이 나옵니다.", "Click the vaccine cell to open the picker: green is recommended, grey is possible, red is unsuitable at that age, with reasons."),
+          l("백신을 고르면 추천 용량이 자동으로 들어갑니다. 빈 칸에는 '추천 …'이 흐리게 보입니다.", "Choosing a vaccine fills in the suggested dose; empty dose cells show the suggestion faintly."),
+          l("같은 날 섞거나 쌍침으로 같이 놓는 항목은 '같이 접종'에 같은 글자(A, B…)를 줍니다.", "Give the same letter (A, B…) under Given with to items mixed or given together on the same day."),
+          l("상황에 따라서만 하는 접종은 '조건부'를 켜고 조건을 적습니다.", "Turn on Conditional for items given only in certain situations, and write the condition."),
+        ],
+      },
+      {
+        title: l("타임라인", "Timeline"),
+        steps: [
+          l("타임라인의 점을 끌면 일령이 바뀝니다. 같은 묶음은 같이 움직입니다.", "Drag a dot on the timeline to change its age. Grouped items move together."),
+          l("여러 줄을 골라 한꺼번에 옮기거나 복제·묶을 수 있습니다. 되돌리기·다시하기도 됩니다.", "Select several rows to move, duplicate or group them at once. Undo and redo are available."),
+        ],
+      },
+      {
+        title: l("오른쪽 탭", "Side tabs"),
+        steps: [
+          l("점검: 규칙에 걸린 곳. 항목을 누르면 해당 줄로 갑니다. 출처(매뉴얼·일반 지식·직접 만든 규칙)가 붙습니다.", "Checks: rule findings. Click one to jump to the row. Each shows its source (manual, general knowledge, custom)."),
+          l("질병별: 질병마다 생독·사독 횟수와 일령, 빠진 기본 질병.", "By disease: live and inactivated doses per disease, and missing core diseases."),
+          l("바뀐 곳: 이전 버전과 비교한 추가·삭제·이동.", "Changes: additions, removals and moves versus the previous version."),
+          l("백신 정보: 고른 백신의 메모, 알려진 용법·특성·주의, 보통 접종 시기, 판매처.", "Vaccine info: notes, known usage, traits, cautions, typical timing and suppliers for the selected vaccine."),
+        ],
+      },
+      {
+        title: l("저장과 확정", "Saving and publishing"),
+        steps: [
+          l("바꾸는 이유를 적고 '새 버전 초안'으로 저장합니다. 초안은 계군에 적용할 수 없습니다.", "Write the reason and save as a new draft. Drafts can't be applied to flocks."),
+          l("'새 버전 확정'을 누르면 계군에 적용할 수 있는 버전이 됩니다. '이전 버전 사용 중지'를 켜면 예전 버전은 새로 고를 수 없습니다.", "Publish makes the version usable for flocks. Turn on Retire previous version so the old one can't be chosen anymore."),
+          l("일정을 바꾸지 않고 이름·설명만 고칠 때는 '정보 저장'을 씁니다. '고쳐야 함'이 남아 있으면 확정할 수 없습니다.", "Use Save info to change only name and description. A version with Must fix findings can't be published."),
+        ],
+      },
+    ],
+    terms: ["mix_group", "conditional", "window", "live_inactivated", "priming", "draft"],
+    related: ["vaccines-engine", "vaccines-library"],
+  },
+
+  {
+    id: "vaccines-signals",
+    group: G.vaccine,
+    title: l("상황 신호", "Situation signals"),
+    roles: ["staff"],
+    match: vtab("signals"),
+    summary: l(
+      "추천의 근거가 되는 상황을 관리합니다. 진단 데이터에서 자동으로 잡힌 발생, 수의사가 등록한 국내·지역·농장 상황, 농장 특성이 있습니다.",
+      "Manage the situations recommendations are based on: outbreaks detected from diagnostic data, national/regional/farm situations entered by vets, and farm traits.",
+    ),
+    sections: [
+      {
+        title: l("신호 등록", "Adding a signal"),
+        steps: [
+          l("'상황 등록'에서 범위(국내·지역·농장), 질병, 종류, 시작일·끝나는 날, 메모(출처)를 적습니다.", "In Add situation choose scope (national, region, farm), disease, type, start and end dates, and a note on the source."),
+          l("기간이 끝난 신호는 추천에 쓰이지 않습니다.", "Expired signals are not used for recommendations."),
+        ],
+      },
+      {
+        title: l("농장 특성", "Farm traits"),
+        body: l(
+          "평사 육성, CIAV 피해, 인근 육계농장, APV·LPAI 피해 같은 특성을 농장마다 켜 둡니다. 해당 추천 규칙이 이 특성을 봅니다.",
+          "Turn on traits per farm such as floor rearing, CIAV losses, nearby broiler farms, APV or LPAI losses. The matching recommendation rules use them.",
+        ),
+      },
+    ],
+    terms: ["signal", "maternal", "field_infection"],
+    related: ["vaccines-advice", "epidemic"],
+  },
+
+  {
+    id: "vaccines-library",
+    group: G.vaccine,
+    title: l("백신·판매처", "Vaccines & suppliers"),
+    roles: ["staff"],
+    match: vtab("vaccines"),
+    summary: l(
+      "백신 목록(종류, 성분, 기본 경로·용량, 메모)과 판매처·단가를 관리합니다.",
+      "Manage the vaccine list (type, components, default route and dose, notes) and suppliers with prices.",
+    ),
+    sections: [
+      {
+        title: l("백신 등록", "Adding a vaccine"),
+        steps: [
+          l("이름, 종류(생독·사독·벡터·약품), 기본 접종 경로를 고릅니다.", "Enter name, type (live, inactivated, vector, medicine) and default route."),
+          l("성분을 줄마다 넣습니다. 혼합백신은 여러 줄입니다. 대상 질병이 점검·추천의 기준이 됩니다.", "Add one component per line; combined vaccines have several. Target diseases drive checks and recommendations."),
+          l("메모에 기본 용량, 용법(희석·투여), 특성을 적으면 편집기 '백신 정보'에 가장 먼저 보이고 용량이 자동 입력됩니다.", "Notes (default dose, usage, traits) appear first in the editor's vaccine info, and the dose is filled in automatically."),
+        ],
+      },
+      {
+        title: l("판매처와 단가", "Suppliers and prices"),
+        body: l(
+          "오른쪽 '판매처'에서 판매처를 먼저 등록한 뒤, 백신마다 판매처·단위·단가를 넣습니다. 최저가가 표시됩니다.",
+          "Register suppliers first under Suppliers, then add supplier, unit and price for each vaccine. The lowest price is highlighted.",
+        ),
+      },
+    ],
+    tips: [l("'알려진 용법·특성' 미리보기는 일반 정보입니다. 실제 사용은 제품 설명서를 따르세요.", "The known usage preview is general information; follow the product insert.")],
+    terms: ["live_inactivated"],
+    related: ["vaccines-editor"],
+  },
+
+  {
+    id: "vaccines-engine",
+    group: G.vaccine,
+    title: l("엔진 규칙", "Engine rules"),
+    roles: ["staff"],
+    match: vtab("engine"),
+    summary: l(
+      "점검과 추천은 이 규칙들을 엔진이 해석해서 만듭니다. 규칙을 켜고 끄고, 기준값과 문구를 고치고, 새 규칙을 만들 수 있으며 모든 변경이 이력에 남습니다.",
+      "Checks and recommendations come from the engine interpreting these rules. Turn rules on or off, change thresholds and wording, add new rules; every change is recorded.",
+    ),
+    sections: [
+      {
+        title: l("점검 규칙", "Check rules"),
+        steps: [
+          l("스위치로 켜고 끕니다. 끈 규칙은 점검에 나오지 않습니다.", "Use the switch to turn a rule on or off. Off rules don't appear in checks."),
+          l("'고치기'에서 수준(위험·확인 필요·참고), 기준값(대상·일령·간격), 이유를 바꿉니다.", "Edit changes level (danger, check, info), thresholds (target, ages, intervals) and reason."),
+          l("저장하기 전에 '미리보기'를 누르면 지금 프로그램들 중 어디에 걸리는지 보여 줍니다.", "Press Preview before saving to see where current programs would be flagged."),
+          l("기본 규칙은 '기본값으로' 되돌릴 수 있고, 직접 만든 규칙은 지울 수 있습니다.", "Built-in rules can be reset to default; custom rules can be deleted."),
+        ],
+      },
+      {
+        title: l("새 규칙 만들기", "Creating a rule"),
+        steps: [
+          l("'+ 새 규칙'에서 규칙 종류를 고릅니다: 일령 범위, 금지 구간, 기간 안 필수 접종, 최소 간격, 앞뒤 순서, 생독 기초접종, 경로 제한, 약품 금지 기간, N차 기한, 최대 간격.", "Under + New rule choose a type: age range, forbidden window, required in window, minimum gap, order, live priming, route restriction, drug window, Nth dose deadline, maximum interval."),
+          l("대상은 질병, 종류(생독·사독·약품), 이름에 들어간 말, 일령으로 정합니다.", "Targets are set by disease, type (live, inactivated, medicine), words in the name, and age."),
+          l("이유는 점검 결과 뒤에 붙어 왜 문제인지 알려 줍니다.", "The reason is appended to each finding to explain why it matters."),
+        ],
+      },
+      {
+        title: l("추천 규칙과 기준값", "Recommendation rules and thresholds"),
+        body: l(
+          "추천 규칙(R1~R17)은 켜기·끄기와 제안 일령을 바꿀 수 있습니다. 엔진 기준값은 유행 판단 기간·건수, 모체항체 높음·낮음 기준 같은 숫자입니다.",
+          "Recommendation rules (R1–R17) can be turned off and their suggested ages changed. Engine thresholds are numbers such as outbreak lookback and case count, and maternal antibody cut-offs.",
+        ),
+      },
+      {
+        title: l("수의사 검토", "Vet review"),
+        body: l(
+          "규칙을 확인했으면 '이 규칙을 검토했습니다'를 표시합니다. 규칙을 고치면 검토 표시가 풀려 다시 확인하게 됩니다.",
+          "Mark I have reviewed this rule once checked. Editing the rule clears the mark so it gets reviewed again.",
+        ),
+      },
+    ],
+    terms: ["rule_level", "rule_source", "priming", "maternal"],
+    related: ["vaccines-editor", "vaccines-advice"],
+  },
+
+  {
+    id: "analysis",
+    group: G.analysis,
+    title: l("데이터 분석기", "Data analyzer"),
+    roles: ["staff"],
+    match: (x) => path("/analysis")(x),
+    summary: l(
+      "생산 기록, 검사 결과, 부검, 백신 접종을 조건대로 골라 차트를 만들고, 차트를 모아 나만의 분석 화면으로 저장합니다.",
+      "Build charts from production, lab, necropsy and vaccination data with your own filters, and save them together as an analysis board.",
+    ),
+    sections: [
+      {
+        title: l("차트 만들기", "Building a chart"),
+        steps: [
+          l("데이터(생산 기록·검사 결과·부검 기록·백신 접종)와 지표를 고릅니다.", "Choose the data (production, lab, necropsy, vaccination) and the measure."),
+          l("농장, 계사, 백신 프로그램(적용·미적용 계군), 항원, 기간, 일령 범위로 좁힙니다.", "Filter by farm, house, vaccine program (flocks on or off it), antigen, period and age range."),
+          l("가로축(날짜·일령)과 차트 형태를 고르고 필요하면 7일 이동평균을 켭니다.", "Choose the x-axis (date or age) and chart type, and turn on 7-day moving average if needed."),
+        ],
+      },
+      {
+        title: l("분석 화면에 모으기", "Collecting charts"),
+        steps: [
+          l("'대시보드에 추가'를 누르면 오른쪽 분석 화면에 쌓입니다. '저장'을 눌러야 반영됩니다.", "Press Add to board to stack it on the right. Press Save to keep it."),
+          l("차트마다 절반 폭·전체 폭, 조건 고치기, 지우기가 됩니다.", "Each chart can be half or full width, edited or removed."),
+          l("팀 공유를 켜면 다른 수의사·연구원도 봅니다.", "Turn on team sharing so other vets and researchers can see it."),
+        ],
+      },
+    ],
+    tips: [l("계열이 너무 많으면 기록이 많은 60개만 그립니다. 농장이나 기간을 좁혀 보세요.", "With too many series only the 60 largest are drawn. Narrow the farm or period.")],
+    terms: ["moving_avg", "age"],
+    related: ["report"],
+  },
+
+  {
+    id: "report",
+    group: G.analysis,
+    title: l("계군 성적 보고서", "Flock performance report"),
+    match: (x) => path("/report")(x),
+    summary: l(
+      "계군 하나의 산란 성적을 같은 일령의 과거 계군과 비교한 보고서를 만들고, 인쇄·PDF로 내보내거나 번호를 매겨 정식 발행합니다.",
+      "Create a report comparing one flock's laying performance with past flocks at the same ages, print or save it as PDF, or publish it with a report number.",
+    ),
+    sections: [
+      {
+        title: l("보고서 만들기", "Creating a report"),
+        steps: [
+          l("농장과 계군을 고르고 비교할 일령 구간을 정합니다.", "Choose the farm and flock and set the age range to compare."),
+          l("비교 기준을 고릅니다: 먼저 입추한 계군 또는 농장 전체 계군.", "Choose the comparison: earlier flocks or all of the farm's flocks."),
+          l("'다시 계산'을 누르면 산란율 곡선, 구간 지표, 규격별 비율, 산란곡선 지표가 나옵니다.", "Press Recalculate for the lay curve, period indicators, egg grade mix and curve indicators."),
+        ],
+      },
+      {
+        title: l("내보내기와 발행", "Export and publish"),
+        steps: [
+          l("'인쇄 · PDF 저장'으로 종이나 PDF로 냅니다. '원자료 CSV'로 계산에 쓴 기록을 받습니다.", "Use Print · Save PDF for paper or PDF, and Raw data CSV for the records used."),
+          l("'정식 발행'을 하면 번호가 매겨지고 그때 결과가 그대로 저장됩니다. 원자료가 나중에 바뀌어도 발행본은 바뀌지 않습니다.", "Publishing assigns a number and freezes the result. Later data changes don't alter the published report."),
+          l("검토 의견을 적으면 보고서에 함께 인쇄됩니다.", "Review comments are printed with the report."),
+        ],
+      },
+    ],
+    terms: ["age", "lay_rate", "median_band"],
+    related: ["analysis", "vaccines-programs"],
+  },
+
+  {
+    id: "admin",
+    group: G.admin,
+    title: l("계정·농장 관리", "Accounts & farms"),
+    roles: ["staff"],
+    match: (x) => path("/admin")(x),
+    summary: l(
+      "관리자가 계정과 농장을 만들고 고칩니다. 농장마다 계사, 입력 항목, 엑셀 양식을 정하면 농장주 입력 화면이 그대로 따라갑니다.",
+      "Administrators create and edit accounts and farms. Houses, input fields and Excel format set per farm drive the farm's input screen.",
+    ),
+    sections: [
+      {
+        title: l("계정", "Accounts"),
+        steps: [
+          l("'계정 만들기'에서 이름, 휴대폰 번호(로그인 아이디), 종류(농장주·수의사·연구원·관리자), 볼 수 있는 농장을 정합니다.", "In Create account set name, phone number (login ID), type (farm, vet, researcher, admin) and accessible farms."),
+          l("저장하면 임시 비밀번호(6자리)가 한 번 나옵니다. '안내 문구 복사'로 전달하세요.", "Saving shows a 6-digit temporary password once. Use Copy instructions to send it."),
+          l("잠긴 계정은 '잠금 풀기', 비밀번호를 잊으면 '비밀번호 초기화'를 씁니다. '사용'을 끄면 바로 로그아웃됩니다.", "Use Unlock for locked accounts and Reset password for forgotten ones. Turning off Active signs the user out immediately."),
+        ],
+      },
+      {
+        title: l("농장", "Farms"),
+        steps: [
+          l("'농장 만들기'에서 이름, 위치(지도 표시용), 운영 방식(백신프로그램 운영·검사만 의뢰)을 정합니다.", "In Create farm set name, location (for the map) and service type (vaccine program or lab only)."),
+          l("계사를 농장주 입력 화면 순서대로 추가합니다. 기록이 있는 계사는 지우지 않고 끕니다.", "Add houses in the order the farm enters them. Houses with records are turned off rather than deleted."),
+          l("입력 항목, 산란 수 단위(한 판에 알 수), 규격(실제로 나누는 것만)을 고릅니다.", "Choose input fields, egg unit (eggs per tray) and grades (only those the farm actually sorts)."),
+        ],
+      },
+      {
+        title: l("변경 기록", "Change log"),
+        body: l(
+          "계정과 농장을 누가 언제 바꿨는지 남습니다. 비밀번호 값은 어디에도 남지 않습니다.",
+          "Shows who changed accounts and farms and when. Password values are never stored in it.",
+        ),
+      },
+    ],
+    related: ["start", "upload"],
+  },
+];
+
+/** 용어집: 화면의 ⓘ 툴팁과 도움말에서 같이 쓴다 */
+export const GLOSSARY: Record<string, { term: L; def: L }> = {
+  house: { term: l("계사(동)", "House"), def: l("닭을 키우는 건물 한 동. 기록과 계군은 계사 단위로 관리합니다.", "One poultry building. Records and flocks are kept per house.") },
+  flock: { term: l("계군", "Flock"), def: l("같은 날 입추한 닭 무리. 계사를 옮겨도 같은 계군으로 이어집니다.", "Birds placed on the same day. It stays the same flock when moved to another house.") },
+  placement: { term: l("입추", "Placement"), def: l("병아리를 계사에 넣는 것. 입추일이 0일령입니다.", "Putting chicks into a house. Placement day is day 0.") },
+  age: { term: l("일령·주령", "Age (days/weeks)"), def: l("입추일부터 센 날수(일령)와 주수(주령). 접종 일정과 성적 비교는 일령 기준입니다.", "Days (or weeks) since placement. Schedules and comparisons use age, not calendar dates.") },
+  rearing_laying: { term: l("육성동·산란동", "Rearing / laying house"), def: l("육성동에서 병아리를 키워 산란 준비가 되면(보통 16~17주령) 산란동으로 옮깁니다. 백신 프로그램은 주로 육성기에 합니다.", "Chicks are reared in a rearing house and moved to a laying house when ready (usually week 16–17). Most vaccination happens during rearing.") },
+  lay_rate: { term: l("산란율", "Lay rate"), def: l("그날 낳은 알 수 ÷ 현재 수수 × 100.", "Eggs laid that day ÷ birds present × 100.") },
+  titre_group: { term: l("역가군", "Titre group"), def: l("ELISA·HI 항체가를 0~18 구간으로 나눈 값. 평균 역가군으로 계군의 항체 수준을 봅니다.", "Antibody titres grouped into bands 0–18. The mean titre group shows a flock's antibody level.") },
+  maternal: { term: l("모체이행항체", "Maternal antibody"), def: l("어미닭에게서 물려받은 항체. 높으면 생독 백신을 중화할 수 있어 접종 시기를 늦춥니다.", "Antibody passed on from the hen. High levels can neutralise live vaccines, so vaccination may be delayed.") },
+  field_infection: { term: l("야외감염", "Field infection"), def: l("백신이 아닌 실제 병원체에 감염된 것. 혈청 항체가가 백신으로 설명되지 않게 높으면 의심합니다.", "Infection with a wild pathogen rather than the vaccine; suspected when titres are higher than vaccination explains.") },
+  live_inactivated: { term: l("생독·사독", "Live / inactivated"), def: l("생독은 약하게 만든 살아 있는 백신(분무·음수·점안), 사독은 죽인 항원에 오일을 섞은 백신(주사).", "Live vaccines are attenuated living organisms (spray, water, eye drop); inactivated vaccines are killed antigen in oil (injection).") },
+  priming: { term: l("기초접종", "Priming"), def: l("사독 전에 같은 질병 생독으로 먼저 면역을 만들어 두는 것. 그래야 사독이 부스팅됩니다.", "Giving a live vaccine of the same disease before the inactivated one so the oil vaccine boosts immunity.") },
+  mix_group: { term: l("같이 접종 (묶음)", "Given with (group)"), def: l("같은 날 섞어서 한 번에 하거나 쌍침으로 동시에 놓는 항목끼리 같은 글자(A, B…)를 붙입니다. 함께 움직이고 주사는 한 번으로 셉니다.", "Items mixed together or given at once by double needle on the same day share a letter (A, B…). They move together and count as one injection.") },
+  conditional: { term: l("조건부 항목", "Conditional item"), def: l("유행 시처럼 조건이 맞을 때만 하는 접종. 밀린 접종과 알림에서 빠집니다.", "A vaccination given only when its condition applies, e.g. during an outbreak. Not counted as overdue.") },
+  window: { term: l("허용 ±일", "Allowed ± days"), def: l("예정일 앞뒤로 이만큼은 밀려도 괜찮다는 범위.", "How many days before or after the due date are still acceptable.") },
+  program_version: { term: l("프로그램 버전", "Program version"), def: l("같은 이름 프로그램의 v1, v2…. 계군은 확정된 버전 하나를 적용받고, 일정을 바꾸려면 새 버전을 만듭니다.", "Versions v1, v2… of a program. A flock uses one published version; schedule changes make a new version.") },
+  draft: { term: l("초안·확정", "Draft / published"), def: l("초안은 자유롭게 고칠 수 있지만 계군에 적용할 수 없습니다. 확정하면 적용할 수 있고, 그 뒤 일정은 새 버전으로만 바꿉니다.", "Drafts can be edited freely but not applied. Published versions can be applied; later changes need a new version.") },
+  lineage: { term: l("계보", "Lineage"), def: l("한 프로그램의 모든 버전과 저장 이력, 복제된 프로그램까지 이어진 기록.", "All versions and save history of a program, including programs forked from it.") },
+  signal: { term: l("상황 신호", "Situation signal"), def: l("추천의 근거: 진단 데이터에서 자동으로 잡힌 유행, 수의사가 등록한 상황, 혈청 결과, 농장 특성.", "Evidence for recommendations: outbreaks detected from data, situations entered by vets, serology, and farm traits.") },
+  rule_level: { term: l("수준 (위험·확인 필요·참고)", "Level (danger / check / info)"), def: l("위험(고쳐야 함)은 고칠 것, 확인 필요는 의도한 것인지 볼 것, 참고는 알아 두면 좋은 것.", "Danger must be fixed, Check should be confirmed as intended, Info is good to know.") },
+  rule_source: { term: l("규칙 출처", "Rule source"), def: l("매뉴얼(접종 매뉴얼 근거), 일반 지식(산란계 백신 일반 원칙), 직접 만듦(사용자가 추가한 규칙).", "Manual (from the vaccination manual), General knowledge (general layer vaccination principles), Custom (added by users).") },
+  final_dx: { term: l("최종 진단", "Final diagnosis"), def: l("부검 소견과 검사 결과를 보고 수의사가 정한 질병. 유행 질병 통계에 쓰입니다.", "The disease a vet settles on after necropsy findings and lab results. Used for outbreak statistics.") },
+  case_stage: { term: l("부검 진행 단계", "Case stages"), def: l("신고 → 일정 조정 → 부검 예정 → 결과 정리 → 결과 공유 → 최종 진단.", "Report → scheduling → necropsy booked → writing results → results shared → final diagnosis.") },
+  moving_avg: { term: l("7일 이동평균", "7-day moving average"), def: l("그날을 포함한 최근 7일 값의 평균. 하루하루의 흔들림을 줄여 흐름을 봅니다.", "The average of the last 7 days including that day; smooths daily noise.") },
+  median_band: { term: l("과거 중앙값·범위", "Past median / range"), def: l("같은 일령의 과거 계군 값 가운데 값과 10~90% 범위. 이 계군이 평소보다 좋은지 나쁜지 봅니다.", "The middle value and 10–90% range of past flocks at the same age, to judge whether this flock is better or worse than usual.") },
+};
+
+export function findTopic(pathname: string, search: string): HelpTopic | undefined {
+  const q = new URLSearchParams(search);
+  return HELP.find((t) => t.match?.(pathname, q));
+}
+
+export function topicsFor(role: Role): HelpTopic[] {
+  return HELP.filter((t) => !t.roles || t.roles.includes(role));
+}
+
+export function textOf(t: HelpTopic, en: boolean): string {
+  const p = (x?: L) => (x ? (en ? x.en : x.ko) : "");
+  return [p(t.title), p(t.summary), ...t.sections.flatMap((s) => [p(s.title), p(s.body), ...(s.steps ?? []).map(p)]), ...(t.tips ?? []).map(p), ...(t.faq ?? []).flatMap((f) => [p(f.q), p(f.a)])]
+    .join(" ")
+    .toLowerCase();
+}

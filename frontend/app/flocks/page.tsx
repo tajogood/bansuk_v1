@@ -1,5 +1,6 @@
 "use client";
 
+import { Tip } from "@/components/help/Help";
 import { useCallback, useEffect, useState } from "react";
 import LangToggle from "@/components/LangToggle";
 import NotificationBell from "@/components/NotificationBell";
@@ -267,7 +268,7 @@ export default function FlocksPage() {
               <p className="warn">{t("계군에 연결되지 않은 기록이 {n}건 있습니다. 그 계사에 입추를 등록하면 자동으로 연결됩니다.", { n: board.unlinked_records })}</p>
             )}
             <section>
-              <h2 className="fl-title">{t("계사별 지금 계군")}</h2>
+              <h2 className="fl-title">{t("계사별 지금 계군")}<Tip term="flock" /></h2>
               <ul className="fl-houses">
                 {board.houses.map((h) => (
                   <li key={h.id} className={h.flock ? "" : "is-empty"}>

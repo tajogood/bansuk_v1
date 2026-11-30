@@ -1,5 +1,6 @@
 "use client";
 
+import { Tip } from "@/components/help/Help";
 import { useCallback, useEffect, useState } from "react";
 import LangToggle from "@/components/LangToggle";
 import NotificationBell from "@/components/NotificationBell";
@@ -235,7 +236,7 @@ export default function VaccinationPage() {
               </p>
               <h2>{t("{w}주령 ({d}일령)", { w: Math.floor(d.flock.age_days / 7), d: d.flock.age_days })}</h2>
               <div className="vx-program">
-                <span>{t("백신 프로그램")}</span>
+                <span>{t("백신 프로그램")}<Tip term="program_version" /></span>
                 <strong>{d.current?.label ?? t("적용 안 함")}</strong>
                 {d.current?.label && <small className="cs-muted">{t("{d}부터", { d: d.current.from })}</small>}
                 {d.can_edit && (

@@ -579,3 +579,5 @@ html[data-theme="dark"] .st-good, html[data-theme="dark"] .vp-opt.st-good em { c
 html[data-theme="dark"] .vp-opt.st-good { background: rgb(95 174 63 / 0.12); }
 html[data-theme="dark"] .vp-opt.st-good.is-hi { background: rgb(95 174 63 / 0.22); }
 .pw-dosehint { display: block; margin-top: 3px; padding: 0 6px; border: 0; border-radius: 6px; background: var(--bs-yolk-soft); color: var(--bs-warn); font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+.er-legend { display: flex; gap: 14px; margin: 0 0 6px !important; font-size: 12.5px !important; color: var(--bs-ink-3) !important; }
+.pw-grid th .hp-tip { margin-left: 3px; }

@@ -1,5 +1,6 @@
 "use client";
 
+import { Tip } from "@/components/help/Help";
 import { useCallback, useEffect, useRef, useState } from "react";
 import LangToggle from "@/components/LangToggle";
 import NotificationBell from "@/components/NotificationBell";
@@ -163,6 +164,7 @@ export default function ReportPage() {
             </label>
             <label>
               {t("비교 기준")}
+              <Tip term="median_band" />
               <select value={baseline} onChange={(e) => setBaseline(e.target.value)}>
                 <option value="past">{t("먼저 입추한 계군")}</option>
                 <option value="all">{t("농장 전체 계군")}</option>

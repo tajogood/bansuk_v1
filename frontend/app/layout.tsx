@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import "./help.css";
 import BansukFrame from "@/components/BansukFrame";
+import { HelpCenter, HelpFab } from "@/components/help/Help";
 
 export const metadata: Metadata = {
   title: "반석 생산 기록",
@@ -28,6 +30,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body>
         <BansukFrame>{children}</BansukFrame>
+        <HelpFab />
+        <HelpCenter />
       </body>
     </html>
   );
