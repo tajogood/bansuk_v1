@@ -179,3 +179,123 @@ def to_bytes(wb: Workbook) -> bytes:
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
+
+
+# ---------- 혈청검사실험결과서 (누적: 여러 항원 표 × 채혈일 × 층·앞뒤) ----------
+
+PINK = "FFCCFF"
+YELLOW = "FFFF00"
+
+
+def sero_sheet(farm: str, house: str, panels: list[dict], header_date: str | None = None, title="혈청검사실험결과서"):
+    """panels: [{"title": "LPAI (HI)", "at": (row, col), "maxg": 18, "label_side": "right"|"left",
+                 "rows": [(날짜, 일령표기, 시료수, {역가군: 마리수}, 평균, 층 or None, 뒤 여부)]}]"""
+    from openpyxl.styles import PatternFill
+
+    pink = PatternFill("solid", fgColor=PINK)
+    yellow = PatternFill("solid", fgColor=YELLOW)
+    gray = PatternFill("solid", fgColor="C0C0C0")
+    wb = Workbook()
+    ws = wb.active
+    ws.title = house[:30]
+    ws["B1"] = title
+    ws["B1"].font = Font(size=20, bold=True)
+    ws["B3"], ws["D3"] = "농 장 명", farm
+    ws["Y3"], ws["AA3"] = "계 사 명", house
+    if header_date:
+        ws["B4"], ws["D4"] = "채혈일", header_date
+    for p in panels:
+        r0, c0 = p["at"]
+        ws.cell(row=r0 - 1, column=c0, value=p["title"])
+        hdr = ["채혈일", "일령", "시료수"] + list(range(p.get("maxg", 18) + 1)) + ["평균"]
+        for i, v in enumerate(hdr):
+            cell = ws.cell(row=r0, column=c0 + i, value=v)
+            cell.fill = gray
+        c_avg = c0 + len(hdr) - 1
+        prev_date, block_start = None, r0 + 1
+        rr = r0 + 1
+        rows = p["rows"]
+        for k, (date, age, n, counts, mean, layer, back) in enumerate(rows):
+            if date != prev_date:
+                ws.cell(row=rr, column=c0, value=date).fill = gray
+                ws.cell(row=rr, column=c0 + 1, value=age)
+                block_start = rr
+                span = sum(1 for x in rows if x[0] == date)
+                if span > 1:
+                    ws.merge_cells(start_row=rr, start_column=c0, end_row=rr + span - 1, end_column=c0)
+                    ws.merge_cells(start_row=rr, start_column=c0 + 1, end_row=rr + span - 1, end_column=c0 + 1)
+                prev_date = date
+            ncell = ws.cell(row=rr, column=c0 + 2, value=n)
+            for g, cnt in counts.items():
+                ws.cell(row=rr, column=c0 + 3 + g, value=cnt)
+            ws.cell(row=rr, column=c_avg, value=mean)
+            if back:
+                for c in range(c0 + 2, c_avg + 1):
+                    ws.cell(row=rr, column=c).fill = pink
+            if layer and (k == 0 or rows[k - 1][5] != layer or rows[k - 1][0] != date):
+                lc = c_avg + 1 if p.get("label_side", "right") == "right" else c0 - 1
+                ws.cell(row=rr, column=lc, value=layer).fill = yellow
+                span = 1
+                while k + span < len(rows) and rows[k + span][5] == layer and rows[k + span][0] == date:
+                    span += 1
+                if span > 1:
+                    ws.merge_cells(start_row=rr, start_column=lc, end_row=rr + span - 1, end_column=lc)
+            _ = block_start
+            rr += 1
+        for _ in range(4):  # 아래 빈 줄 (회색 날짜 칸)
+            ws.cell(row=rr, column=c0).fill = gray
+            rr += 1
+    ws.cell(row=60, column=2, value="*본 통보서는 의뢰된 가검물에 한정된 검사결과로 소송 및 기타 법적인 요인으로 사용할 수 없습니다.")
+    return wb
+
+
+def _R(date, age, n, counts, mean, layer=None, back=False):
+    return (date, age, n, counts, mean, layer, back)
+
+
+def cheongbuk() -> Workbook:
+    """청북농장 2동: 4개 항원, 채혈일 4번, 1층·2층 × 앞(흰)·뒤(분홍), 마지막은 합계 한 줄"""
+    def block(date, age, rows4, total=None):
+        out = []
+        for i, (c, m) in enumerate(rows4):
+            out.append(_R(date, age, 4, c, m, "1층" if i < 2 else "2층", i % 2 == 1))
+        return out
+    lpai = (block("05/25", "16 주령", [({5: 2, 6: 1, 8: 1}, 6.0), ({6: 2, 7: 2}, 6.5), ({3: 2, 7: 2}, 5.0), ({5: 2, 7: 1, 8: 1}, 6.3)])
+            + block("06/22", "20 주령", [({4: 2, 6: 2}, 5.0), ({5: 1, 6: 1, 7: 2}, 6.3), ({3: 2, 6: 1, 7: 1}, 4.8), ({5: 3, 6: 1}, 5.3)])
+            + block("08/24", "29주령", [({5: 2, 7: 2}, 6.0), ({3: 1, 5: 1, 6: 1, 7: 1}, 5.3), ({4: 2, 6: 1, 7: 1}, 5.3), ({5: 3, 7: 1}, 5.5)])
+            + [_R("10/28", "38 주령", 16, {3: 4, 4: 2, 5: 2, 6: 1, 7: 4, 8: 3}, 5.5)])
+    ib = (block("05/25", "16 주령", [({5: 1, 6: 2, 7: 1}, 6.0), ({5: 1, 7: 2, 8: 1}, 6.8), ({7: 1, 8: 3}, 7.8), ({6: 1, 7: 2, 8: 1}, 7.0)])
+          + block("06/22", "20 주령", [({3: 1, 5: 1, 6: 1, 7: 1}, 5.3), ({4: 2, 5: 1, 6: 1}, 4.8), ({4: 1, 5: 1, 6: 2}, 5.3), ({4: 1, 5: 2, 7: 1}, 5.3)])
+          + block("08/24", "29주령", [({7: 1, 8: 3}, 7.8), ({6: 1, 7: 2, 9: 1}, 7.3), ({4: 1, 8: 1, 9: 2}, 7.5), ({7: 2, 9: 2}, 8.0)])
+          + [_R("10/28", "38 주령", 16, {4: 1, 6: 1, 8: 5, 9: 4, 10: 5}, 8.5)])
+    apv = (block("05/25", "16 주령", [({4: 1, 5: 1, 6: 2}, 5.3), ({4: 2, 5: 1, 10: 1}, 5.8), ({4: 1, 7: 2, 10: 1}, 7.0), ({6: 1, 7: 1, 8: 1, 10: 1}, 7.8)])
+           + block("06/22", "20 주령", [({5: 1, 6: 1, 7: 1, 8: 1}, 6.5), ({3: 2, 6: 1, 10: 1}, 5.5), ({4: 1, 6: 1, 10: 1, 11: 1}, 7.8), ({5: 2, 9: 2}, 7.0)])
+           + block("08/24", "29주령", [({4: 1, 6: 1, 7: 1, 13: 1}, 7.5), ({4: 1, 5: 1, 7: 1, 10: 1}, 6.5), ({8: 1, 10: 2, 13: 1}, 10.3), ({4: 1, 6: 1, 8: 2}, 6.5)])
+           + [_R("10/28", "38 주령", 16, {6: 2, 7: 1, 8: 1, 9: 1, 10: 2, 11: 3, 12: 1, 13: 3, 14: 1, 16: 1}, 10.6)])
+    mg = (block("05/25", "16 주령", [({2: 3, 3: 1}, 2.3), ({1: 1, 3: 1, 4: 2}, 3.0), ({0: 1, 1: 1, 2: 1, 4: 1}, 1.8), ({1: 1, 3: 2, 4: 1}, 2.8)])
+          + block("06/22", "20 주령", [({0: 2, 2: 1, 4: 1}, 1.5), ({0: 1, 1: 1, 3: 1, 6: 1}, 2.5), ({0: 1, 1: 1, 2: 1, 3: 1}, 1.5), ({0: 1, 1: 1, 2: 1, 4: 1}, 1.8)])
+          + block("08/24", "29주령", [({3: 1, 4: 1, 6: 2}, 4.8), ({0: 1, 4: 2, 5: 1}, 3.3), ({4: 2, 5: 2}, 4.5), ({0: 2, 3: 1, 4: 1}, 1.8)])
+          + [_R("10/28", "38 주령", 16, {0: 3, 2: 2, 3: 2, 4: 4, 5: 2, 6: 3}, 3.4)])
+    return sero_sheet("청북농장", "2동", [
+        {"title": "LPAI (HI)", "at": (8, 2), "rows": lpai},
+        {"title": "IB (ELISA)", "at": (8, 27), "rows": ib, "label_side": "left"},
+        {"title": "APV (ELISA)", "at": (32, 2), "rows": apv},
+        {"title": "MG (ELISA)", "at": (32, 27), "rows": mg, "label_side": "left"},
+    ])
+
+
+def jangyeon() -> Workbook:
+    """장연양계 평택농장 육성1동(260810): 1호차·3호차, 마지막 채혈은 앞(흰)·뒤(분홍) 두 줄"""
+    nd = [_R("8/10", 1, 8, {1: 2, 2: 1, 3: 2, 4: 3}, 2.8, "1호차"), _R("8/10", 1, 8, {1: 1, 3: 1, 4: 2, 5: 2, 7: 2}, 4.5, "3호차"),
+          _R("10/21", 73, 15, {4: 7, 5: 2, 6: 4, 7: 2}, 5.1)]
+    sg = [_R("8/10", 1, 8, {0: 8}, 0.0, "1호차"), _R("8/10", 1, 8, {0: 8}, 0.0, "3호차"), _R("10/21", 73, 15, {0: 15}, 0.0)]
+    lpai = [_R("8/10", 1, 8, {2: 2, 3: 1, 4: 3, 5: 2}, 3.6, "1호차"), _R("8/10", 1, 8, {1: 1, 4: 2, 5: 4, 6: 1}, 4.4, "3호차"),
+            _R("10/21", 73, 7, {4: 2, 5: 1, 6: 4}, 5.3), _R("10/21", 73, 8, {4: 3, 5: 2, 6: 1, 7: 2}, 5.3, None, True)]
+    ib = [_R("8/10", 1, 8, {3: 2, 4: 1, 5: 1, 7: 2, 8: 2}, 5.6, "1호차"), _R("8/10", 1, 8, {1: 1, 4: 1, 5: 2, 7: 1, 8: 3}, 5.8, "3호차"),
+          _R("10/21", 73, 4, {7: 2, 8: 2}, 7.5), _R("10/21", 73, 4, {4: 2, 5: 2}, 4.5, None, True)]
+    return sero_sheet("장연양계 평택농장", "육성1동(260810)", [
+        {"title": "ND     (뉴캐슬병) HI", "at": (3, 30), "maxg": 12, "rows": nd, "label_side": "left"},
+        {"title": "SG     (가금티푸스)응집반응", "at": (24, 3), "maxg": 6, "rows": sg, "label_side": "left"},
+        {"title": "LPAI     (저병원성인플루엔자)HI", "at": (24, 30), "maxg": 12, "rows": lpai, "label_side": "left"},
+        {"title": "IB     (전염성 기관지염)ELISA", "at": (44, 30), "maxg": 12, "rows": ib, "label_side": "left"},
+    ], header_date="2026.10.21 (73일령)")

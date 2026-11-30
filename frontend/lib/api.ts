@@ -51,7 +51,7 @@ import type {
   QueryResult,
   Session,
   SessionUser,
-  Widget, EngineRules, RuleChange, RulePreview, VaccineFit, LabPreview } from "./types";
+  Widget, EngineRules, RuleChange, RulePreview, VaccineFit, LabPreview, SpreadAntigen } from "./types";
 import { storedLang, tr } from "./i18n";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -399,7 +399,7 @@ export const labApi = {
   unissue: (t: string, id: number) => request<LabDetail>(`/api/lab/${id}/unissue`, { method: "POST" }, t),
   remove: (t: string, id: number) => request<{ ok: boolean }>(`/api/lab/${id}`, { method: "DELETE" }, t),
   titers: (t: string, farmId: number, houseId?: number | null) =>
-    request<{ series: TiterSeries[] }>(`/api/lab/titers?farm_id=${farmId}${houseId ? `&house_id=${houseId}` : ""}`, {}, t),
+    request<{ series: TiterSeries[]; spread: SpreadAntigen[] }>(`/api/lab/titers?farm_id=${farmId}${houseId ? `&house_id=${houseId}` : ""}`, {}, t),
   /** 표준 입력 양식 내려받기 */
   template: async (t: string) => {
     const res = await fetch(`${API_URL}/api/lab/template.xlsx`, { headers: { Authorization: `Bearer ${t}`, "Accept-Language": storedLang() } });

@@ -42,6 +42,7 @@ from ..storage import check_lab_sig, save_lab_file, save_lab_image, signed_lab_u
 router = APIRouter(prefix="/api/lab", tags=["lab"])
 
 KINDS = ("pcr", "serology", "culture", "other")
+POS_KO = {"front": "앞", "back": "뒤"}
 RESULT_VALUES = ("positive", "negative", "suspect", "na")
 MAX_IMPORT_BYTES = 20 * 1024 * 1024
 
@@ -147,7 +148,8 @@ def _detail(db: Session, user: User, s: LabSubmission) -> dict:
         ],
         images=[_img_dict(x) for x in db.query(LabImage).filter(LabImage.submission_id == s.id).order_by(LabImage.sort_order, LabImage.id)],
         sero=[
-            {"id": x.id, "antigen": x.antigen, "group_label": x.group_label, "counts": x.counts or [], "n": x.n, "mean": x.mean}
+            {"id": x.id, "antigen": x.antigen, "group_label": x.group_label, "layer": x.layer, "position": x.position,
+             "counts": x.counts or [], "n": x.n, "mean": x.mean}
             for x in db.query(SeroResult).filter(SeroResult.submission_id == s.id).order_by(SeroResult.sort_order, SeroResult.id)
         ],
     )
@@ -227,12 +229,16 @@ def titers(
             s = subs[r.submission_id]
             series.setdefault(r.antigen, []).append(
                 {"submission_id": s.id, "sampled_on": _d(s.sampled_on), "age_days": s.age_days,
-                 "group_label": r.group_label, "mean": r.mean, "n": r.n, "counts": r.counts or []}
+                 "group_label": r.group_label, "layer": r.layer, "position": r.position, "mean": r.mean, "n": r.n, "counts": r.counts or []}
             )
     for pts in series.values():
         pts.sort(key=lambda p: (p["sampled_on"] or "", p["group_label"] or ""))
     order = list(ANTIGENS)
-    return {"series": [{"antigen": a, "points": series[a]} for a in sorted(series, key=lambda a: order.index(a) if a in order else 99)]}
+    out = [{"antigen": a, "points": series[a]} for a in sorted(series, key=lambda a: order.index(a) if a in order else 99)]
+    from ..i18n import current_lang
+    from ..services.sero_spread import spread
+
+    return {"series": out, "spread": spread(out, current_lang() == "en") if (house_id or flock_id) else []}
 
 
 # ---------- 입력·수정 ----------
@@ -258,6 +264,8 @@ class ElisaIn(BaseModel):
 class SeroIn(BaseModel):
     antigen: str
     group_label: str | None = Field(default=None, max_length=40)
+    layer: str | None = Field(default=None, max_length=40)
+    position: Literal["front", "back"] | None = None
     counts: list[int] = Field(default_factory=list, max_length=MAX_GROUP + 1)
 
 
@@ -334,7 +342,9 @@ def _apply(db: Session, s: LabSubmission, body: LabIn) -> None:
             counts = list(x.counts)
             while counts and counts[-1] == 0:
                 counts.pop()
-            db.add(SeroResult(submission_id=s.id, antigen=x.antigen, group_label=(x.group_label or "").strip() or None,
+            layer = (x.layer or "").strip() or None
+            label = (x.group_label or "").strip() or " ".join(p for p in (layer, POS_KO.get(x.position or "")) if p) or None
+            db.add(SeroResult(submission_id=s.id, antigen=x.antigen, group_label=label, layer=layer, position=x.position,
                               counts=counts, n=sum(counts), mean=mean_of(counts), sort_order=i))
 
 
@@ -647,6 +657,25 @@ def _match_house(houses: list[House], label: str | None) -> House | None:
     return None
 
 
+def _dups(db: Session, it: dict, farm_id: int | None, house_id: int | None) -> list[LabSubmission]:
+    """같은 성적서로 보이는 기존 결과: 접수번호+검사가 같거나, (접수번호 없는 누적 혈청표) 농장·계사·채혈일이 같은 혈청 결과."""
+    if it.get("report_no"):
+        q = db.query(LabSubmission).filter(LabSubmission.report_no == it["report_no"])
+        return [x for x in q if _bare(x.target) == _bare(it.get("target")) or _bare(x.title) == _bare(it.get("title"))]
+    if not it.get("sampled_on"):
+        return []
+    d = it["sampled_on"] if isinstance(it["sampled_on"], dt.date) else dt.date.fromisoformat(str(it["sampled_on"])[:10])
+    q = db.query(LabSubmission).filter(LabSubmission.sampled_on == d, LabSubmission.kind == "serology", LabSubmission.report_no.is_(None))
+    flab, hlab = _bare(it.get("farm_label") or it.get("farm")), _bare(it.get("house_label") or it.get("house"))
+    out = []
+    for x in q:
+        same_farm = (farm_id and x.farm_id == farm_id) or (flab and _bare(x.farm_label) == flab)
+        same_house = (house_id and x.house_id == house_id) or (hlab and _bare(x.house_label) == hlab)
+        if same_farm and same_house:
+            out.append(x)
+    return out
+
+
 def _thumb_data_url(data: bytes) -> str | None:
     try:
         im = PILImage.open(io.BytesIO(data))
@@ -718,13 +747,8 @@ async def import_preview(files: list[UploadFile] = File(...), user: User = Depen
             stash.append({**it, "file_index": fi, "file_name": f.filename, "images": [{"kind": im["kind"]} for im in imgs]})
             farm, cands = _match_farm(farms, it.get("farm"))
             house = _match_house(houses_by_farm.get(farm.id, []), it.get("house")) if farm else None
-            dup = None
-            if it.get("report_no"):
-                q = db.query(LabSubmission).filter(LabSubmission.report_no == it["report_no"])
-                for x in q:
-                    if _bare(x.target) == _bare(it.get("target")) or _bare(x.title) == _bare(it.get("title")):
-                        dup = {"id": x.id, "status": x.status}
-                        break
+            dd = _dups(db, it, farm.id if farm else None, house.id if house else None)
+            dup = {"id": dd[0].id, "status": dd[0].status} if dd else None
             pos = [x["sample"] for x in it.get("samples", []) if x["result"] == "positive" and not x.get("control")]
             items.append({
                 "index": idx, "file": f.filename, "sheet": it.get("sheet"), "title": it.get("title"), "form": it.get("form"),
@@ -734,6 +758,9 @@ async def import_preview(files: list[UploadFile] = File(...), user: User = Depen
                 "sampled_on": _d(it.get("sampled_on")), "issued_on": _d(it.get("issued_on")), "age_days": it.get("age_days"),
                 "method": it.get("method"), "target": it.get("target"), "disease": it.get("disease"),
                 "samples": len(it.get("samples", [])), "positives": pos, "sero": len(it.get("sero", [])),
+                "antigens": sorted({x["antigen"] for x in it.get("sero", [])}, key=lambda a: list(ANTIGENS).index(a) if a in ANTIGENS else 99),
+                "layers": sorted({x["layer"] for x in it.get("sero", []) if x.get("layer")}),
+                "has_position": any(x.get("position") for x in it.get("sero", [])),
                 "opinion": it.get("opinion"), "warnings": it.get("warnings", []),
                 "images": [{"kind": im["kind"], "thumb": _thumb_data_url(im["data"])} for im in imgs],
                 "duplicate": dup,
@@ -779,9 +806,7 @@ def import_commit(body: CommitIn, user: User = Depends(current_user), db: Sessio
         if not ci.farm_id:
             raise HTTPException(400, f"{it.get('report_no') or it.get('title')}: 농장을 골라 주세요")
         if ci.action == "replace":
-            old = db.query(LabSubmission).filter(LabSubmission.report_no == it.get("report_no")).all()
-            old = [x for x in old if _bare(x.target) == _bare(it.get("target")) or _bare(x.title) == _bare(it.get("title"))]
-            for x in old:
+            for x in _dups(db, it, ci.farm_id, ci.house_id):
                 if x.status == "issued":
                     raise HTTPException(409, f"{x.report_no}: 발행한 결과는 바꿀 수 없습니다. 먼저 발행을 취소해 주세요")
                 for im in db.query(LabImage).filter(LabImage.submission_id == x.id):

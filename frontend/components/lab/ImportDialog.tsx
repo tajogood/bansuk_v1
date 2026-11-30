@@ -5,7 +5,7 @@ import { useState } from "react";
 import { labApi } from "@/lib/api";
 import { DISEASES, label } from "@/lib/cases";
 import { tr, useT } from "@/lib/i18n";
-import { formName } from "@/lib/lab";
+import { antigenName, formName } from "@/lib/lab";
 import type { LabPreview, LabPreviewItem } from "@/lib/types";
 
 type Choice = { action: "create" | "replace" | "skip"; farm_id: number | null; house_id: number | null; disease: string | null };
@@ -110,14 +110,16 @@ export default function ImportDialog({ token, onDone, onClose }: { token: string
                       <p className="lr-pv-top">
                         <span className="lr-form-tag">{formName(it.form)}</span>
                         <b>{it.title || it.target}</b>
-                        <span className="cs-muted">{it.report_no}</span>
+                        <span className="cs-muted">{it.report_no ?? (it.form === "sero_table" && it.sampled_on ? t("채혈 {d}", { d: it.sampled_on }) : "")}</span>
                       </p>
                       <p className="lr-pv-sub">
                         {[it.farm_label, it.house_label, it.age_days != null ? t("{d}일령", { d: it.age_days }) : null, it.sampled_on ? t("채취 {d}", { d: it.sampled_on }) : null].filter(Boolean).join(" · ")}
                       </p>
                       <p className="lr-pv-sub">
-                        {it.form === "elisa" ? t("시료 {n}개 · 분포 {s}", { n: it.samples, s: it.sero ? t("있음") : t("없음") }) : t("시료 {n}줄", { n: it.samples })}
-                        {it.form === "elisa" ? (it.samples > 0 && <span> · {t("양성 {p}/{n}", { p: it.positives.length, n: it.samples })}</span>)
+                        {it.form === "sero_table" ? "" : it.form === "elisa" ? t("시료 {n}개 · 분포 {s}", { n: it.samples, s: it.sero ? t("있음") : t("없음") }) : t("시료 {n}줄", { n: it.samples })}
+                        {it.form === "sero_table" ? (
+                          <span>{(it.antigens ?? []).map(antigenName).join(" · ")}{(it.layers ?? []).length > 0 && ` · ${(it.layers ?? []).join("/")}`}{it.has_position && ` · ${t("앞·뒤 구분")}`}</span>
+                        ) : it.form === "elisa" ? (it.samples > 0 && <span> · {t("양성 {p}/{n}", { p: it.positives.length, n: it.samples })}</span>)
                           : it.positives.length > 0 && <span className="lr-pv-pos"> · {t("양성")}: {it.positives.join(", ")}</span>}
                         {it.form !== "elisa" && it.positives.length === 0 && it.samples > 0 && <span> · {t("모두 음성")}</span>}
                       </p>

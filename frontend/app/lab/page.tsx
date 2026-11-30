@@ -9,6 +9,7 @@ import { ElisaEditor, PcrEditor } from "@/components/lab/Editors";
 import ImageManager, { type Pending } from "@/components/lab/ImageManager";
 import ImportDialog from "@/components/lab/ImportDialog";
 import ReportSheet from "@/components/lab/ReportSheet";
+import SpreadPanel from "@/components/lab/SpreadPanel";
 import { casesApi, flocksApi, labApi, loadSession } from "@/lib/api";
 import { DISEASES, label } from "@/lib/cases";
 import { k, tr, useLang, useT } from "@/lib/i18n";
@@ -154,7 +155,10 @@ function LabList({ session, isBansuk }: { session: Session; isBansuk: boolean })
           ) : titers === null ? (
             <p className="cs-muted">{t("불러오는 중")}</p>
           ) : (
-            <TiterChart series={titers} />
+            <>
+              <TiterChart series={titers} />
+              {farmId && houseId ? <SpreadPanel token={session.token} farmId={farmId} houseId={houseId} /> : null}
+            </>
           )}
         </section>
       )}
@@ -230,6 +234,14 @@ function LabView({ session, id }: { session: Session; id: number }) {
       </div>
 
       <ReportSheet d={d} />
+
+      {d.kind === "serology" && d.house_id && (
+        <section className="cs-sec lr-spread">
+          <h2>{t("이 계사의 항체가 흐름 (앞·뒤)")}</h2>
+          <SpreadPanel token={session.token} farmId={d.farm_id} houseId={d.house_id} highlight={d.sampled_on} />
+          <p className="cs-muted lb-note">{t("같은 계사의 다른 채혈 결과와 이어서 봅니다. 앞·뒤를 나눠 채혈한 결과가 있어야 앞·뒤 선이 나옵니다.")}</p>
+        </section>
+      )}
 
       {d.case && (
         <section className="cs-sec lr-noprint">
@@ -317,7 +329,12 @@ function SeroEditor({ rows, onChange }: { rows: SeroRow[]; onChange: (r: SeroRow
                   <option key={a.code} value={a.code}>{t(a.label)}</option>
                 ))}
               </select>
-              <input value={r.group_label ?? ""} placeholder={t("구분 (예: 1층, 선택)")} onChange={(e) => set(i, { group_label: e.target.value || null })} aria-label={t("구분")} />
+              <input value={r.layer ?? r.group_label ?? ""} placeholder={t("층·구획 (예: 1층, 1호차)")} onChange={(e) => set(i, { layer: e.target.value || null, group_label: null })} aria-label={t("층·구획")} />
+              <div className="lb-seg lr-posseg" role="radiogroup" aria-label={t("위치")}>
+                {([[null, t("전체")], ["front", t("앞")], ["back", t("뒤")]] as const).map(([v, lab]) => (
+                  <button key={String(v)} type="button" aria-pressed={(r.position ?? null) === v} className={v === "back" ? "is-back" : ""} onClick={() => set(i, { position: v, group_label: null })}>{lab}</button>
+                ))}
+              </div>
               <button type="button" className="link-btn" onClick={() => onChange(rows.filter((_, j) => j !== i))}>{t("빼기")}</button>
             </div>
             <div className="lb-scroll">
@@ -343,9 +360,19 @@ function SeroEditor({ rows, onChange }: { rows: SeroRow[]; onChange: (r: SeroRow
           </fieldset>
         );
       })}
-      <button type="button" onClick={() => onChange([...rows, { antigen: rows[rows.length - 1]?.antigen ?? "nd_hi", group_label: null, counts: [] }])}>
-        + {t("항원 줄 추가")}
-      </button>
+      <div className="lr-edit-actions">
+        <button type="button" onClick={() => onChange([...rows, { antigen: rows[rows.length - 1]?.antigen ?? "nd_hi", group_label: null, counts: [] }])}>
+          + {t("항원 줄 추가")}
+        </button>
+        <button type="button" onClick={() => {
+          const a = rows[rows.length - 1]?.antigen ?? "nd_hi";
+          const add = (["1층", "2층"] as const).flatMap((l) => (["front", "back"] as const).map((p) => ({ antigen: a, group_label: null, layer: l, position: p, counts: [] as number[] })));
+          onChange([...rows.filter((r) => r.counts.some((c) => c)), ...add]);
+        }}>
+          + {t("1층·2층 × 앞·뒤 4줄")}
+        </button>
+        <span className="cs-muted">{t("분홍 줄(계사 뒤쪽)은 '뒤', 흰 줄(앞쪽)은 '앞'으로 고르세요.")}</span>
+      </div>
     </div>
   );
 }

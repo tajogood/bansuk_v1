@@ -308,8 +308,9 @@ export const HELP: HelpTopic[] = [
       l("옛 엑셀(.xls)은 글자만 읽고 붙여 넣은 이미지는 못 가져옵니다. .xlsx로 저장해 올리거나 이미지를 따로 올려 주세요.", "Old .xls files are read without pasted images. Save as .xlsx or upload the images separately."),
       l("'집계 질병'을 고르면 최근 유행 질병 화면과 백신 추천에 반영됩니다.", "The disease for statistics feeds the outbreak screen and vaccine recommendations."),
       l("CV(변이계수)가 낮을수록 계군 항체가가 고릅니다 (보통 35% 이하면 고름).", "A lower CV means more uniform flock titres (35% or less is usually good)."),
+      l("누적 혈청검사 결과서(채혈일 여러 번, 1층·2층, 분홍=뒤쪽)도 그대로 올리면 채혈일마다 결과가 만들어지고, 같은 채혈일은 다시 들어가지 않습니다. 결과 화면의 '앞·뒤 흐름'에서 앞에서 뒤로 퍼지는지 봅니다.", "Cumulative serology sheets (several samplings, floors, pink = back) can be uploaded as they are: one result per sampling date, already-imported dates are flagged. Use the front/back trend on the result to see spread from front to back."),
     ],
-    terms: ["titre_group", "maternal", "field_infection"],
+    terms: ["titre_group", "front_back", "maternal", "field_infection"],
     related: ["cases", "epidemic", "vaccines-advice"],
   },
 
@@ -763,6 +764,7 @@ export const GLOSSARY: Record<string, { term: L; def: L }> = {
   rearing_laying: { term: l("육성동·산란동", "Rearing / laying house"), def: l("육성동에서 병아리를 키워 산란 준비가 되면(보통 16~17주령) 산란동으로 옮깁니다. 백신 프로그램은 주로 육성기에 합니다.", "Chicks are reared in a rearing house and moved to a laying house when ready (usually week 16–17). Most vaccination happens during rearing.") },
   lay_rate: { term: l("산란율", "Lay rate"), def: l("그날 낳은 알 수 ÷ 현재 수수 × 100.", "Eggs laid that day ÷ birds present × 100.") },
   titre_group: { term: l("역가군", "Titre group"), def: l("ELISA·HI 항체가를 0~18 구간으로 나눈 값. 평균 역가군으로 계군의 항체 수준을 봅니다.", "Antibody titres grouped into bands 0–18. The mean titre group shows a flock's antibody level.") },
+  front_back: { term: l("앞·뒤 시료 (분홍 줄)", "Front/back samples (pink rows)"), def: l("혈청검사 결과서에서 분홍 줄은 계사 뒤쪽, 흰 줄은 앞쪽 시료입니다. 앞이 먼저 오르고 뒤가 따라 오르면 질병이 앞에서 들어와 뒤로 퍼진 흔적입니다. 접종은 앞·뒤가 같이 오릅니다.", "On serology sheets, pink rows are samples from the back of the house and white rows from the front. If the front rises first and the back follows, disease came in at the front and spread back. Vaccination raises both together.") },
   maternal: { term: l("모체이행항체", "Maternal antibody"), def: l("어미닭에게서 물려받은 항체. 높으면 생독 백신을 중화할 수 있어 접종 시기를 늦춥니다.", "Antibody passed on from the hen. High levels can neutralise live vaccines, so vaccination may be delayed.") },
   field_infection: { term: l("야외감염", "Field infection"), def: l("백신이 아닌 실제 병원체에 감염된 것. 혈청 항체가가 백신으로 설명되지 않게 높으면 의심합니다.", "Infection with a wild pathogen rather than the vaccine; suspected when titres are higher than vaccination explains.") },
   live_inactivated: { term: l("생독·사독", "Live / inactivated"), def: l("생독은 약하게 만든 살아 있는 백신(분무·음수·점안), 사독은 죽인 항원에 오일을 섞은 백신(주사).", "Live vaccines are attenuated living organisms (spray, water, eye drop); inactivated vaccines are killed antigen in oil (injection).") },

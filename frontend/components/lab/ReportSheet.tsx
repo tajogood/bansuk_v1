@@ -176,33 +176,83 @@ function SampleResult({ rows, ct }: { rows: LabSampleRow[]; ct: boolean }) {
   );
 }
 
+function posName(p: string | null | undefined, t: (s: string) => string) {
+  return p === "front" ? t("앞") : p === "back" ? t("뒤") : "";
+}
+
 function SeroTableView({ rows }: { rows: SeroRow[] }) {
   const t = useT();
   const max = Math.max(8, ...rows.map((r) => r.counts.length - 1));
   const cols = Array.from({ length: max + 1 }, (_, i) => i);
+  const hasGroup = rows.some((r) => r.layer || r.position || r.group_label);
+  const antigens = Array.from(new Set(rows.map((r) => r.antigen)));
+  const pool = (rs: SeroRow[]) => {
+    const c: number[] = [];
+    rs.forEach((r) => r.counts.forEach((v, i) => (c[i] = (c[i] || 0) + (v || 0))));
+    const n = c.reduce((a, b) => a + (b || 0), 0);
+    return n ? Math.round((c.reduce((a, v, i) => a + i * (v || 0), 0) / n) * 10 + 1e-9) / 10 : null;
+  };
   return (
-    <div className="lb-scroll">
-      <table className="lb-sero">
-        <thead>
-          <tr>
-            <th>{t("항원")}</th><th>{t("구분")}</th><th>{t("시료수")}</th>
-            {cols.map((g) => <th key={g} className="num">{g}</th>)}
-            <th className="num">{t("평균")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, i) => (
-            <tr key={r.id ?? i}>
-              <th scope="row">{i === 0 || rows[i - 1].antigen !== r.antigen ? antigenName(r.antigen) : ""}</th>
-              <td>{r.group_label ?? ""}</td>
-              <td className="num">{r.n}</td>
-              {cols.map((g) => <td key={g} className="num">{r.counts[g] || ""}</td>)}
-              <td className="num lb-mean">{r.mean ?? "—"}</td>
+    <>
+      <div className="lb-scroll">
+        <table className="lb-sero lr-sero">
+          <thead>
+            <tr>
+              <th>{t("항원")}</th>
+              {hasGroup && <th>{t("층·위치")}</th>}
+              <th className="num">{t("시료수")}</th>
+              {cols.map((g) => <th key={g} className="num">{g}</th>)}
+              <th className="num">{t("평균")}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => {
+              const first = i === 0 || rows[i - 1].antigen !== r.antigen;
+              return (
+                <tr key={r.id ?? i} className={`${first ? "is-first" : ""} ${r.position === "back" ? "is-back" : ""}`}>
+                  <th scope="row">{first ? antigenName(r.antigen) : ""}</th>
+                  {hasGroup && (
+                    <td className="lr-grp">
+                      {r.layer ?? (r.position ? "" : r.group_label ?? "")}
+                      {r.position && <span className={`lr-pos p-${r.position}`}>{posName(r.position, t)}</span>}
+                    </td>
+                  )}
+                  <td className="num">{r.n}</td>
+                  {cols.map((g) => <td key={g} className="num">{r.counts[g] || ""}</td>)}
+                  <td className="num lb-mean">{r.mean != null ? r.mean.toFixed(1) : "—"}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {rows.some((r) => r.position) && (
+        <div className="lr-fb">
+          <p className="lr-fb-head">
+            {t("앞·뒤 비교")}
+            <Tip text={t("분홍 줄(계사 뒤쪽)과 흰 줄(앞쪽)을 합쳐 평균 역가군을 비교합니다. 뒤가 1 이상 낮으면 앞에서 들어온 감염이 아직 뒤로 덜 퍼졌을 수 있습니다.")} />
+          </p>
+          <div className="lr-fb-grid">
+            {antigens.map((a) => {
+              const rs = rows.filter((r) => r.antigen === a);
+              const fr = pool(rs.filter((r) => r.position === "front"));
+              const bk = pool(rs.filter((r) => r.position === "back"));
+              if (fr == null && bk == null) return null;
+              const gap = fr != null && bk != null ? Math.round((bk - fr) * 10) / 10 : null;
+              const top = Math.max(fr ?? 0, bk ?? 0, 4);
+              return (
+                <div key={a} className="lr-fb-item">
+                  <b>{antigenName(a)}</b>
+                  <div className="lr-fb-bar"><span>{t("앞")}</span><i style={{ width: `${((fr ?? 0) / top) * 100}%` }} /><em>{fr ?? "—"}</em></div>
+                  <div className="lr-fb-bar is-back"><span>{t("뒤")}</span><i style={{ width: `${((bk ?? 0) / top) * 100}%` }} /><em>{bk ?? "—"}</em></div>
+                  {gap != null && <small className={Math.abs(gap) >= 1 ? (gap < 0 ? "sp-neg" : "sp-pos") : ""}>{t("뒤−앞 {g}", { g: (gap > 0 ? "+" : "") + gap.toFixed(1) })}</small>}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 

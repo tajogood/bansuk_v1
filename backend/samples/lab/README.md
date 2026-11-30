@@ -11,5 +11,7 @@
 | AIV_qPCR_BS26-PCR-0039.xlsx | 실시간 PCR | 증폭 곡선, 시료 Ct 22.419 양성 |
 | MS_ELISA_BS26-MS-E0017.xlsx | ELISA | 역가 범위표, 판정 기준 S/P > 0.5, 분포, 시료 8 |
 | FAdV_ELISA_BS26-FAdV-E0010.xlsx | ELISA | 다른 범위표, 판정 기준 S/P ≥ 0.500, 시료 8 |
+| 혈청검사_청북농장_2동.xlsx | 누적 혈청 결과서 | LPAI·IB·APV·MG × 채혈 4번, 1층·2층 × 앞(흰)·뒤(분홍) |
+| 혈청검사_장연양계_육성1동.xlsx | 누적 혈청 결과서 | ND·SG·LPAI·IB, 1호차·3호차, 마지막 채혈 앞·뒤 |
 
 다시 만들기: `app/lab_importers/sample_forms.py` (테스트도 이 모양을 씁니다). 실제 성적서 원본과 칸 위치가 다르면 원본 파일로 인식기를 맞춥니다.

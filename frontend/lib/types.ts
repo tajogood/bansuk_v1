@@ -497,7 +497,7 @@ export type LabSampleRow = {
 export type LabForm = "elisa" | "gel" | "qpcr" | "sero_table" | "other";
 export type ElisaSpec = { cutoff_sp: number | null; cutoff_titer: number | null; op: ">" | ">="; ranges: (number | null)[][] };
 export type LabImageItem = { id: number; kind: "gel" | "amp" | "chart" | "photo" | "other"; caption: string | null; width: number | null; height: number | null; source: string; url: string; thumb: string };
-export type SeroRow = { id?: number; antigen: string; group_label: string | null; counts: number[]; n?: number; mean?: number | null };
+export type SeroRow = { id?: number; antigen: string; group_label: string | null; layer?: string | null; position?: "front" | "back" | null; counts: number[]; n?: number; mean?: number | null };
 export type LabBrief = {
   id: number;
   report_no: string | null;
@@ -571,10 +571,14 @@ export type LabPreviewItem = {
   farm_label: string | null; house_label: string | null; farm_id: number | null; house_id: number | null; farm_candidates: { id: number; name: string }[];
   sampled_on: string | null; issued_on: string | null; age_days: number | null; method: string | null; target: string | null; disease: string | null;
   samples: number; positives: string[]; sero: number; opinion: string | null; warnings: string[];
+  antigens?: string[]; layers?: string[]; has_position?: boolean;
   images: { kind: string; thumb: string | null }[]; duplicate: { id: number; status: "draft" | "issued" } | null;
 };
 export type LabPreview = { token: string; items: LabPreviewItem[]; errors: { file: string; error: string }[]; farms: { id: number; name: string; houses: { id: number; name: string }[] }[] };
-export type TiterPoint = { submission_id: number; sampled_on: string | null; age_days: number | null; group_label: string | null; mean: number | null; n: number; counts: number[] };
+export type TiterPoint = { submission_id: number; sampled_on: string | null; age_days: number | null; group_label: string | null; layer?: string | null; position?: "front" | "back" | null; mean: number | null; n: number; counts: number[] };
+export type SpreadDate = { sampled_on: string; age_days: number | null; all: number | null; front: number | null; back: number | null; n_front: number; n_back: number; gap: number | null;
+  layers: { layer: string; front: number | null; back: number | null; all: number | null }[] };
+export type SpreadAntigen = { antigen: string; dates: SpreadDate[]; notes: { level: "warn" | "info"; sampled_on: string; kind: string; text: string }[] };
 export type TiterSeries = { antigen: string; points: TiterPoint[] };
 
 // ---------- 최근 유행 질병 ----------

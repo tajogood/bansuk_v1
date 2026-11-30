@@ -128,3 +128,60 @@ def test_web_entry_elisa_and_bad_file(client):
     assert d["sero"][0]["mean"] == 7.0
     bad = c.post("/api/lab/import/preview", headers=v, files=[("files", ("a.txt", b"hello", "text/plain"))]).json()
     assert bad["items"] == [] and "엑셀" in bad["errors"][0]["error"]
+
+
+def test_sero_sheet_parse_positions():
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "cb.xlsx")
+        F.cheongbuk().save(p)
+        items = report.parse(p)
+        assert [str(x["sampled_on"]) for x in items][-1].endswith("-10-28") and len(items) == 4
+        first = items[0]
+        assert first["form"] == "sero_table" and first["age_days"] == 112 and first["farm"] == "청북농장" and first["house"] == "2동"
+        ib = [x for x in first["sero"] if x["antigen"] == "ib_elisa"]
+        assert [(x["layer"], x["position"]) for x in ib] == [("1층", "front"), ("1층", "back"), ("2층", "front"), ("2층", "back")]
+        assert all(x["layer"] is None and x["position"] is None for x in items[-1]["sero"])  # 합계 한 줄
+        assert not any(it["warnings"] for it in items)  # 평균이 성적서와 같다
+        F.jangyeon().save(p)
+        j = report.parse(p)
+        assert [str(x["sampled_on"]) for x in j] == ["2026-08-10", "2026-10-21"] and str(j[0]["placed_on"]) == "2026-08-10"
+        assert {(x["antigen"], x["layer"], x["position"]) for x in j[0]["sero"]} >= {("nd_hi", "1호차", None), ("sg_agg", "3호차", None)}
+        assert [(x["antigen"], x["position"]) for x in j[1]["sero"] if x["antigen"] == "ib_elisa"] == [("ib_elisa", "front"), ("ib_elisa", "back")]
+
+
+def test_sero_sheet_import_spread_and_duplicates(client):
+    c, ids = client, client.ids
+    v, o = H(c, "01011111111"), H(c, "01000000000")
+    pv = c.post("/api/lab/import/preview", headers=v, files=files(("cb.xlsx", F.cheongbuk()))).json()
+    assert len(pv["items"]) == 4 and pv["items"][0]["form"] == "sero_table" and pv["items"][0]["has_position"]
+    assert pv["items"][0]["antigens"] == ["lpai_hi", "ib_elisa", "mg_elisa", "apv_elisa"] and pv["items"][0]["layers"] == ["1층", "2층"]
+    r = c.post("/api/lab/import/commit", headers=v, json={"token": pv["token"], "items": [
+        {"index": it["index"], "farm_id": ids["farm"], "house_id": ids["house"]} for it in pv["items"]]}).json()
+    assert len(r["created"]) == 4
+    d = c.get(f"/api/lab/{r['created'][0]}", headers=v).json()
+    row = next(x for x in d["sero"] if x["antigen"] == "ib_elisa" and x["position"] == "back" and x["layer"] == "1층")
+    assert row["mean"] == 6.8 and row["group_label"] == "1층 뒤"
+    t = c.get(f"/api/lab/titers?farm_id={ids['farm']}&house_id={ids['house']}", headers=v).json()
+    mg = next(x for x in t["spread"] if x["antigen"] == "mg_elisa")
+    assert [x["front"] for x in mg["dates"]] == [2.0, 1.5, 4.6, None] and [x["back"] for x in mg["dates"]] == [2.9, 2.1, 2.5, None]
+    assert mg["dates"][3]["all"] == 3.4  # 10/28 합계 한 줄
+    assert any(n["kind"] == "front_first" for n in mg["notes"])  # 08/24: 앞 1.5→4.6, 뒤 2.1→2.5
+    apv = next(x for x in t["spread"] if x["antigen"] == "apv_elisa")
+    assert apv["dates"][2]["layers"][1] == {"layer": "2층", "front": 10.3, "back": 6.5, "all": 8.4}
+    # 같은 시트를 다시 올리면 채혈일마다 중복으로 알려 준다
+    pv2 = c.post("/api/lab/import/preview", headers=v, files=files(("cb.xlsx", F.cheongbuk()))).json()
+    assert all(it["duplicate"] and it["duplicate"]["status"] == "draft" for it in pv2["items"])
+    # 농장은 발행된 것만, 앞뒤 비교도 발행된 것으로
+    assert c.get(f"/api/lab/titers?farm_id={ids['farm']}&house_id={ids['house']}", headers=o).json()["spread"] == []
+
+
+def test_manual_sero_with_position(client):
+    c, ids = client, client.ids
+    v = H(c, "01011111111")
+    d = c.post("/api/lab", headers=v, json={"kind": "serology", "form": "sero_table", "farm_id": ids["farm"], "house_id": ids["house"],
+                                           "sampled_on": "2026-10-21", "sero": [
+                                               {"antigen": "ib_elisa", "layer": "1층", "position": "front", "counts": [0, 0, 0, 0, 0, 0, 0, 2, 2]},
+                                               {"antigen": "ib_elisa", "layer": "1층", "position": "back", "counts": [0, 0, 0, 0, 2, 2]}]}).json()
+    assert [(x["group_label"], x["mean"]) for x in d["sero"]] == [("1층 앞", 7.5), ("1층 뒤", 4.5)]
+    t = c.get(f"/api/lab/titers?farm_id={ids['farm']}&house_id={ids['house']}", headers=v).json()
+    assert t["spread"][0]["dates"][0]["gap"] == -3.0 and t["spread"][0]["notes"][0]["kind"] == "gap_front"

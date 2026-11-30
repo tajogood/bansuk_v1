@@ -807,6 +807,8 @@ class SeroResult(Base):
     submission_id: Mapped[int] = mapped_column(ForeignKey("lab_submission.id"), index=True)
     antigen: Mapped[str] = mapped_column(String(30))  # nd_hi, lpai_hi, ib_elisa …
     group_label: Mapped[str | None] = mapped_column(String(40))  # 1층, 2층, 1호차 … (없으면 전체)
+    layer: Mapped[str | None] = mapped_column(String(40))  # 층·구획 (1층, 2층, 1호차 …)
+    position: Mapped[str | None] = mapped_column(String(8))  # 계사 안 위치: front(앞) | back(뒤) | None(전체)
     counts: Mapped[list] = mapped_column(JSON, default=list)  # 역가군 0,1,2,… 마리 수
     n: Mapped[int] = mapped_column(Integer, default=0)
     mean: Mapped[float | None] = mapped_column(Float)  # 평균 역가군 (counts로 계산)

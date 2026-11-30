@@ -363,11 +363,15 @@ def parse(path: str) -> list[dict]:
     wb = load_workbook(path, data_only=True)
     out = []
     for ws in wb.worksheets:
-        item = parse_sheet(_openpyxl_grid(ws), ws.title, _images(ws))
+        grid = _openpyxl_grid(ws)
+        if not any(norm(v) == "접수번호" for v in grid.c.values()) and is_sero_sheet(grid):
+            out.extend(parse_sero_sheet(grid, ws, ws.title))
+            continue
+        item = parse_sheet(grid, ws.title, _images(ws))
         if item:
             out.append(item)
     if not out:
-        raise ValueError("성적서를 찾지 못했습니다. '접수번호' 칸이 있는 검사 성적서 엑셀인지 확인해 주세요")
+        raise ValueError("성적서를 찾지 못했습니다. 검사 성적서 엑셀인지 확인해 주세요")
     return out
 
 
@@ -388,10 +392,245 @@ def _parse_xls(path: str) -> list[dict]:
                 elif cell.ctype == xlrd.XL_CELL_EMPTY or v == "":
                     continue
                 cells[(r + 1, c + 1)] = v
-        item = parse_sheet(Grid(cells, sh.nrows, sh.ncols), sh.name, [])
+        grid = Grid(cells, sh.nrows, sh.ncols)
+        if not any(norm(v) == "접수번호" for v in cells.values()) and is_sero_sheet(grid):
+            for it in parse_sero_sheet(grid, None, sh.name):  # .xls는 칸 색을 못 읽어 앞·뒤 구분이 없다
+                it["warnings"].append("xls_no_color")
+                out.append(it)
+            continue
+        item = parse_sheet(grid, sh.name, [])
         if item:
             item["warnings"].append("xls_no_images")
             out.append(item)
     if not out:
         raise ValueError("성적서를 찾지 못했습니다. '접수번호' 칸이 있는 검사 성적서 엑셀인지 확인해 주세요")
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 혈청검사실험결과서 (누적): 항원별 표 × 채혈일 × 층(1층·2층·1호차…) × 앞(흰 줄)·뒤(분홍 줄)
+#   표 머리줄: 채혈일 | 일령 | 시료수 | 0 … 18 | 평균  (HI는 0…12, 응집은 0…6일 수 있다)
+#   표 위 줄: 항원 이름 (LPAI (HI), IB (ELISA), ND (뉴캐슬병) HI, SG (가금티푸스)응집반응 …)
+#   층 이름: 표 오른쪽(평균 옆) 또는 왼쪽(채혈일 앞) 칸, 두 줄 병합
+#   앞·뒤: 같은 채혈일 안에서 색칠한 줄(분홍) = 계사 뒤쪽, 안 칠한 줄 = 앞쪽 (표에 색칠한 줄이 하나도 없으면 구분 없음)
+#   한 시트에 여러 채혈일 → 채혈일마다 결과 한 건
+# ---------------------------------------------------------------------------
+
+def sero_antigen(title: str | None) -> str | None:
+    if not title:
+        return None
+    t = title.lower()
+    first = re.split(r"[\s(]", t.strip())[0]
+    if "응집" in t or first in ("sg", "sp", "pullorum"):
+        return "sg_agg"
+    for kind in (("elisa", "_elisa"), ("hi", "_hi")):
+        if kind[0] in t.replace(first, "", 1) or kind[0] == first:
+            code = first + kind[1]
+            if code in ANTIGEN_ALIASES:
+                return ANTIGEN_ALIASES[code]
+    return ANTIGEN_ALIASES.get(first)
+
+
+def _colored(cell) -> bool:
+    """칸이 색칠(분홍 등)되어 있는지. 흰색·회색·채움 없음은 아니다."""
+    try:
+        f = cell.fill
+    except AttributeError:
+        return False
+    if not f or f.fill_type in (None, "none"):
+        return False
+    col = f.fgColor if f.fill_type == "solid" else f.start_color
+    rgb = None
+    if col is None:
+        return False
+    if col.type == "rgb" and isinstance(col.rgb, str):
+        rgb = col.rgb[-6:]
+    elif col.type == "indexed" and col.indexed is not None:
+        from openpyxl.styles.colors import COLOR_INDEX
+
+        if col.indexed < len(COLOR_INDEX):
+            rgb = COLOR_INDEX[col.indexed][-6:]
+    elif col.type == "theme":
+        return not (col.theme in (0, 1) and not col.tint)  # 바탕(흰·검정) 테마가 아니면 색칠로 본다
+    if not rgb:
+        return False
+    try:
+        r, g, b = int(rgb[0:2], 16), int(rgb[2:4], 16), int(rgb[4:6], 16)
+    except ValueError:
+        return False
+    return max(r, g, b) - min(r, g, b) > 24  # 흰색·회색(무채색)이 아니면 색칠
+
+
+def _md(v) -> tuple[int, int] | None:
+    if isinstance(v, (dt.datetime, dt.date)):
+        return (v.month, v.day)
+    m = re.match(r"^\s*(\d{1,2})\s*[/.\-월]\s*(\d{1,2})", str(v or ""))
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def _age_days(v) -> int | None:
+    if v is None or v == "":
+        return None
+    if isinstance(v, (int, float)):
+        return int(v)
+    s = str(v)
+    n = to_int(s)
+    if n is None:
+        return None
+    return n * 7 if "주" in s else n
+
+
+def is_sero_sheet(g: Grid) -> bool:
+    return any(norm(v) == "채혈일" and any(norm(x) == "시료수" for _, x in g.row(r)) for (r, c), v in g.c.items())
+
+
+def parse_sero_sheet(g: Grid, ws, sheet: str, today: dt.date | None = None) -> list[dict]:
+    today = today or dt.date.today()
+    warnings: list[str] = []
+    head = {}
+    for (r, c), v in sorted(g.c.items()):
+        k = label_key(v)
+        if k in ("farm", "house") and k not in head:
+            head[k] = value_right(g, r, c)
+    title = None
+    for r in range(1, 4):
+        for _, v in g.row(r):
+            if isinstance(v, str) and "결과" in v:
+                title = tidy(v)
+                break
+        if title:
+            break
+    farm, house = tidy(head.get("farm")), tidy(head.get("house"))
+    placed_on = None
+    m = re.search(r"\((\d{6})\)", house or "")
+    if m:  # 육성1동(260810) → 입추 2026-08-10
+        try:
+            placed_on = dt.date(2000 + int(m.group(1)[:2]), int(m.group(1)[2:4]), int(m.group(1)[4:6]))
+        except ValueError:
+            placed_on = None
+    anchor = None  # 시트에 연도가 적힌 날짜 (예: 채혈일 2026.10.21)
+    for v in g.c.values():
+        d = to_date(v) if isinstance(v, str) else (v.date() if isinstance(v, dt.datetime) else None)
+        if d and (anchor is None or d > anchor):
+            anchor = d
+
+    panels = []
+    for (r, c), v in sorted(g.c.items()):
+        if norm(v) != "채혈일":
+            continue
+        row = dict(g.row(r))
+        cols: dict[str, int] = {}
+        for cc, x in sorted(row.items()):  # 옆에 붙은 다음 표의 머리줄은 보지 않는다
+            if cc <= c:
+                continue
+            if norm(x) == "채혈일":
+                break
+            cols.setdefault(norm(x), cc)
+        if "시료수" not in cols or "평균" not in cols:
+            continue
+        c_age, c_n, c_avg = cols.get("일령"), cols["시료수"], cols["평균"]
+        gcols = {}
+        for cc in range(c_n + 1, c_avg):
+            x = row.get(cc)
+            gi = to_int(x) if x is not None else None
+            if gi is not None and 0 <= gi <= 18:
+                gcols[gi] = cc
+        ptitle = None
+        for rr in (r - 1, r - 2):
+            for cc in range(c - 1, c_avg + 1):
+                x = g.v(rr, cc)
+                if isinstance(x, str) and x.strip() and not label_key(x) and "결과" not in x:
+                    ptitle = tidy(x)
+                    break
+            if ptitle:
+                break
+        antigen = sero_antigen(ptitle)
+        if not antigen:
+            warnings.append(f"antigen:{ptitle}")
+            continue
+        rows = []
+        cur_date = cur_age = cur_layer = None
+        rr = r + 1
+        while rr <= g.max_row:
+            n = g.v(rr, c_n)
+            counts = {gi: to_int(g.v(rr, cc)) or 0 for gi, cc in gcols.items()}
+            dv = g.v(rr, c)
+            if n in (None, "") and not any(counts.values()):
+                break
+            if dv not in (None, ""):
+                cur_date, cur_age, cur_layer = dv, g.v(rr, c_age) if c_age else None, None
+            elif c_age and g.v(rr, c_age) not in (None, ""):
+                cur_age = g.v(rr, c_age)
+            lay = None
+            for lc in (c_avg + 1, c - 1):
+                x = g.v(rr, lc)
+                if isinstance(x, str) and re.search(r"\d+\s*(층|호차|동|열|단|칸)|앞|뒤", x):
+                    lay = tidy(x)
+                    break
+            if lay:
+                cur_layer = lay
+            colored = bool(ws is not None) and any(_colored(ws.cell(row=rr, column=cc)) for cc in [c_n, *gcols.values()])
+            rows.append({"date": cur_date, "age": cur_age, "layer": cur_layer, "colored": colored,
+                         "n": to_int(n), "counts": [counts.get(i, 0) for i in range(max(gcols) + 1 if gcols else 0)],
+                         "mean": to_float(g.v(rr, c_avg)), "row": rr})
+            rr += 1
+        # 층 이름은 그 채혈일 묶음 안에서만 이어진다 (합계 줄에 앞 층 이름이 붙지 않게)
+        by_date: dict[Any, list[dict]] = {}
+        for x in rows:
+            by_date.setdefault(str(x["date"]), []).append(x)
+        for blk in by_date.values():
+            any_colored = any(x["colored"] for x in blk)  # 색칠한 줄이 있는 채혈일만 앞·뒤를 나눈다
+            if len(blk) == 1:
+                blk[0]["layer"] = blk[0]["layer"] if any(norm(g.v(blk[0]["row"], lc) or "") for lc in (c_avg + 1, c - 1)) else None
+            for x in blk:
+                x["position"] = ("back" if x["colored"] else "front") if any_colored and len(blk) > 1 else None
+        panels.append({"title": ptitle, "antigen": antigen, "rows": rows})
+
+    if not panels:
+        return []
+    # 채혈일의 연도: 시트에 적힌 연도 있는 날짜(없으면 오늘)를 마지막 채혈일로 보고 거꾸로 맞춘다
+    order: list[tuple[int, int]] = []
+    for p in panels:
+        for x in p["rows"]:
+            md = _md(x["date"])
+            if md and md not in order:
+                order.append(md)
+    years: dict[tuple[int, int], int] = {}
+    ref = anchor or today
+    y = ref.year if order and order[-1] <= (ref.month, ref.day) else ref.year - 1
+    for i in range(len(order) - 1, -1, -1):
+        if i < len(order) - 1 and order[i] > order[i + 1]:
+            y -= 1
+        years[order[i]] = y
+    items: dict[dt.date, dict] = {}
+    for p in panels:
+        for x in p["rows"]:
+            md = _md(x["date"])
+            if not md:
+                continue
+            d = x["date"].date() if isinstance(x["date"], dt.datetime) else dt.date(years[md], *md)
+            it = items.setdefault(d, {
+                "sheet": sheet, "title": title or "혈청검사결과서", "report_no": None, "kind": "serology", "form": "sero_table",
+                "farm": farm, "house": house, "farm_label": farm, "house_label": house, "sampled_on": d, "issued_on": None,
+                "requested_on": None, "placed_on": placed_on, "age_days": _age_days(x["age"]), "method": None, "target": None,
+                "opinion": None, "status_note": None, "head_count": None, "elisa": None, "samples": [], "sero": [], "images": [],
+                "warnings": list(warnings), "disease": None,
+            })
+            if it["age_days"] is None:
+                it["age_days"] = _age_days(x["age"])
+            counts = x["counts"]
+            while counts and counts[-1] == 0:
+                counts = counts[:-1]
+            n = sum(counts)
+            if x["n"] is not None and n and x["n"] != n:
+                it["warnings"].append(f"n:{p['title']} {d:%m/%d} {x['layer'] or ''} {x['n']}≠{n}")
+            if x["mean"] is not None and n:
+                calc = sum(i * c for i, c in enumerate(counts)) / n
+                if abs(calc - x["mean"]) > 0.15:
+                    it["warnings"].append(f"mean:{p['title']} {d:%m/%d} {x['layer'] or ''} {x['mean']}≠{calc:.1f}")
+            it["sero"].append({"antigen": p["antigen"], "layer": x["layer"], "position": x["position"], "counts": counts, "group_label": None})
+    out = [items[d] for d in sorted(items)]
+    names = sorted({p["title"] for p in panels})
+    for it in out:
+        it["target"] = ", ".join(names)[:120]
     return out
