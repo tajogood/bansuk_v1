@@ -19,6 +19,15 @@ import type {
   NecropsyCase,
   FlockBoard,
   VaccineItem,
+  VaccineOffer,
+  Supplier,
+  Advice,
+  AdviceItem,
+  Validation,
+  DiffRow,
+  LineageVersion,
+  SignalRow,
+  SignalsData,
   ProgramSummary,
   ProgramItemRow,
   FlockVaccination,
@@ -322,7 +331,29 @@ export const vaccinesApi = {
   plan: (t: string, flockId: number, b: { vaccine_id: number; planned_on: string; route?: string | null; note?: string | null }) =>
     request<{ id: number }>(`/api/flocks/${flockId}/planned`, json("POST", b), t),
   removePlan: (t: string, id: number) => request<{ ok: boolean }>(`/api/planned/${id}`, { method: "DELETE" }, t),
+  // 추천·검증·이력
+  advice: (t: string, q: { flock_id?: number; program_id?: number; farm_id?: number; as_of?: string }) => {
+    const qs = new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined && v !== null && v !== "").map(([k, v]) => [k, String(v)]));
+    return request<Advice>(`/api/vaccine-advice?${qs}`, {}, t);
+  },
+  advicePreview: (t: string, b: AdviceBody) => request<{ items: AdviceItem[]; validation: Validation[]; diff: DiffRow[]; applied: string[] }>("/api/vaccine-advice/preview", json("POST", b), t),
+  adviceApply: (t: string, b: AdviceBody & { reason?: string | null; name?: string | null; assign?: boolean }) =>
+    request<{ program: { id: number; label: string; version: number }; applied: string[]; assigned: boolean }>("/api/vaccine-advice/apply", json("POST", b), t),
+  checkDraft: (t: string, items: { age_days: number; vaccine_id: number; route?: string | null; note?: string | null }[]) =>
+    request<{ validation: Validation[] }>("/api/programs/check", json("POST", { items }), t),
+  lineage: (t: string, id: number) => request<{ name: string; versions: LineageVersion[] }>(`/api/programs/${id}/lineage`, {}, t),
+  signals: (t: string) => request<SignalsData>("/api/vaccine-signals", {}, t),
+  saveSignal: (t: string, b: Omit<SignalRow, "id" | "farm" | "created_by" | "active">, id?: number) =>
+    request<{ id: number }>(id ? `/api/vaccine-signals/${id}` : "/api/vaccine-signals", json(id ? "PUT" : "POST", b), t),
+  removeSignal: (t: string, id: number) => request<{ ok: boolean }>(`/api/vaccine-signals/${id}`, { method: "DELETE" }, t),
+  saveProfile: (t: string, farmId: number, b: { flags: string[]; note?: string | null }) => request<{ flags: string[] }>(`/api/farms/${farmId}/vaccine-profile`, json("PUT", b), t),
+  suppliers: (t: string) => request<{ suppliers: Supplier[] }>("/api/vaccine-suppliers", {}, t),
+  saveSupplier: (t: string, b: Omit<Supplier, "id" | "offers">, id?: number) =>
+    request<Supplier>(id ? `/api/vaccine-suppliers/${id}` : "/api/vaccine-suppliers", json(id ? "PUT" : "POST", b), t),
+  setOffers: (t: string, vaccineId: number, offers: VaccineOffer[]) =>
+    request<{ offers: VaccineOffer[] }>(`/api/vaccines/${vaccineId}/offers`, json("PUT", offers.map((o) => ({ supplier_id: o.supplier_id, unit: o.unit || null, price: o.price ?? null, note: o.note || null }))), t),
 };
+export type AdviceBody = { flock_id?: number; program_id?: number; farm_id?: number; as_of?: string; accepted: string[] };
 
 export const labApi = {
   list: (t: string, f: { farm_id?: number; case_id?: number; kind?: string; status?: string } = {}) => {

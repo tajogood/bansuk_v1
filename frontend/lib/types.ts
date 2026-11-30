@@ -381,9 +381,35 @@ export type ImportBatchItem = {
 
 // ---------- 백신 프로그램 ----------
 export type VaccineComponent = { disease: string; strain?: string | null };
-export type VaccineItem = { id: number; name: string; maker: string | null; kind: string; route: string; components: VaccineComponent[]; note: string | null; active: boolean };
+export type VaccineOffer = { supplier_id: number; supplier?: string; phone?: string | null; active?: boolean; unit: string | null; price: number | null; note: string | null };
+export type VaccineItem = { id: number; name: string; maker: string | null; kind: string; route: string; components: VaccineComponent[]; note: string | null; active: boolean; offers?: VaccineOffer[] };
+export type Supplier = { id: number; name: string; contact: string | null; phone: string | null; region: string | null; note: string | null; active: boolean; offers: number };
+export type ChangeLog = { rule: string; id?: string; text: string; reason?: string | null; evidence?: string[] };
+export type AdviceItem = { age_days: number; vaccine_id: number; vaccine: string; kind: string | null; diseases: string[]; route: string | null; default_route: string | null; note: string | null };
+export type AdviceSignal = { code: string; disease: string | null; level: string; title: string; detail: string; source: "epidemic" | "manual" | "lab" | "profile"; refs: Record<string, unknown>[] };
+export type AdviceAction = { type: "add" | "move" | "route" | "replace" | "note" | "remove"; index?: number; age_days?: number; to_age?: number; route?: string; note?: string; vaccine_id?: number; vaccine?: string };
+export type AdviceSuggestion = { id: string; rule: string; title: string; reason: string; severity: "high" | "medium" | "info"; action: AdviceAction; evidence: string[]; applicable: boolean; missing_vaccine: string | null };
+export type Validation = { code: string; level: "error" | "warn" | "info"; text: string; ages: number[] };
+export type DiffRow = { type: "added" | "removed" | "moved" | "replaced" | "route"; age_days: number; vaccine: string; from_age?: number; from?: string | null; to?: string | null };
+export type AdviceFlock = { id: number; name: string | null; placed_on: string; placed_count: number; status: string; hatchery: string | null; age_days: number; house: string | null; house_kind: string | null };
+export type Advice = {
+  context: { as_of: string; today: string; current_age: number | null; farm: { id: number; name: string; region: string | null } | null; flock: AdviceFlock | null; program: { id: number; name: string; version: number; label: string; farm_id: number | null } | null };
+  items: AdviceItem[];
+  signals: AdviceSignal[];
+  suggestions: AdviceSuggestion[];
+  validation: Validation[];
+};
+export type LayStats = { days: number; avg_lay: number; peak7_lay: number | null; first: string; last: string; last_age: number };
+export type LineageVersion = {
+  id: number; version: number; label: string; active: boolean; farm: string | null; created_at: string | null; created_by: string | null;
+  ref_date: string | null; description: string | null; change_log: ChangeLog[]; diff: DiffRow[]; items: AdviceItem[]; validation: Validation[];
+  flocks: (AdviceFlock & { farm: string | null; from: string; lay: LayStats | null })[];
+};
+export type SignalRow = { id: number; scope: "national" | "region" | "farm"; region: string | null; farm_id: number | null; farm: string | null; disease: string; kind: "outbreak" | "damage" | "risk"; from_date: string; to_date: string | null; note: string | null; created_by: string | null; active: boolean };
+export type AutoSignal = { disease: string; count: number; confirmed: number; regions: [string, number][]; farms: number; last: string; trending: boolean };
+export type SignalsData = { manual: SignalRow[]; auto: AutoSignal[]; lookback_days: number; farms: { id: number; name: string; region: string | null; flags: string[]; note: string | null }[]; flags: { code: string; label: string }[] };
 export type ProgramItemRow = { id?: number; age_days: number; vaccine_id: number; vaccine?: string; kind?: string | null; route: string | null; default_route?: string | null; note: string | null };
-export type ProgramSummary = { id: number; name: string; version: number; label: string; based_on_id: number | null; description: string | null; active: boolean; flocks: number; item_count: number; items?: ProgramItemRow[] };
+export type ProgramSummary = { id: number; name: string; version: number; label: string; based_on_id: number | null; description: string | null; active: boolean; flocks: number; item_count: number; items?: ProgramItemRow[]; farm_id?: number | null; ref_date?: string | null; change_log?: ChangeLog[]; created_at?: string | null };
 export type ScheduleRow = {
   item_id: number; // 음수면 개별 일정 (planned_id)
   planned_id?: number;
@@ -408,7 +434,7 @@ export type FlockVaccination = {
 export type DueRow = ScheduleRow & { flock_id: number; farm: { id: number; name: string }; house: string | null; placed_on: string };
 export type PlanTarget = {
   farm: { id: number; name: string };
-  flocks: { id: number; name: string | null; house: string | null; placed_on: string; age_days: number; program: string | null }[];
+  flocks: { id: number; name: string | null; house: string | null; house_kind?: string | null; status?: string; placed_on: string; age_days: number; program: string | null }[];
 };
 
 // ---------- 질병 검사 결과 ----------

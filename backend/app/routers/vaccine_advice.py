@@ -1,0 +1,498 @@
+"""백신프로그램 추천·검증·변경 이력, 상황 신호, 농장 백신 특성, 판매처.
+
+모두 반석 계정 전용 (농장주는 결과로 정해진 접종 일정만 본다).
+"""
+from __future__ import annotations
+
+import datetime as dt
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from ..audit import audit
+from ..db import get_db
+from ..models import (
+    DailyRecord,
+    Farm,
+    FarmVaccineProfile,
+    Flock,
+    FlockLocation,
+    FlockProgram,
+    House,
+    ProgramItem,
+    User,
+    Vaccine,
+    VaccineOffer,
+    VaccineProgram,
+    VaccineSignal,
+    VaccineSupplier,
+)
+from ..security import BANSUK_ROLES, current_user
+from ..services import vaccine_rules as rules
+from ..services import vaccines as svc
+from ..services.flocks import age_days
+from ..services.metrics import total_eggs
+
+router = APIRouter(prefix="/api", tags=["vaccine-advice"])
+
+
+def _bansuk(user: User = Depends(current_user)) -> User:
+    if user.role not in BANSUK_ROLES:
+        raise HTTPException(403, "반석 계정만 할 수 있습니다")
+    return user
+
+
+# ---------------------------------------------------------------------------
+# 추천
+# ---------------------------------------------------------------------------
+
+def _context(db: Session, flock_id: int | None, program_id: int | None, farm_id: int | None, as_of: dt.date | None):
+    today = svc.local_today()
+    flock = db.get(Flock, flock_id) if flock_id else None
+    if flock_id and not flock:
+        raise HTTPException(404, "계군을 찾을 수 없습니다")
+    farm = db.get(Farm, flock.farm_id if flock else farm_id) if (flock or farm_id) else None
+    if farm_id and not farm:
+        raise HTTPException(404, "농장을 찾을 수 없습니다")
+    program = None
+    if program_id:
+        program = db.get(VaccineProgram, program_id)
+        if not program:
+            raise HTTPException(404, "프로그램을 찾을 수 없습니다")
+    elif flock:
+        cur = svc.current_assignment(db, flock.id)
+        program = db.get(VaccineProgram, cur.program_id) if cur and cur.program_id else None
+    if program is None and farm:
+        program = (
+            db.query(VaccineProgram).filter(VaccineProgram.farm_id == farm.id, VaccineProgram.active.is_(True))
+            .order_by(VaccineProgram.version.desc(), VaccineProgram.id.desc()).first()
+        )
+    # 아직 입추 전 계군은 입추일, 아니면 오늘 기준
+    ref = as_of or (max(flock.placed_on, today) if flock and flock.placed_on > today else today)
+    cur_age = None
+    if flock and flock.status != "closed" and flock.placed_on <= today:
+        cur_age = age_days(flock, today)
+    return today, flock, farm, program, ref, cur_age
+
+
+def _flock_brief(db: Session, f: Flock, today: dt.date) -> dict:
+    loc = db.query(FlockLocation).filter(FlockLocation.flock_id == f.id).order_by(FlockLocation.from_date.desc()).first()
+    house = db.get(House, loc.house_id) if loc else None
+    return {
+        "id": f.id, "name": f.name, "placed_on": f.placed_on.isoformat(), "placed_count": f.placed_count, "status": f.status,
+        "hatchery": f.hatchery,
+        "age_days": age_days(f, min(today, f.closed_on) if f.closed_on else today) if f.placed_on <= today else 0,
+        "house": house.name if house else None, "house_kind": house.kind if house else None,
+    }
+
+
+def _program_brief(p: VaccineProgram | None) -> dict | None:
+    if not p:
+        return None
+    return {"id": p.id, "name": p.name, "version": p.version, "label": p.label, "farm_id": p.farm_id}
+
+
+def _compute(db, flock, farm, program, ref, cur_age):
+    items = rules.items_of(db, program.id if program else None)
+    signals = rules.gather_signals(db, farm, flock, ref)
+    sugg = rules.suggest(db, items, signals, cur_age)
+    return items, signals, sugg
+
+
+@router.get("/vaccine-advice")
+def advice(flock_id: int | None = None, program_id: int | None = None, farm_id: int | None = None, as_of: dt.date | None = None,
+           user: User = Depends(_bansuk), db: Session = Depends(get_db)):
+    today, flock, farm, program, ref, cur_age = _context(db, flock_id, program_id, farm_id, as_of)
+    items, signals, sugg = _compute(db, flock, farm, program, ref, cur_age)
+    sig_d, sug_d = rules.as_dicts(signals, sugg)
+    return {
+        "context": {
+            "as_of": ref.isoformat(), "today": today.isoformat(), "current_age": cur_age,
+            "farm": {"id": farm.id, "name": farm.name, "region": farm.region} if farm else None,
+            "flock": _flock_brief(db, flock, today) if flock else None,
+            "program": _program_brief(program),
+        },
+        "items": items,
+        "signals": sig_d,
+        "suggestions": sug_d,
+        "validation": rules.validate(items),
+    }
+
+
+class AdviceIn(BaseModel):
+    flock_id: int | None = None
+    program_id: int | None = None
+    farm_id: int | None = None
+    as_of: dt.date | None = None
+    accepted: list[str] = Field(default_factory=list, max_length=60)
+
+
+class ApplyIn(AdviceIn):
+    reason: str | None = Field(default=None, max_length=1000)
+    name: str | None = Field(default=None, max_length=100)  # 기준 프로그램이 없을 때 새 프로그램 이름
+    assign: bool = True  # 계군에 바로 적용
+
+
+def _accepted(body: AdviceIn, db: Session):
+    today, flock, farm, program, ref, cur_age = _context(db, body.flock_id, body.program_id, body.farm_id, body.as_of)
+    items, signals, sugg = _compute(db, flock, farm, program, ref, cur_age)
+    want = set(body.accepted)
+    chosen = [s for s in sugg if s.id in want]
+    new_items, done = rules.apply(db, items, chosen)
+    return today, flock, farm, program, items, new_items, done
+
+
+@router.post("/vaccine-advice/preview")
+def preview(body: AdviceIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
+    _, _, _, _, items, new_items, done = _accepted(body, db)
+    return {"items": new_items, "validation": rules.validate(new_items), "diff": rules.diff(items, new_items), "applied": [s.id for s in done]}
+
+
+@router.post("/vaccine-advice/apply")
+def apply_advice(body: ApplyIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
+    today, flock, farm, program, items, new_items, done = _accepted(body, db)
+    if not done and not body.reason:
+        raise HTTPException(400, "반영할 제안을 고르세요")
+    reason = (body.reason or "").strip() or None
+    log = [{"rule": s.rule, "id": s.id, "text": s.title, "reason": s.reason, "evidence": s.evidence} for s in done]
+    if reason:
+        log.append({"rule": "vet", "text": reason, "reason": None})
+    if program:
+        from sqlalchemy import func
+
+        top = db.query(func.max(VaccineProgram.version)).filter(VaccineProgram.name == program.name).scalar() or program.version
+        p = VaccineProgram(name=program.name, version=top + 1, based_on_id=program.id, farm_id=program.farm_id or (farm.id if farm else None),
+                           description=program.description, active=True, created_by=user.id,
+                           ref_date=flock.placed_on if flock else today, change_log=log)
+    else:
+        if not (body.name or "").strip():
+            raise HTTPException(400, "새 프로그램 이름을 적어 주세요")
+        p = VaccineProgram(name=body.name.strip(), version=1, farm_id=farm.id if farm else None, active=True, created_by=user.id,
+                           ref_date=flock.placed_on if flock else today, change_log=log)
+    db.add(p)
+    db.flush()
+    for i, it in enumerate(new_items):
+        db.add(ProgramItem(program_id=p.id, age_days=it["age_days"], vaccine_id=it["vaccine_id"], route=it.get("route"),
+                           note=(it.get("note") or None), sort_order=i))
+    audit(db, user.id, "program_version", detail={"program_id": p.id, "from": program.id if program else None, "rules": [s.id for s in done]})
+    if flock and body.assign:
+        start = max(today, flock.placed_on)
+        cur = svc.current_assignment(db, flock.id)
+        if cur and start < cur.from_date:
+            start = cur.from_date
+        summary = ", ".join(s.title for s in done)[:400]
+        svc.assign(db, flock, p, start, (reason or summary or None), user.id)
+        audit(db, user.id, "program_assigned", target_farm_id=flock.farm_id, detail={"flock_id": flock.id, "program_id": p.id})
+    db.commit()
+    return {"program": _program_brief(p), "applied": [s.id for s in done], "assigned": bool(flock and body.assign)}
+
+
+# ---------------------------------------------------------------------------
+# 검증 · 변경 이력 · 산란 성적
+# ---------------------------------------------------------------------------
+
+@router.get("/programs/{program_id}/check")
+def check(program_id: int, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
+    if not db.get(VaccineProgram, program_id):
+        raise HTTPException(404, "프로그램을 찾을 수 없습니다")
+    return {"validation": rules.validate(rules.items_of(db, program_id))}
+
+
+class CheckIn(BaseModel):
+    items: list[dict] = Field(default_factory=list, max_length=120)
+
+
+@router.post("/programs/check")
+def check_draft(body: CheckIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
+    """편집 중인 일정 검증 (저장 전)."""
+    vac = {v.id: v for v in db.query(Vaccine)}
+    items = []
+    for it in body.items:
+        try:
+            age, vid = int(it.get("age_days")), int(it.get("vaccine_id"))
+        except (TypeError, ValueError):
+            continue
+        items.append(rules.item_dict(vac.get(vid), age, it.get("route"), it.get("note"), vid))
+    items.sort(key=lambda x: x["age_days"])
+    return {"validation": rules.validate(items)}
+
+
+def lay_stats(db: Session, flock: Flock) -> dict | None:
+    """계군 산란 성적: 산란 기록이 있는 날의 평균 산란율, 7일 평균 최고, 기록 일수."""
+    by_day: dict[dt.date, list[int]] = {}
+    for r in db.query(DailyRecord).filter(DailyRecord.flock_id == flock.id):
+        eggs = total_eggs(r)
+        if eggs is None or not r.bird_count:
+            continue
+        d = by_day.setdefault(r.date, [0, 0])
+        d[0] += eggs
+        d[1] += r.bird_count
+    days = sorted((day, e / n * 100) for day, (e, n) in by_day.items() if n and e > 0)
+    if not days:
+        return None
+    rates = [r for _, r in days]
+    peak = max((sum(rates[i:i + 7]) / len(rates[i:i + 7]) for i in range(0, max(1, len(rates) - 6))), default=None)
+    return {
+        "days": len(days),
+        "avg_lay": round(sum(rates) / len(rates), 1),
+        "peak7_lay": round(peak, 1) if peak is not None else None,
+        "first": days[0][0].isoformat(),
+        "last": days[-1][0].isoformat(),
+        "last_age": age_days(flock, days[-1][0]),
+    }
+
+
+@router.get("/programs/{program_id}/lineage")
+def lineage(program_id: int, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
+    """같은 이름의 모든 버전: 바뀐 것, 사유, 적용 계군과 산란 성적 (운영 실적)."""
+    p = db.get(VaccineProgram, program_id)
+    if not p:
+        raise HTTPException(404, "프로그램을 찾을 수 없습니다")
+    today = svc.local_today()
+    versions = db.query(VaccineProgram).filter(VaccineProgram.name == p.name).order_by(VaccineProgram.version).all()
+    names = {u.id: u.name for u in db.query(User.id, User.name)}
+    farms = {f.id: f.name for f in db.query(Farm.id, Farm.name)}
+    items = {v.id: rules.items_of(db, v.id) for v in versions}
+    out = []
+    prev = None
+    for v in versions:
+        base = v.based_on_id if v.based_on_id in items else (prev.id if prev else None)
+        flocks = []
+        seen = set()
+        for fp in db.query(FlockProgram).filter(FlockProgram.program_id == v.id).order_by(FlockProgram.from_date):
+            if fp.flock_id in seen:
+                continue
+            seen.add(fp.flock_id)
+            f = db.get(Flock, fp.flock_id)
+            if not f:
+                continue
+            flocks.append({**_flock_brief(db, f, today), "farm": farms.get(f.farm_id), "from": fp.from_date.isoformat(), "lay": lay_stats(db, f)})
+        out.append({
+            "id": v.id, "version": v.version, "label": v.label, "active": v.active, "farm": farms.get(v.farm_id) if v.farm_id else None,
+            "created_at": v.created_at.isoformat() if v.created_at else None, "created_by": names.get(v.created_by),
+            "ref_date": v.ref_date.isoformat() if v.ref_date else None, "description": v.description,
+            "change_log": v.change_log or [], "diff": rules.diff(items[base], items[v.id]) if base else [],
+            "items": items[v.id], "validation": rules.validate(items[v.id]), "flocks": flocks,
+        })
+        prev = v
+    return {"name": p.name, "versions": out}
+
+
+# ---------------------------------------------------------------------------
+# 상황 신호
+# ---------------------------------------------------------------------------
+
+class SignalIn(BaseModel):
+    scope: Literal["national", "region", "farm"] = "national"
+    region: str | None = Field(default=None, max_length=40)
+    farm_id: int | None = None
+    disease: str = Field(min_length=1, max_length=40)
+    kind: Literal["outbreak", "damage", "risk"] = "outbreak"
+    from_date: dt.date
+    to_date: dt.date | None = None
+    note: str | None = Field(default=None, max_length=500)
+
+
+def _signal_dict(s: VaccineSignal, farms: dict, names: dict, today: dt.date) -> dict:
+    return {
+        "id": s.id, "scope": s.scope, "region": s.region, "farm_id": s.farm_id, "farm": farms.get(s.farm_id), "disease": s.disease,
+        "kind": s.kind, "from_date": s.from_date.isoformat(), "to_date": s.to_date.isoformat() if s.to_date else None,
+        "note": s.note, "created_by": names.get(s.created_by),
+        "active": s.from_date <= today and (s.to_date is None or s.to_date >= today),
+    }
+
+
+@router.get("/vaccine-signals")
+def list_signals(user: User = Depends(_bansuk), db: Session = Depends(get_db)):
+    today = svc.local_today()
+    farms = {f.id: f.name for f in db.query(Farm.id, Farm.name)}
+    names = {u.id: u.name for u in db.query(User.id, User.name)}
+    manual = [_signal_dict(s, farms, names, today) for s in db.query(VaccineSignal).order_by(VaccineSignal.from_date.desc(), VaccineSignal.id.desc())]
+    # 반석 데이터에서 자동으로 잡힌 유행 (전체 농장 기준, 지역별 건수 포함)
+    from .epidemic import collect
+
+    events = collect(db, today - dt.timedelta(days=rules.LOOKBACK_DAYS), today)
+    auto: dict[str, dict] = {}
+    for e in events:
+        a = auto.setdefault(e["disease"], {"disease": e["disease"], "count": 0, "confirmed": 0, "regions": {}, "farms": set(), "last": e["date"]})
+        a["count"] += 1
+        a["confirmed"] += 1 if e.get("confirmed") else 0
+        if e["region"]:
+            a["regions"][e["region"]] = a["regions"].get(e["region"], 0) + 1
+        a["farms"].add(e["farm_id"])
+        a["last"] = max(a["last"], e["date"])
+    auto_list = sorted(
+        ({**a, "farms": len(a["farms"]), "last": a["last"].isoformat(), "trending": a["count"] >= rules.ALL_FARMS_MIN,
+          "regions": sorted(a["regions"].items(), key=lambda x: -x[1])} for a in auto.values()),
+        key=lambda a: -a["count"],
+    )
+    profiles = {p.farm_id: p for p in db.query(FarmVaccineProfile)}
+    farm_rows = [
+        {"id": f.id, "name": f.name, "region": f.region, "flags": (profiles[f.id].flags if f.id in profiles else []) or [],
+         "note": profiles[f.id].note if f.id in profiles else None}
+        for f in db.query(Farm).filter(Farm.active.is_(True)).order_by(Farm.name)
+    ]
+    return {"manual": manual, "auto": auto_list, "lookback_days": rules.LOOKBACK_DAYS, "farms": farm_rows,
+            "flags": [{"code": k, "label": rules._t(v, rules.PROFILE_FLAGS_EN[k])} for k, v in rules.PROFILE_FLAGS.items()]}
+
+
+def _check_signal(body: SignalIn, db: Session) -> None:
+    if body.scope == "farm" and (not body.farm_id or not db.get(Farm, body.farm_id)):
+        raise HTTPException(400, "농장을 골라 주세요")
+    if body.scope == "region" and not (body.region or "").strip():
+        raise HTTPException(400, "지역을 적어 주세요")
+    if body.to_date and body.to_date < body.from_date:
+        raise HTTPException(400, "끝나는 날이 시작일보다 앞입니다")
+
+
+@router.post("/vaccine-signals")
+def create_signal(body: SignalIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
+    _check_signal(body, db)
+    s = VaccineSignal(**{**body.model_dump(), "region": (body.region or "").strip() or None,
+                         "farm_id": body.farm_id if body.scope == "farm" else None}, created_by=user.id)
+    db.add(s)
+    db.flush()
+    audit(db, user.id, "vaccine_signal_saved", detail={"signal_id": s.id})
+    db.commit()
+    return {"id": s.id}
+
+
+@router.put("/vaccine-signals/{signal_id}")
+def update_signal(signal_id: int, body: SignalIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
+    s = db.get(VaccineSignal, signal_id)
+    if not s:
+        raise HTTPException(404, "상황 신호를 찾을 수 없습니다")
+    _check_signal(body, db)
+    for k, v in body.model_dump().items():
+        setattr(s, k, v)
+    s.region = (body.region or "").strip() or None
+    s.farm_id = body.farm_id if body.scope == "farm" else None
+    audit(db, user.id, "vaccine_signal_saved", detail={"signal_id": s.id})
+    db.commit()
+    return {"id": s.id}
+
+
+@router.delete("/vaccine-signals/{signal_id}")
+def delete_signal(signal_id: int, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
+    s = db.get(VaccineSignal, signal_id)
+    if not s:
+        raise HTTPException(404, "상황 신호를 찾을 수 없습니다")
+    db.delete(s)
+    audit(db, user.id, "vaccine_signal_deleted", detail={"signal_id": signal_id})
+    db.commit()
+    return {"ok": True}
+
+
+class ProfileIn(BaseModel):
+    flags: list[str] = Field(default_factory=list, max_length=20)
+    note: str | None = Field(default=None, max_length=2000)
+
+
+@router.put("/farms/{farm_id}/vaccine-profile")
+def save_profile(farm_id: int, body: ProfileIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
+    if not db.get(Farm, farm_id):
+        raise HTTPException(404, "농장을 찾을 수 없습니다")
+    bad = [f for f in body.flags if f not in rules.PROFILE_FLAGS]
+    if bad:
+        raise HTTPException(400, "모르는 농장 특성입니다")
+    p = db.get(FarmVaccineProfile, farm_id) or FarmVaccineProfile(farm_id=farm_id)
+    p.flags = sorted(set(body.flags))
+    p.note = (body.note or "").strip() or None
+    db.add(p)
+    audit(db, user.id, "farm_vaccine_profile_saved", target_farm_id=farm_id)
+    db.commit()
+    return {"farm_id": farm_id, "flags": p.flags, "note": p.note}
+
+
+# ---------------------------------------------------------------------------
+# 판매처 · 단가
+# ---------------------------------------------------------------------------
+
+class SupplierIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    contact: str | None = Field(default=None, max_length=60)
+    phone: str | None = Field(default=None, max_length=40)
+    region: str | None = Field(default=None, max_length=60)
+    note: str | None = Field(default=None, max_length=2000)
+    active: bool = True
+
+
+def _supplier_dict(s: VaccineSupplier, n_offers: int = 0) -> dict:
+    return {"id": s.id, "name": s.name, "contact": s.contact, "phone": s.phone, "region": s.region, "note": s.note, "active": s.active, "offers": n_offers}
+
+
+@router.get("/vaccine-suppliers")
+def list_suppliers(user: User = Depends(_bansuk), db: Session = Depends(get_db)):
+    from sqlalchemy import func
+
+    counts = dict(db.query(VaccineOffer.supplier_id, func.count(VaccineOffer.id)).group_by(VaccineOffer.supplier_id).all())
+    return {"suppliers": [_supplier_dict(s, counts.get(s.id, 0)) for s in db.query(VaccineSupplier).order_by(VaccineSupplier.active.desc(), VaccineSupplier.name)]}
+
+
+def _clean(body: SupplierIn) -> dict:
+    d = body.model_dump()
+    for k in ("contact", "phone", "region", "note"):
+        d[k] = (d[k] or "").strip() or None
+    d["name"] = d["name"].strip()
+    return d
+
+
+@router.post("/vaccine-suppliers")
+def create_supplier(body: SupplierIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
+    s = VaccineSupplier(**_clean(body))
+    db.add(s)
+    db.flush()
+    audit(db, user.id, "vaccine_supplier_saved", detail={"supplier_id": s.id})
+    db.commit()
+    return _supplier_dict(s)
+
+
+@router.put("/vaccine-suppliers/{supplier_id}")
+def update_supplier(supplier_id: int, body: SupplierIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
+    s = db.get(VaccineSupplier, supplier_id)
+    if not s:
+        raise HTTPException(404, "판매처를 찾을 수 없습니다")
+    for k, v in _clean(body).items():
+        setattr(s, k, v)
+    audit(db, user.id, "vaccine_supplier_saved", detail={"supplier_id": s.id})
+    db.commit()
+    return _supplier_dict(s)
+
+
+class OfferIn(BaseModel):
+    supplier_id: int
+    unit: str | None = Field(default=None, max_length=40)
+    price: int | None = Field(default=None, ge=0, le=100_000_000)
+    note: str | None = Field(default=None, max_length=300)
+
+
+def offers_of(db: Session) -> dict[int, list[dict]]:
+    sup = {s.id: s for s in db.query(VaccineSupplier)}
+    out: dict[int, list[dict]] = {}
+    for o in db.query(VaccineOffer).order_by(VaccineOffer.price.is_(None), VaccineOffer.price):
+        s = sup.get(o.supplier_id)
+        if not s:
+            continue
+        out.setdefault(o.vaccine_id, []).append({"supplier_id": s.id, "supplier": s.name, "phone": s.phone, "active": s.active,
+                                                 "unit": o.unit, "price": o.price, "note": o.note})
+    return out
+
+
+@router.put("/vaccines/{vaccine_id}/offers")
+def set_offers(vaccine_id: int, body: list[OfferIn], user: User = Depends(_bansuk), db: Session = Depends(get_db)):
+    if not db.get(Vaccine, vaccine_id):
+        raise HTTPException(404, "백신을 찾을 수 없습니다")
+    ids = [o.supplier_id for o in body]
+    if len(set(ids)) != len(ids):
+        raise HTTPException(400, "같은 판매처가 두 번 들어 있습니다")
+    if ids and db.query(VaccineSupplier).filter(VaccineSupplier.id.in_(ids)).count() != len(ids):
+        raise HTTPException(400, "없는 판매처가 들어 있습니다")
+    db.query(VaccineOffer).filter(VaccineOffer.vaccine_id == vaccine_id).delete()
+    for o in body:
+        db.add(VaccineOffer(vaccine_id=vaccine_id, supplier_id=o.supplier_id, unit=(o.unit or "").strip() or None, price=o.price,
+                            note=(o.note or "").strip() or None))
+    audit(db, user.id, "vaccine_saved", detail={"vaccine_id": vaccine_id, "offers": len(body)})
+    db.commit()
+    return {"offers": offers_of(db).get(vaccine_id, [])}

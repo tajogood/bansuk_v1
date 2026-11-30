@@ -168,6 +168,9 @@ def seed(reset: bool = True, days: int = 45) -> None:
     _seed_virtual_production(db, today)
     _seed_virtual_programs(db, today)
     _seed_coords(db)
+    from .vaccine_library import apply_demo
+
+    apply_demo(db, today)
     print(f"데모 데이터 생성 완료: {DEMO_FARM}, 계군 {len(houses) + 1}개 (동마다 과거 계군 3개 포함)")
 
 

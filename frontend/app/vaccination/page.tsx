@@ -12,6 +12,7 @@ import { ROUTES, SCHEDULE_STATUS, ageWeeks, diseasesText } from "@/lib/vaccines"
 import "../cases.css";
 import "../flocks.css";
 import "../vaccines.css";
+import "../vx-advice.css";
 
 function todayLocal() {
   const d = new Date();
@@ -158,6 +159,17 @@ export default function VaccinationPage() {
   const [reason, setReason] = useState("");
   const [showDone, setShowDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [advice, setAdvice] = useState<{ n: number; high: number } | null>(null);
+  useEffect(() => {
+    if (!session || !data?.can_edit || data.flock.status === "closed") return;
+    vaccinesApi
+      .advice(session.token, { flock_id: data.flock.id })
+      .then((r) => {
+        const ok = r.suggestions.filter((x) => x.applicable && !x.missing_vaccine && x.severity !== "info");
+        setAdvice({ n: ok.length, high: ok.filter((x) => x.severity === "high").length });
+      })
+      .catch(() => setAdvice(null));
+  }, [session, data?.can_edit, data?.flock.id, data?.flock.status, data?.current?.program_id]);
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
@@ -232,6 +244,13 @@ export default function VaccinationPage() {
                   </button>
                 )}
               </div>
+              {d.can_edit && advice && advice.n > 0 && (
+                <a className="vx-advice-link" href={`/vaccines/?tab=advice&flock=${d.flock.id}`}>
+                  <strong>{t("백신프로그램 변경 제안 {n}건", { n: advice.n })}</strong>
+                  <span>{advice.high ? t("중요 {n}건 · 유행 질병·혈청 결과·농장 특성 기준", { n: advice.high }) : t("유행 질병·혈청 결과·농장 특성 기준")}</span>
+                  <em>{t("추천 보기")} ›</em>
+                </a>
+              )}
               {counts && (counts.overdue > 0 || counts.due > 0) && (
                 <p className={counts.overdue ? "warn warn-error" : "warn"}>
                   {counts.overdue ? t("밀린 접종 {n}건", { n: counts.overdue }) : ""}

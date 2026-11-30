@@ -489,6 +489,12 @@ class VaccineProgram(Base):
     based_on_id: Mapped[int | None] = mapped_column(ForeignKey("vaccine_program.id"))
     description: Mapped[str | None] = mapped_column(Text)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # 농장 전용 프로그램이면 농장 (없으면 반석 공용)
+    farm_id: Mapped[int | None] = mapped_column(ForeignKey("farm.id"), index=True)
+    # 이 버전을 만든 기준일 (보통 적용할 계군의 입추일)
+    ref_date: Mapped[dt.date | None] = mapped_column(Date)
+    # 이 버전에서 바꾼 것과 이유: [{"rule": "R7", "text": "ILT 35→26일령", "reason": "..."}]
+    change_log: Mapped[list | None] = mapped_column(JSON)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
 
@@ -560,6 +566,70 @@ class PlannedVaccination(Base):
     note: Mapped[str | None] = mapped_column(String(500))
     created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class VaccineSupplier(Base):
+    """백신 판매처 (대리점·도매상·제조사 직판)."""
+
+    __tablename__ = "vaccine_supplier"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
+    contact: Mapped[str | None] = mapped_column(String(60))  # 담당자
+    phone: Mapped[str | None] = mapped_column(String(40))
+    region: Mapped[str | None] = mapped_column(String(60))  # 공급 지역
+    note: Mapped[str | None] = mapped_column(Text)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class VaccineOffer(Base):
+    """백신별 판매처와 단가."""
+
+    __tablename__ = "vaccine_offer"
+    __table_args__ = (UniqueConstraint("vaccine_id", "supplier_id", name="uq_offer_vaccine_supplier"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    vaccine_id: Mapped[int] = mapped_column(ForeignKey("vaccine.id"), index=True)
+    supplier_id: Mapped[int] = mapped_column(ForeignKey("vaccine_supplier.id"), index=True)
+    unit: Mapped[str | None] = mapped_column(String(40))  # 포장 단위 (예: 1,000수/병)
+    price: Mapped[int | None] = mapped_column(Integer)  # 단위당 가격 (원)
+    note: Mapped[str | None] = mapped_column(String(300))
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class VaccineSignal(Base):
+    """백신프로그램을 바꿀 근거가 되는 상황 (수의사가 직접 등록).
+
+    부검·검사 데이터에서 나오는 유행은 자동으로 계산하고, 여기에는 시스템 밖의 정보를 적는다
+    (국내 발생 보도, 부화장 병력, 인근 농장 상황 등).
+    scope: national(국내) | region(지역) | farm(농장) / kind: outbreak(유행·발생) | damage(피해 확인) | risk(위험 요인)
+    """
+
+    __tablename__ = "vaccine_signal"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    scope: Mapped[str] = mapped_column(String(10), default="national")
+    region: Mapped[str | None] = mapped_column(String(40))
+    farm_id: Mapped[int | None] = mapped_column(ForeignKey("farm.id"), index=True)
+    disease: Mapped[str] = mapped_column(String(40))
+    kind: Mapped[str] = mapped_column(String(10), default="outbreak")
+    from_date: Mapped[dt.date] = mapped_column(Date)
+    to_date: Mapped[dt.date | None] = mapped_column(Date)  # 비어 있으면 계속
+    note: Mapped[str | None] = mapped_column(String(500))
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class FarmVaccineProfile(Base):
+    """농장 특성 중 백신프로그램에 영향을 주는 것 (평사 육성, CIAV 피해 이력, 인근 육계농장 등)."""
+
+    __tablename__ = "farm_vaccine_profile"
+
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farm.id"), primary_key=True)
+    flags: Mapped[list] = mapped_column(JSON, default=list)
+    note: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
 
 # ---------------------------------------------------------------------------

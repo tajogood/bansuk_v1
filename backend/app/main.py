@@ -14,7 +14,7 @@ from .bootstrap import ensure_admin
 from .crypto import check_key
 from .db import Base, SessionLocal, engine
 from .services import reminders
-from .routers import admin, analysis, auth, cases, daily, epidemic, flocks, imports, lab, labeling, overview, reports, vaccines
+from .routers import admin, analysis, auth, cases, daily, epidemic, flocks, imports, lab, labeling, overview, reports, vaccine_advice, vaccines
 
 
 @asynccontextmanager
@@ -25,6 +25,9 @@ async def lifespan(_: FastAPI):
         Base.metadata.create_all(engine)
     with SessionLocal() as db:
         ensure_admin(db)
+        from .vaccine_library import ensure_library
+
+        ensure_library(db)  # 천등산 매뉴얼 백신·프로그램 (없을 때만)
     task = asyncio.create_task(reminders.loop()) if reminders.enabled() else None
     yield
     if task:
@@ -63,6 +66,7 @@ app.include_router(cases.router)
 app.include_router(flocks.router)
 app.include_router(imports.router)
 app.include_router(vaccines.router)
+app.include_router(vaccine_advice.router)
 app.include_router(lab.router)
 app.include_router(epidemic.router)
 app.include_router(labeling.router)

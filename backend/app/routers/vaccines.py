@@ -54,7 +54,10 @@ def _vaccine_dict(v: Vaccine) -> dict:
 
 @router.get("/vaccines")
 def list_vaccines(_: User = Depends(_bansuk), db: Session = Depends(get_db)):
-    return {"vaccines": [_vaccine_dict(v) for v in db.query(Vaccine).order_by(Vaccine.active.desc(), Vaccine.name)]}
+    from .vaccine_advice import offers_of
+
+    offers = offers_of(db)
+    return {"vaccines": [{**_vaccine_dict(v), "offers": offers.get(v.id, [])} for v in db.query(Vaccine).order_by(Vaccine.active.desc(), Vaccine.name)]}
 
 
 @router.post("/vaccines")
@@ -93,6 +96,8 @@ class ProgramIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     description: str | None = Field(default=None, max_length=3000)
     active: bool = True
+    farm_id: int | None = None  # 농장 전용 프로그램
+    reason: str | None = Field(default=None, max_length=1000)  # 새 버전을 만드는 이유 (변경 기록)
     items: list[ItemIn] = Field(default_factory=list, max_length=120)
 
 
@@ -109,6 +114,10 @@ def _program_dict(db: Session, p: VaccineProgram, items: bool = False) -> dict:
         "based_on_id": p.based_on_id,
         "description": p.description,
         "active": p.active,
+        "farm_id": p.farm_id,
+        "ref_date": p.ref_date.isoformat() if p.ref_date else None,
+        "change_log": p.change_log or [],
+        "created_at": p.created_at.isoformat() if p.created_at else None,
         "flocks": _in_use(db, p.id),
         "item_count": db.query(func.count(ProgramItem.id)).filter(ProgramItem.program_id == p.id).scalar(),
     }
@@ -155,7 +164,8 @@ def get_program(program_id: int, user: User = Depends(_bansuk), db: Session = De
 
 @router.post("/programs")
 def create_program(body: ProgramIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
-    p = VaccineProgram(name=body.name.strip(), description=body.description, active=body.active, version=1, created_by=user.id)
+    p = VaccineProgram(name=body.name.strip(), description=body.description, active=body.active, version=1, created_by=user.id,
+                       farm_id=body.farm_id, change_log=[{"rule": "vet", "text": body.reason.strip()}] if (body.reason or "").strip() else None)
     db.add(p)
     db.flush()
     _set_items(db, p, body.items)
@@ -176,6 +186,8 @@ def update_program(program_id: int, body: ProgramIn, user: User = Depends(_bansu
     if used and current != incoming:
         raise HTTPException(409, detail={"code": "program_in_use", "message": "계군에 적용된 프로그램이라 일정을 바꾸려면 새 버전으로 저장해야 합니다", "flocks": used})
     p.name, p.description, p.active = body.name.strip(), body.description, body.active
+    if "farm_id" in body.model_fields_set:
+        p.farm_id = body.farm_id
     if not used:
         _set_items(db, p, body.items)
     for f in db.query(Flock).join(FlockProgram, FlockProgram.flock_id == Flock.id).filter(FlockProgram.program_id == p.id, FlockProgram.to_date.is_(None)):
@@ -191,7 +203,9 @@ def new_version(program_id: int, body: ProgramIn, user: User = Depends(_bansuk),
     if not base:
         raise HTTPException(404, "프로그램을 찾을 수 없습니다")
     top = db.query(func.max(VaccineProgram.version)).filter(VaccineProgram.name == base.name).scalar() or base.version
-    p = VaccineProgram(name=base.name, version=top + 1, based_on_id=base.id, description=body.description, active=True, created_by=user.id)
+    p = VaccineProgram(name=base.name, version=top + 1, based_on_id=base.id, description=body.description, active=True, created_by=user.id,
+                       farm_id=body.farm_id if "farm_id" in body.model_fields_set else base.farm_id,
+                       change_log=[{"rule": "vet", "text": body.reason.strip()}] if (body.reason or "").strip() else None)
     db.add(p)
     db.flush()
     _set_items(db, p, body.items)
@@ -428,6 +442,8 @@ def plan_targets(user: User = Depends(_bansuk), db: Session = Depends(get_db)):
                 "id": fl.id,
                 "name": fl.name,
                 "house": house.name if house else None,
+                "house_kind": house.kind if house else None,
+                "status": fl.status,
                 "placed_on": fl.placed_on.isoformat(),
                 "age_days": age_days(fl, today),
                 "program": progs[cur.program_id].label if cur and cur.program_id in progs else None,
