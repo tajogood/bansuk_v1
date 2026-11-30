@@ -131,7 +131,7 @@ def test_checks_and_coverage(client):
         {"age_days": 60, "vaccine_id": v["ib"], "optional": True},  # 조건 없음
     ]}).json()
     codes = {w["code"] for w in r["validation"]}
-    assert {"duplicate", "mg_antibiotic", "mix_group_age", "ilt_route", "fp_route", "inactivated_route", "no_priming_ib",
+    assert {"duplicate", "mg_antibiotic", "mix_group_age", "ilt_route", "fp_route", "inactivated_route", "priming",
             "oil_near_lay", "optional_no_condition", "no_marek"} <= codes
     assert r["validation"][0]["level"] == "error"
     cov = {x["disease"]: x for x in r["coverage"]}
@@ -182,4 +182,7 @@ def test_vaccine_info(client):
     assert r.json()["dose_default"] == "1수분"
     assert c.get(f"/api/vaccines/{v['ilt']}/info", headers=h).json()["bansuk"]["usage"] == "전용 희석액 30 mL"
     chk = c.post("/api/programs/check", headers=h, json={"items": [{"age_days": 60, "vaccine_id": v["oil"]}]}).json()
-    assert "timing_eds" in {w["code"] for w in chk["validation"]}
+    assert "eds_required" in {w["code"] for w in chk["validation"]}
+    # 55일령 EDS가 있어도 105일령 EDS가 있으면 경고가 없어야 한다 (예전 오경고)
+    chk = c.post("/api/programs/check", headers=h, json={"items": [{"age_days": 55, "vaccine_id": v["oil"]}, {"age_days": 105, "vaccine_id": v["oil"]}]}).json()
+    assert "eds_required" not in {w["code"] for w in chk["validation"]}

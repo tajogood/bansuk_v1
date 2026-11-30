@@ -550,6 +550,52 @@ class ProgramRevision(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
 
 
+class CheckRule(Base):
+    """백신프로그램 엔진 규칙. kind=check(점검) | suggest(추천 R1~R17) | setting(엔진 기준값).
+
+    점검 규칙은 template + params로 정의하고 엔진(services/check_engine.py)이 해석한다.
+    builtin=True는 기본 제공 규칙(초기화 가능), False는 반석이 만든 규칙.
+    """
+
+    __tablename__ = "check_rule"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(40), unique=True)
+    kind: Mapped[str] = mapped_column(String(10), default="check")
+    template: Mapped[str] = mapped_column(String(30))
+    source: Mapped[str] = mapped_column(String(10), default="bansuk")  # manual | general | bansuk
+    level: Mapped[str] = mapped_column(String(8), default="warn")  # error | warn | info
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    title: Mapped[str] = mapped_column(String(120))
+    title_en: Mapped[str | None] = mapped_column(String(160))
+    reason: Mapped[str | None] = mapped_column(Text)
+    reason_en: Mapped[str | None] = mapped_column(Text)
+    params: Mapped[dict] = mapped_column(JSON, default=dict)
+    builtin: Mapped[bool] = mapped_column(Boolean, default=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    reviewed_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    review_note: Mapped[str | None] = mapped_column(String(500))
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class CheckRuleChange(Base):
+    """엔진 규칙 변경 이력: 바꾸기 전·후 값, 이유, 누가·언제."""
+
+    __tablename__ = "check_rule_change"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    rule_id: Mapped[int] = mapped_column(ForeignKey("check_rule.id"), index=True)
+    action: Mapped[str] = mapped_column(String(12))  # create | edit | review | reset
+    before: Mapped[dict | None] = mapped_column(JSON)
+    after: Mapped[dict | None] = mapped_column(JSON)
+    reason: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
+
+
 class FlockProgram(Base):
     """계군에 프로그램을 적용한 기간 (변경 이력). to_date가 비어 있으면 지금 적용 중."""
 

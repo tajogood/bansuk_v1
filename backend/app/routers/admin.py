@@ -353,6 +353,8 @@ ACTION_LABELS = {
     "farm_updated": "농장 수정",
     "vaccine_saved": "백신 저장",
     "vaccine_supplier_saved": "판매처 저장",
+    "engine_rule_saved": "엔진 규칙 저장",
+    "engine_rule_deleted": "엔진 규칙 삭제",
     "vaccine_signal_saved": "상황 신호 저장",
     "vaccine_signal_deleted": "상황 신호 삭제",
     "farm_vaccine_profile_saved": "농장 백신 특성 저장",

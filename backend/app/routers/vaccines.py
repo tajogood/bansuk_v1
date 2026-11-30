@@ -153,7 +153,7 @@ def _program_dict(db: Session, p: VaccineProgram, items: bool = False) -> dict:
         full = rules.items_of(db, p.id)
         ids = [it.id for it in db.query(ProgramItem).filter(ProgramItem.program_id == p.id).order_by(ProgramItem.age_days, ProgramItem.sort_order)]
         d["items"] = [{**x, "id": i} for x, i in zip(full, ids)]
-        d["validation"] = rules.validate(full)
+        d["validation"] = rules.validate(full, db)
         d["coverage"] = rules.coverage(full)
     return d
 
@@ -209,7 +209,7 @@ def compare(a: int | None = None, b: int | None = None, a_rev: int | None = None
             items, label, created = rules.items_of(db, p.id), p.label, p.created_at.isoformat() if p.created_at else None
         else:
             raise HTTPException(400, "비교할 두 버전을 고르세요")
-        return {"label": label, "created_at": created, "items": items, "validation": rules.validate(items), "coverage": rules.coverage(items)}
+        return {"label": label, "created_at": created, "items": items, "validation": rules.validate(items, db), "coverage": rules.coverage(items)}
 
     left, right = side(a, a_rev), side(b, b_rev)
     return {"a": left, "b": right, "diff": rules.diff(left["items"], right["items"])}
@@ -224,7 +224,7 @@ def get_revision(rev_id: int, user: User = Depends(_bansuk), db: Session = Depen
     if not r:
         raise HTTPException(404, "이력을 찾을 수 없습니다")
     return {"id": r.id, "program_id": r.program_id, "action": r.action, "items": r.items or [], "meta": r.meta,
-            "validation": rules.validate(r.items or []), "coverage": rules.coverage(r.items or [])}
+            "validation": rules.validate(r.items or [], db), "coverage": rules.coverage(r.items or [])}
 
 
 @router.get("/programs/{program_id}")

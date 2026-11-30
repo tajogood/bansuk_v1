@@ -130,9 +130,9 @@ def test_validation_and_draft_check(client):
         {"age_days": 130, "vaccine_id": vac["가금티푸스 생균 (SG9R)"]},
     ]}).json()
     codes = {w["code"] for w in r["validation"]}
-    assert {"ae_early", "apv_after_oil", "sg_after_lay", "no_eds", "lpai_two"} <= codes
+    assert {"ae_early", "apv_after_oil", "sg_after_lay", "eds_required", "lpai_count"} <= codes
     en = client.post("/api/programs/check", headers={**v, "Accept-Language": "en"}, json={"items": [{"age_days": 50, "vaccine_id": vac["AEP (AE+계두 생독)"]}]}).json()
-    assert en["validation"][0]["text"].startswith("Day 50 AE live")
+    assert en["validation"][0]["text"].startswith("Day 50 AEP") and "earlier than day 70" in en["validation"][0]["text"]
 
 
 def test_suppliers_offers_and_signals(client):

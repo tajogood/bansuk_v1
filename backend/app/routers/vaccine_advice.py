@@ -117,7 +117,7 @@ def advice(flock_id: int | None = None, program_id: int | None = None, farm_id: 
         "items": items,
         "signals": sig_d,
         "suggestions": sug_d,
-        "validation": rules.validate(items),
+        "validation": rules.validate(items, db),
     }
 
 
@@ -147,7 +147,7 @@ def _accepted(body: AdviceIn, db: Session):
 @router.post("/vaccine-advice/preview")
 def preview(body: AdviceIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
     _, _, _, _, items, new_items, done = _accepted(body, db)
-    return {"items": new_items, "validation": rules.validate(new_items), "diff": rules.diff(items, new_items), "applied": [s.id for s in done]}
+    return {"items": new_items, "validation": rules.validate(new_items, db), "diff": rules.diff(items, new_items), "applied": [s.id for s in done]}
 
 
 @router.post("/vaccine-advice/apply")
@@ -200,7 +200,7 @@ def apply_advice(body: ApplyIn, user: User = Depends(_bansuk), db: Session = Dep
 def check(program_id: int, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
     if not db.get(VaccineProgram, program_id):
         raise HTTPException(404, "프로그램을 찾을 수 없습니다")
-    return {"validation": rules.validate(rules.items_of(db, program_id))}
+    return {"validation": rules.validate(rules.items_of(db, program_id), db)}
 
 
 class CheckIn(BaseModel):
@@ -223,7 +223,7 @@ def check_draft(body: CheckIn, user: User = Depends(_bansuk), db: Session = Depe
                  condition=it.get("condition"), window_days=it.get("window_days"))
         items.append(d)
     items.sort(key=lambda x: x["age_days"])
-    out = {"validation": rules.validate(items), "coverage": rules.coverage(items)}
+    out = {"validation": rules.validate(items, db), "coverage": rules.coverage(items)}
     if body.base_program_id:
         out["diff"] = rules.diff(rules.items_of(db, body.base_program_id), items)
     return out
@@ -284,7 +284,7 @@ def lineage(program_id: int, user: User = Depends(_bansuk), db: Session = Depend
             "created_at": v.created_at.isoformat() if v.created_at else None, "created_by": names.get(v.created_by),
             "ref_date": v.ref_date.isoformat() if v.ref_date else None, "description": v.description,
             "change_log": v.change_log or [], "diff": rules.diff(items[base], items[v.id]) if base else [],
-            "items": items[v.id], "validation": rules.validate(items[v.id]), "coverage": rules.coverage(items[v.id]), "flocks": flocks,
+            "items": items[v.id], "validation": rules.validate(items[v.id], db), "coverage": rules.coverage(items[v.id]), "flocks": flocks,
         })
         prev = v
     return {"name": p.name, "versions": out}
@@ -323,7 +323,11 @@ def list_signals(user: User = Depends(_bansuk), db: Session = Depends(get_db)):
     # 반석 데이터에서 자동으로 잡힌 유행 (전체 농장 기준, 지역별 건수 포함)
     from .epidemic import collect
 
-    events = collect(db, today - dt.timedelta(days=rules.LOOKBACK_DAYS), today)
+    from ..services.check_engine import suggest_config
+
+    E = suggest_config(db)["engine"]
+    lookback, trend_min = int(E["lookback_days"]), int(E["all_farms_min"])
+    events = collect(db, today - dt.timedelta(days=lookback), today)
     auto: dict[str, dict] = {}
     for e in events:
         a = auto.setdefault(e["disease"], {"disease": e["disease"], "count": 0, "confirmed": 0, "regions": {}, "farms": set(), "last": e["date"]})
@@ -334,7 +338,7 @@ def list_signals(user: User = Depends(_bansuk), db: Session = Depends(get_db)):
         a["farms"].add(e["farm_id"])
         a["last"] = max(a["last"], e["date"])
     auto_list = sorted(
-        ({**a, "farms": len(a["farms"]), "last": a["last"].isoformat(), "trending": a["count"] >= rules.ALL_FARMS_MIN,
+        ({**a, "farms": len(a["farms"]), "last": a["last"].isoformat(), "trending": a["count"] >= trend_min,
           "regions": sorted(a["regions"].items(), key=lambda x: -x[1])} for a in auto.values()),
         key=lambda a: -a["count"],
     )
@@ -344,7 +348,7 @@ def list_signals(user: User = Depends(_bansuk), db: Session = Depends(get_db)):
          "note": profiles[f.id].note if f.id in profiles else None}
         for f in db.query(Farm).filter(Farm.active.is_(True)).order_by(Farm.name)
     ]
-    return {"manual": manual, "auto": auto_list, "lookback_days": rules.LOOKBACK_DAYS, "farms": farm_rows,
+    return {"manual": manual, "auto": auto_list, "lookback_days": lookback, "farms": farm_rows,
             "flags": [{"code": k, "label": rules._t(v, rules.PROFILE_FLAGS_EN[k])} for k, v in rules.PROFILE_FLAGS.items()]}
 
 

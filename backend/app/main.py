@@ -28,6 +28,9 @@ async def lifespan(_: FastAPI):
         from .vaccine_library import ensure_library
 
         ensure_library(db)  # 천등산 매뉴얼 백신·프로그램 (없을 때만)
+        from .services.check_engine import ensure_rules
+
+        ensure_rules(db)  # 엔진 기본 규칙 (없는 것만)
     task = asyncio.create_task(reminders.loop()) if reminders.enabled() else None
     yield
     if task:
@@ -67,6 +70,9 @@ app.include_router(flocks.router)
 app.include_router(imports.router)
 app.include_router(vaccines.router)
 app.include_router(vaccine_advice.router)
+from .routers import engine as engine_router  # noqa: E402
+
+app.include_router(engine_router.router)
 app.include_router(lab.router)
 app.include_router(epidemic.router)
 app.include_router(labeling.router)

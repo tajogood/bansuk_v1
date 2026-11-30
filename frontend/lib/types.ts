@@ -403,7 +403,20 @@ export type AdviceItem = {
 export type AdviceSignal = { code: string; disease: string | null; level: string; title: string; detail: string; source: "epidemic" | "manual" | "lab" | "profile"; refs: Record<string, unknown>[] };
 export type AdviceAction = { type: "add" | "move" | "route" | "replace" | "note" | "remove"; index?: number; age_days?: number; to_age?: number; route?: string; note?: string; vaccine_id?: number; vaccine?: string };
 export type AdviceSuggestion = { id: string; rule: string; title: string; reason: string; severity: "high" | "medium" | "info"; action: AdviceAction; evidence: string[]; applicable: boolean; missing_vaccine: string | null };
-export type Validation = { code: string; level: "error" | "warn" | "info"; text: string; ages: number[] };
+export type Validation = { code: string; level: "error" | "warn" | "info"; text: string; ages: number[]; rule_id?: number | null; rule?: string | null; source?: string | null };
+export type MatchSpec = { diseases?: string[]; kind?: string; keywords?: string[]; min_age?: number; max_age?: number };
+export type EngineRule = {
+  id: number; code: string; kind: "check" | "suggest" | "setting"; template: string; template_label: string; source: "manual" | "general" | "bansuk"; level: "error" | "warn" | "info";
+  enabled: boolean; title: string; title_en: string | null; reason: string | null; reason_en: string | null; params: Record<string, unknown>; sort_order: number;
+  builtin: boolean; reviewed_by: string | null; reviewed_at: string | null; review_note: string | null; updated_by: string | null; updated_at: string | null; changes: number; customized: boolean;
+};
+export type RuleTemplate = { key: string; label: string; help: string; fields: { key: string; type: "match" | "int" | "routes" | "diseases" | "bool"; label: string }[] };
+export type EngineRules = {
+  checks: EngineRule[]; suggests: EngineRule[]; settings: EngineRule | null; templates: RuleTemplate[];
+  setting_fields: { key: string; default: number; label: string }[]; routes: string[]; kinds: string[];
+};
+export type RuleChange = { id: number; action: "create" | "edit" | "review" | "reset"; fields: string[]; before: Record<string, unknown>; after: Record<string, unknown>; reason: string | null; created_by: string | null; created_at: string | null };
+export type RulePreview = { programs: { program_id: number; label: string; status: string; hits: Validation[] }[]; total: number };
 export type DiffRow = {
   type: "added" | "removed" | "moved" | "replaced" | "route" | "changed"; age_days: number; vaccine: string; from_age?: number; from?: string | null; to?: string | null;
   fields?: string[]; before?: Record<string, unknown>; after?: Record<string, unknown>;

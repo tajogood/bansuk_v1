@@ -14,6 +14,7 @@ import AdviceWorkbench from "@/components/vx/AdviceWorkbench";
 import Lineage from "@/components/vx/Lineage";
 import ProgramWorkbench from "@/components/vx/ProgramWorkbench";
 import Signals from "@/components/vx/Signals";
+import EngineRules from "@/components/vx/EngineRules";
 import VaccineInfoCard, { clearVaccineInfoCache, useVaccineInfo } from "@/components/vx/VaccineInfo";
 import { fmtDate } from "@/components/vx/parts";
 import { KINDS, ROUTES, SCHEDULE_STATUS, ageWeeks, diseasesText } from "@/lib/vaccines";
@@ -23,7 +24,7 @@ import "../vaccines.css";
 import "../vx-advice.css";
 
 const BANSUK = new Set(["bansuk_vet", "bansuk_staff", "admin"]);
-type Tab = "due" | "advice" | "programs" | "signals" | "vaccines";
+type Tab = "due" | "advice" | "programs" | "signals" | "vaccines" | "engine";
 
 function DueBoard({ token }: { token: string }) {
   const t = useT();
@@ -390,7 +391,7 @@ export default function VaccinesPage() {
     setSession(loadSession());
     const p = new URLSearchParams(window.location.search);
     const tb = p.get("tab") as Tab | null;
-    if (tb && ["due", "advice", "programs", "signals", "vaccines"].includes(tb)) setTab(tb);
+    if (tb && ["due", "advice", "programs", "signals", "vaccines", "engine"].includes(tb)) setTab(tb);
     if (p.get("flock")) setAdviceFlock(Number(p.get("flock")));
     if (p.get("program")) {
       setLineageId(Number(p.get("program")));
@@ -460,6 +461,7 @@ export default function VaccinesPage() {
             ["programs", t("프로그램 {n}", { n: families.length })],
             ["signals", t("상황 신호")],
             ["vaccines", t("백신·판매처 {n}", { n: vaccines.length })],
+            ["engine", t("엔진 규칙")],
           ] as const
         ).map(([k, l]) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => go(k)}>
@@ -546,6 +548,7 @@ export default function VaccinesPage() {
             </>
           ))}
         {tab === "signals" && <Signals token={session.token} flash={flash} />}
+        {tab === "engine" && <EngineRules token={session.token} flash={flash} />}
         {tab === "vaccines" && (
           <div className="vx-catalog">
             <section className="panel">

@@ -51,8 +51,7 @@ import type {
   QueryResult,
   Session,
   SessionUser,
-  Widget,
-} from "./types";
+  Widget, EngineRules, RuleChange, RulePreview } from "./types";
 import { storedLang, tr } from "./i18n";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -372,6 +371,17 @@ export const vaccinesApi = {
   },
   setOffers: (t: string, vaccineId: number, offers: VaccineOffer[]) =>
     request<{ offers: VaccineOffer[] }>(`/api/vaccines/${vaccineId}/offers`, json("PUT", offers.map((o) => ({ supplier_id: o.supplier_id, unit: o.unit || null, price: o.price ?? null, note: o.note || null }))), t),
+};
+export type RuleIn = Partial<{ template: string; enabled: boolean; level: "error" | "warn" | "info"; params: Record<string, unknown>; title: string; title_en: string | null;
+  reason: string | null; reason_en: string | null; review: boolean; review_note: string | null; change_reason: string | null }>;
+export const engineApi = {
+  rules: (t: string) => request<EngineRules>("/api/engine/rules", {}, t),
+  save: (t: string, b: RuleIn, id?: number) => request<{ id: number; code?: string; changed?: boolean }>(id ? `/api/engine/rules/${id}` : "/api/engine/rules", json(id ? "PUT" : "POST", b), t),
+  reset: (t: string, id: number, reason?: string) => request<{ id: number }>(`/api/engine/rules/${id}/reset`, json("POST", { change_reason: reason || null }), t),
+  remove: (t: string, id: number) => request<{ ok: boolean }>(`/api/engine/rules/${id}`, { method: "DELETE" }, t),
+  history: (t: string, id: number) => request<{ changes: RuleChange[] }>(`/api/engine/rules/${id}/history`, {}, t),
+  preview: (t: string, b: { template: string; params: Record<string, unknown>; level: string; title?: string; reason?: string | null }) =>
+    request<RulePreview>("/api/engine/rules/preview", json("POST", b), t),
 };
 export type AdviceBody = { flock_id?: number; program_id?: number; farm_id?: number; as_of?: string; accepted: string[] };
 
