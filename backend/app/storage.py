@@ -42,6 +42,21 @@ class LocalStorage:
     def delete(self, key: str) -> None:
         (self.root / key).unlink(missing_ok=True)
 
+    def purge(self, prefix: str, older_than: float | None = None) -> None:
+        """prefix 폴더를 지운다. older_than(초)를 주면 그 아래 폴더 중 오래된 것만."""
+        import shutil
+
+        base = self.root / prefix
+        if not base.exists():
+            return
+        if older_than is None:
+            shutil.rmtree(base, ignore_errors=True)
+            return
+        cut = time.time() - older_than
+        for d in base.iterdir():
+            if d.is_dir() and d.stat().st_mtime < cut:
+                shutil.rmtree(d, ignore_errors=True)
+
 
 storage = LocalStorage(_DIR)
 
@@ -94,3 +109,60 @@ def signed_url(photo_id: int, size: str = "full") -> str:
 
 def check_sig(photo_id: int, size: str, exp: int, sig: str) -> bool:
     return exp >= time.time() and hmac.compare_digest(_sig(photo_id, size, exp), sig)
+
+
+# ---------- 검사 성적서 이미지 (겔 사진·증폭 곡선) ----------
+
+LAB_MAX_SIDE = 3000
+
+
+def save_lab_image(submission_id: int | str, data: bytes) -> dict:
+    """성적서 이미지를 저장한다. 겔·그래프는 글자와 선이 뭉개지지 않게 PNG로 두고(사진은 JPEG), 썸네일을 만든다."""
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise ValueError("이미지 한 장이 너무 큽니다 (25MB 이하)")
+    try:
+        img = Image.open(io.BytesIO(data))
+        img.load()
+    except Exception as e:  # noqa: BLE001 — EMF·WMF 등 읽을 수 없는 그림
+        raise ValueError("이미지 파일을 읽을 수 없습니다 (PNG·JPEG·GIF·BMP)") from e
+    photo = (img.format or "").upper() in ("JPEG", "MPO", "HEIF", "WEBP") and img.width * img.height > 1_500_000
+    img = ImageOps.exif_transpose(img)
+    img = img.convert("RGB") if photo or img.mode not in ("RGB", "RGBA", "L", "P") else img
+    img.thumbnail((LAB_MAX_SIDE, LAB_MAX_SIDE))
+    w, h = img.size
+    stem = f"lab/{submission_id}/{secrets.token_hex(8)}"
+    buf = io.BytesIO()
+    if photo:
+        img.save(buf, "JPEG", quality=90, optimize=True)
+        key, mt = f"{stem}.jpg", "image/jpeg"
+    else:
+        img.save(buf, "PNG", optimize=True)
+        key, mt = f"{stem}.png", "image/png"
+    storage.put(key, buf.getvalue())
+    th = img.convert("RGB")
+    th.thumbnail((THUMB_SIDE, THUMB_SIDE))
+    buf = io.BytesIO()
+    th.save(buf, "JPEG", quality=82, optimize=True)
+    storage.put(f"{stem}_t.jpg", buf.getvalue())
+    return {"key": key, "thumb_key": f"{stem}_t.jpg", "width": w, "height": h, "media_type": mt}
+
+
+def save_lab_file(name: str, data: bytes) -> str:
+    """올린 성적서 원본 파일(엑셀)을 그대로 보관한다."""
+    ext = os.path.splitext(name or "")[1].lower()[:8] or ".bin"
+    key = f"lab/files/{dt.date.today():%Y%m}/{secrets.token_hex(10)}{ext}"
+    storage.put(key, data)
+    return key
+
+
+def _lab_sig(img_id: int, size: str, exp: int) -> str:
+    return hmac.new(_keys()[1], f"lab:{img_id}:{size}:{exp}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def signed_lab_url(img_id: int, size: str = "full") -> str:
+    exp = int(time.time()) + LINK_SECONDS
+    return f"/api/lab/images/{img_id}/{size}?exp={exp}&sig={_lab_sig(img_id, size, exp)}"
+
+
+def check_lab_sig(img_id: int, size: str, exp: int, sig: str) -> bool:
+    return exp >= time.time() and hmac.compare_digest(_lab_sig(img_id, size, exp), sig)

@@ -99,6 +99,8 @@ export const DISEASES: Opt[] = [
   { code: "apv", label: k("조류 메타뉴모바이러스 (APV)") },
   { code: "ciav", label: k("닭 전염성 빈혈 (CIAV)") },
   { code: "reo", label: k("레오바이러스") },
+  { code: "aiv", label: k("조류인플루엔자 (아형 미확인)") },
+  { code: "fadv", label: k("아데노바이러스 (FAdV)") },
 ];
 
 export const SAMPLES: Opt[] = [

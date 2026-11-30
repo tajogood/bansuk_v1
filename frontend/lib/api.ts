@@ -51,7 +51,7 @@ import type {
   QueryResult,
   Session,
   SessionUser,
-  Widget, EngineRules, RuleChange, RulePreview, VaccineFit } from "./types";
+  Widget, EngineRules, RuleChange, RulePreview, VaccineFit, LabPreview } from "./types";
 import { storedLang, tr } from "./i18n";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -408,6 +408,43 @@ export const labApi = {
     const a = document.createElement("a");
     a.href = url;
     a.download = "lab-template.xlsx";
+    a.click();
+    URL.revokeObjectURL(url);
+  },
+  addImages: async (t: string, id: number, files: File[], kind = "other") => {
+    const fd = new FormData();
+    files.forEach((f) => fd.append("files", f, f.name || "image.png"));
+    const res = await fetch(`${API_URL}/api/lab/${id}/images?kind=${kind}`, {
+      method: "POST", body: fd, headers: { Authorization: `Bearer ${t}`, "Accept-Language": storedLang() },
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new ApiError(res.status, typeof body.detail === "string" ? body.detail : tr("이미지를 올리지 못했습니다"));
+    return body as LabDetail;
+  },
+  editImage: (t: string, id: number, imgId: number, b: { kind?: string; caption?: string | null; sort_order?: number }) =>
+    request<LabDetail>(`/api/lab/${id}/images/${imgId}`, json("PATCH", b), t),
+  removeImage: (t: string, id: number, imgId: number) => request<LabDetail>(`/api/lab/${id}/images/${imgId}`, { method: "DELETE" }, t),
+  /** 성적서 엑셀 여러 개 → 무엇이 들어갈지 미리보기 */
+  importPreview: async (t: string, files: File[]) => {
+    const fd = new FormData();
+    files.forEach((f) => fd.append("files", f, f.name));
+    const res = await fetch(`${API_URL}/api/lab/import/preview`, {
+      method: "POST", body: fd, headers: { Authorization: `Bearer ${t}`, "Accept-Language": storedLang() },
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new ApiError(res.status, typeof body.detail === "string" ? body.detail : tr("파일을 올리지 못했습니다"));
+    return body as LabPreview;
+  },
+  importCommit: (t: string, b: { token: string; items: { index: number; action: "create" | "replace" | "skip"; farm_id: number | null; house_id: number | null; disease?: string | null }[] }) =>
+    request<{ created: number[]; replaced: number[]; skipped: number }>("/api/lab/import/commit", json("POST", b), t),
+  /** 올렸던 원본 엑셀 받기 */
+  file: async (t: string, id: number, name: string) => {
+    const res = await fetch(`${API_URL}/api/lab/${id}/file`, { headers: { Authorization: `Bearer ${t}`, "Accept-Language": storedLang() } });
+    if (!res.ok) throw new ApiError(res.status, tr("원본 파일을 받지 못했습니다"));
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name || "report.xlsx";
     a.click();
     URL.revokeObjectURL(url);
   },

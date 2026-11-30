@@ -1,0 +1,264 @@
+"use client";
+
+/* 검사 성적서 화면: 엑셀 성적서와 같은 내용을 웹에서 깔끔하게.
+   머리 정보 → 검사 이미지(겔·증폭 곡선) → 결과(ELISA 분포·시료표 / PCR 판정 / Ct) → 소견. 인쇄하면 성적서 한 장. */
+import { useEffect, useState } from "react";
+import { Tip } from "@/components/help/Help";
+import { DISEASES, label } from "@/lib/cases";
+import { useT } from "@/lib/i18n";
+import { IMAGE_KINDS, MAX_GROUP, antigenName, countsOf, elisaStats, formName, resultName } from "@/lib/lab";
+import type { LabDetail, LabImageItem, LabSampleRow, SeroRow } from "@/lib/types";
+
+const fmtD = (d: string | null | undefined) => (d ? d.replaceAll("-", ".") + "." : "—");
+
+function Lightbox({ img, onClose }: { img: LabImageItem; onClose: () => void }) {
+  const t = useT();
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", k);
+    return () => document.removeEventListener("keydown", k);
+  }, [onClose]);
+  return (
+    <div className="lr-lightbox" role="dialog" aria-modal="true" aria-label={t("이미지 크게 보기")} onClick={onClose}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={img.url} alt={img.caption ?? ""} onClick={(e) => e.stopPropagation()} />
+      {img.caption && <p>{img.caption}</p>}
+      <button type="button" onClick={onClose} aria-label={t("닫기")}>×</button>
+    </div>
+  );
+}
+
+export function ReportImages({ images }: { images: LabImageItem[] }) {
+  const t = useT();
+  const [big, setBig] = useState<LabImageItem | null>(null);
+  if (!images.length) return null;
+  return (
+    <div className={`lr-images n-${Math.min(images.length, 3)}`}>
+      {images.map((im) => (
+        <figure key={im.id}>
+          <button type="button" onClick={() => setBig(im)} aria-label={t("이미지 크게 보기")}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={im.url} alt={im.caption ?? t(IMAGE_KINDS.find((k) => k.code === im.kind)?.label ?? "")} loading="lazy" />
+          </button>
+          <figcaption>
+            <span className="lr-imgkind">{t(IMAGE_KINDS.find((k) => k.code === im.kind)?.label ?? "기타")}</span>
+            {im.caption}
+          </figcaption>
+        </figure>
+      ))}
+      {big && <Lightbox img={big} onClose={() => setBig(null)} />}
+    </div>
+  );
+}
+
+/** ELISA 역가군 분포 막대 (0~18) */
+export function GroupBars({ counts, label: name }: { counts: number[]; label?: string }) {
+  const t = useT();
+  const c = Array.from({ length: MAX_GROUP + 1 }, (_, i) => counts[i] || 0);
+  const top = Math.max(4, ...c);
+  const W = 560, H = 180, L = 26, B = 22, T = 18;
+  const bw = (W - L) / c.length;
+  return (
+    <figure className="lr-bars">
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t("역가군 분포 {a}", { a: name ?? "" })}>
+        {Array.from({ length: top + 1 }, (_, i) => i)
+          .filter((v) => v % (top > 8 ? 2 : 1) === 0)
+          .map((v) => {
+            const y = T + (1 - v / top) * (H - T - B);
+            return (
+              <g key={v}>
+                <line x1={L} x2={W} y1={y} y2={y} className="lr-grid" />
+                <text x={L - 6} y={y + 4} textAnchor="end" className="lr-axis">{v}</text>
+              </g>
+            );
+          })}
+        {c.map((n, g) => {
+          const h = (n / top) * (H - T - B);
+          return (
+            <g key={g}>
+              {n > 0 && <rect x={L + g * bw + bw * 0.18} y={H - B - h} width={bw * 0.64} height={h} rx={2} className="lr-bar" />}
+              {n > 0 && <text x={L + g * bw + bw / 2} y={H - B - h - 4} textAnchor="middle" className="lr-val">{n}</text>}
+              <text x={L + g * bw + bw / 2} y={H - 6} textAnchor="middle" className="lr-axis">{g}</text>
+            </g>
+          );
+        })}
+      </svg>
+      <figcaption>{t("가로: 역가군(G), 세로: 마리 수")}</figcaption>
+    </figure>
+  );
+}
+
+function ElisaResult({ d }: { d: LabDetail }) {
+  const t = useT();
+  const rows = d.samples;
+  const st = elisaStats(rows);
+  const sero: SeroRow | undefined = d.sero[0];
+  const counts = sero?.counts?.length ? sero.counts : countsOf(rows);
+  const e = d.elisa;
+  return (
+    <>
+      <div className="lr-stats">
+        <div><span>{t("항원")}</span><b>{sero ? antigenName(sero.antigen) : d.target || "—"}</b></div>
+        <div><span>{t("시료")}</span><b>{t("{n}수", { n: st.n || sero?.n || 0 })}</b></div>
+        <div><span>{t("평균 역가군")}<Tip term="titre_group" /></span><b className="lr-hl">{sero?.mean ?? st.meanG ?? "—"}</b></div>
+        <div><span>{t("평균 Titer")}</span><b>{st.meanTiter != null ? Math.round(st.meanTiter).toLocaleString() : "—"}</b></div>
+        <div><span>CV<Tip text={t("변이계수: Titer가 계군 안에서 얼마나 고른지. 낮을수록 고르게 접종·감염된 것 (보통 35% 이하면 고름).")} /></span><b>{st.cv != null ? `${st.cv.toFixed(0)}%` : "—"}</b></div>
+        <div><span>{t("양성")}</span><b>{rows.length ? `${st.positive}/${rows.length}` : "—"}</b></div>
+      </div>
+      <GroupBars counts={counts} label={sero ? antigenName(sero.antigen) : undefined} />
+      {rows.length > 0 && (
+        <div className="lb-scroll">
+          <table className="lr-table">
+            <thead>
+              <tr><th>Sample</th><th className="num">O.D.</th><th className="num">S/P ratio</th><th className="num">Titer</th><th className="num">G</th><th>Result</th></tr>
+            </thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={r.id ?? i}>
+                  <td>{r.sample}</td>
+                  <td className="num">{r.od?.toFixed(3) ?? ""}</td>
+                  <td className="num">{r.sp?.toFixed(3) ?? ""}</td>
+                  <td className="num">{r.titer?.toLocaleString() ?? ""}</td>
+                  <td className="num">{r.titer_group ?? ""}</td>
+                  <td><span className={`lb-res is-${r.result}`}>{resultName(r.result)}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {e && (e.cutoff_sp != null || e.ranges?.length > 0) && (
+        <details className="lr-elisa-spec">
+          <summary>
+            {t("판정 기준")}: {e.cutoff_sp != null ? `S/P ${e.op === ">=" ? "≥" : ">"} ${e.cutoff_sp}` : ""}
+            {e.cutoff_titer != null ? ` (Titer ${e.cutoff_titer.toLocaleString()})` : ""} → {t("양성")} · {t("역가 범위표 보기")}
+          </summary>
+          <div className="lr-ranges">
+            {e.ranges.map(([g, lo, hi]) => (
+              <div key={String(g)}><b>G{g}</b> {lo?.toLocaleString()} ~ {hi?.toLocaleString() ?? ""}</div>
+            ))}
+          </div>
+        </details>
+      )}
+    </>
+  );
+}
+
+function SampleResult({ rows, ct }: { rows: LabSampleRow[]; ct: boolean }) {
+  const t = useT();
+  const real = rows.filter((s) => !s.control);
+  const ctrl = rows.filter((s) => s.control);
+  return (
+    <table className="lr-table lr-pcr">
+      <thead>
+        <tr>
+          <th>{t("시료")}</th>
+          {ct && <th className="num">Ct</th>}
+          <th>{t("결과")}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {[...real, ...ctrl].map((s, i) => (
+          <tr key={s.id ?? i} className={s.control ? "is-control" : ""}>
+            <td>
+              {s.sample}
+              {s.control && <small className="lr-ctrl">{t("대조")}</small>}
+            </td>
+            {ct && <td className="num">{s.value ?? "—"}</td>}
+            <td>
+              <span className={`lb-res is-${s.result}`}>{resultName(s.result)}</span>
+              {!ct && s.value && <small> {s.value}</small>}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function SeroTableView({ rows }: { rows: SeroRow[] }) {
+  const t = useT();
+  const max = Math.max(8, ...rows.map((r) => r.counts.length - 1));
+  const cols = Array.from({ length: max + 1 }, (_, i) => i);
+  return (
+    <div className="lb-scroll">
+      <table className="lb-sero">
+        <thead>
+          <tr>
+            <th>{t("항원")}</th><th>{t("구분")}</th><th>{t("시료수")}</th>
+            {cols.map((g) => <th key={g} className="num">{g}</th>)}
+            <th className="num">{t("평균")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={r.id ?? i}>
+              <th scope="row">{i === 0 || rows[i - 1].antigen !== r.antigen ? antigenName(r.antigen) : ""}</th>
+              <td>{r.group_label ?? ""}</td>
+              <td className="num">{r.n}</td>
+              {cols.map((g) => <td key={g} className="num">{r.counts[g] || ""}</td>)}
+              <td className="num lb-mean">{r.mean ?? "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export default function ReportSheet({ d }: { d: LabDetail }) {
+  const t = useT();
+  const form = d.form ?? (d.kind === "serology" ? "sero_table" : d.samples.some((s) => s.value && /^\d/.test(s.value)) ? "qpcr" : "gel");
+  const farm = d.farm_label || d.farm;
+  const house = d.house_label || d.house;
+  const cells: [string, string | number | null | undefined, string?][] = [
+    [t("접수번호"), d.report_no], [t("발행일자"), d.issued_on ? fmtD(d.issued_on) : t("발행 전")],
+    [t("의뢰자"), d.requester], [t("입추일"), fmtD(d.placed_on)],
+    [t("농장명"), farm, d.farm_label && d.farm_label !== d.farm ? t("등록 농장: {f}", { f: d.farm }) : undefined],
+    [t("일령"), d.age_days != null ? t("{d}일령", { d: d.age_days }) : null],
+    [t("계사명"), house, d.house_label && d.house && d.house_label !== d.house ? t("등록 계사: {h}", { h: d.house }) : undefined],
+    [t("사육두수"), d.head_count != null ? d.head_count.toLocaleString() : null],
+    [t("의뢰일"), fmtD(d.requested_on)], [t("시료채취일"), fmtD(d.sampled_on)],
+    [t("검사방법"), d.method], [t("검사질병"), d.target],
+  ];
+  return (
+    <article className="lr-sheet">
+      <header className="lr-head">
+        <p className="lr-form">{formName(form)}</p>
+        <h2>{d.title || d.target || formName(form)}</h2>
+        {d.disease && <p className="lr-dis">{t("집계 질병")}: {label(DISEASES, d.disease)}</p>}
+      </header>
+      <dl className="lr-grid">
+        {cells.map(([k, v, sub]) => (
+          <div key={k}>
+            <dt>{k}</dt>
+            <dd>
+              {v === null || v === undefined || v === "" ? "—" : v}
+              {sub && <small>{sub}</small>}
+            </dd>
+          </div>
+        ))}
+        {d.status_note && (
+          <div className="lr-wide"><dt>{t("현황")}</dt><dd>{d.status_note}</dd></div>
+        )}
+      </dl>
+      <section className="lr-result">
+        <h3>{t("검사결과")}</h3>
+        <ReportImages images={d.images} />
+        {form === "elisa" ? (
+          <ElisaResult d={d} />
+        ) : form === "sero_table" ? (
+          d.sero.length ? <SeroTableView rows={d.sero} /> : <p className="cs-muted">{t("입력한 결과가 없습니다.")}</p>
+        ) : d.samples.length ? (
+          <SampleResult rows={d.samples} ct={form === "qpcr"} />
+        ) : (
+          <p className="cs-muted">{t("입력한 결과가 없습니다.")}</p>
+        )}
+      </section>
+      <section className="lr-opinion">
+        <h3>{t("검사소견")}</h3>
+        <p>{d.opinion || "—"}</p>
+      </section>
+    </article>
+  );
+}

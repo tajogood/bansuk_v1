@@ -741,6 +741,17 @@ class LabSubmission(Base):
     target: Mapped[str | None] = mapped_column(String(120))  # 검사질병 (예: APV (115 bp))
     disease: Mapped[str | None] = mapped_column(String(40))  # 집계용 질병 코드 (예: apv, salmonella)
     opinion: Mapped[str | None] = mapped_column(Text)  # 검사소견
+    title: Mapped[str | None] = mapped_column(String(120))  # 성적서 제목 (예: AIV qPCR, MS ELISA 검사 결과서)
+    form: Mapped[str | None] = mapped_column(String(12))  # 화면 양식: elisa | gel | qpcr | sero_table | other
+    placed_on: Mapped[dt.date | None] = mapped_column(Date)  # 입추일 (성적서 표기)
+    head_count: Mapped[int | None] = mapped_column(Integer)  # 사육두수
+    status_note: Mapped[str | None] = mapped_column(String(500))  # 현황
+    farm_label: Mapped[str | None] = mapped_column(String(120))  # 성적서에 적힌 농장명 그대로
+    house_label: Mapped[str | None] = mapped_column(String(120))  # 성적서에 적힌 계사명 그대로 (예: 3동-1호차(봉산부화장))
+    elisa: Mapped[dict | None] = mapped_column(JSON)  # ELISA 기준: {"cutoff_sp": 0.5, "cutoff_titer": 1076, "op": ">", "ranges": [[g, lo, hi], …]}
+    file_key: Mapped[str | None] = mapped_column(String(200))  # 올린 원본 엑셀 저장 위치
+    file_name: Mapped[str | None] = mapped_column(String(200))
+    sheet: Mapped[str | None] = mapped_column(String(80))  # 원본의 시트 이름
     source: Mapped[str] = mapped_column(String(20), default="manual")  # manual | import
     created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
@@ -758,7 +769,33 @@ class LabSample(Base):
     result: Mapped[str] = mapped_column(String(10))  # positive | negative | suspect | na
     value: Mapped[str | None] = mapped_column(String(40))  # Ct값 등
     control: Mapped[bool] = mapped_column(Boolean, default=False)  # 양성·음성 대조
+    od: Mapped[float | None] = mapped_column(Float)  # ELISA O.D.
+    sp: Mapped[float | None] = mapped_column(Float)  # ELISA S/P ratio
+    titer: Mapped[int | None] = mapped_column(Integer)  # ELISA Titer
+    titer_group: Mapped[int | None] = mapped_column(Integer)  # ELISA G (역가군)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class LabImage(Base):
+    """성적서 이미지: 겔 전기영동 사진, 실시간 PCR 증폭 곡선, 그 밖의 사진.
+
+    엑셀 성적서에 붙여 넣은 그림을 꺼내 저장하거나, 웹에서 직접 올린다. 파일은 storage에, 여기엔 위치만.
+    """
+
+    __tablename__ = "lab_image"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    submission_id: Mapped[int] = mapped_column(ForeignKey("lab_submission.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(12), default="other")  # gel | amp | chart | photo | other
+    caption: Mapped[str | None] = mapped_column(String(200))
+    key: Mapped[str] = mapped_column(String(200))
+    thumb_key: Mapped[str] = mapped_column(String(200))
+    media_type: Mapped[str] = mapped_column(String(30), default="image/png")
+    width: Mapped[int | None] = mapped_column(Integer)
+    height: Mapped[int | None] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(String(10), default="upload")  # upload | import
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
 
 
 class SeroResult(Base):

@@ -490,7 +490,13 @@ export type PlanTarget = {
 // ---------- 질병 검사 결과 ----------
 export type LabKind = "pcr" | "serology" | "culture" | "other";
 export type LabResultValue = "positive" | "negative" | "suspect" | "na";
-export type LabSampleRow = { id?: number; sample: string; result: LabResultValue; value?: string | null; control: boolean };
+export type LabSampleRow = {
+  id?: number; sample: string; result: LabResultValue; value?: string | null; control: boolean;
+  od?: number | null; sp?: number | null; titer?: number | null; titer_group?: number | null;
+};
+export type LabForm = "elisa" | "gel" | "qpcr" | "sero_table" | "other";
+export type ElisaSpec = { cutoff_sp: number | null; cutoff_titer: number | null; op: ">" | ">="; ranges: (number | null)[][] };
+export type LabImageItem = { id: number; kind: "gel" | "amp" | "chart" | "photo" | "other"; caption: string | null; width: number | null; height: number | null; source: string; url: string; thumb: string };
 export type SeroRow = { id?: number; antigen: string; group_label: string | null; counts: number[]; n?: number; mean?: number | null };
 export type LabBrief = {
   id: number;
@@ -511,6 +517,10 @@ export type LabBrief = {
   disease: string | null;
   antigens: string[];
   positive: boolean | null;
+  title: string | null;
+  form: LabForm | null;
+  farm_label: string | null;
+  house_label: string | null;
 };
 export type LabDetail = LabBrief & {
   requester: string | null;
@@ -518,6 +528,14 @@ export type LabDetail = LabBrief & {
   opinion: string | null;
   source: string;
   can_edit: boolean;
+  placed_on: string | null;
+  head_count: number | null;
+  status_note: string | null;
+  elisa: ElisaSpec | null;
+  file_name: string | null;
+  has_file: boolean;
+  sheet: string | null;
+  images: LabImageItem[];
   samples: LabSampleRow[];
   sero: SeroRow[];
   case: { id: number; status: string; final_diagnosis: string | null; suspected: string[]; final_diseases?: string[] } | null;
@@ -536,9 +554,26 @@ export type LabIn = {
   target: string | null;
   disease: string | null;
   opinion: string | null;
+  title?: string | null;
+  form?: LabForm | null;
+  issued_on?: string | null;
+  placed_on?: string | null;
+  head_count?: number | null;
+  status_note?: string | null;
+  farm_label?: string | null;
+  house_label?: string | null;
+  elisa?: ElisaSpec | null;
   samples: LabSampleRow[];
   sero: SeroRow[];
 };
+export type LabPreviewItem = {
+  index: number; file: string; sheet: string | null; title: string | null; form: LabForm | null; kind: LabKind; report_no: string | null;
+  farm_label: string | null; house_label: string | null; farm_id: number | null; house_id: number | null; farm_candidates: { id: number; name: string }[];
+  sampled_on: string | null; issued_on: string | null; age_days: number | null; method: string | null; target: string | null; disease: string | null;
+  samples: number; positives: string[]; sero: number; opinion: string | null; warnings: string[];
+  images: { kind: string; thumb: string | null }[]; duplicate: { id: number; status: "draft" | "issued" } | null;
+};
+export type LabPreview = { token: string; items: LabPreviewItem[]; errors: { file: string; error: string }[]; farms: { id: number; name: string; houses: { id: number; name: string }[] }[] };
 export type TiterPoint = { submission_id: number; sampled_on: string | null; age_days: number | null; group_label: string | null; mean: number | null; n: number; counts: number[] };
 export type TiterSeries = { antigen: string; points: TiterPoint[] };
 

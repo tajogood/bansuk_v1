@@ -254,26 +254,46 @@ export const HELP: HelpTopic[] = [
     title: l("질병 검사 결과", "Lab results"),
     match: (x) => path("/lab")(x),
     summary: l(
-      "혈청 항체가(ELISA·HI)와 PCR 같은 검사 결과를 입력하고 농장에 발행합니다. 농장은 발행된 결과와 항체가 추이를 봅니다.",
-      "Enter serology (ELISA, HI) and PCR results and publish them to farms. Farms see published results and antibody trends.",
+      "검사 성적서(ELISA 항체가, PCR 겔 사진, 실시간 PCR Ct)를 엑셀 그대로 올리거나 웹에서 직접 입력하고, 확인한 뒤 농장에 발행합니다. 농장은 발행된 성적서와 항체가 추이를 봅니다.",
+      "Upload lab report spreadsheets (ELISA titres, gel PCR, real-time PCR Ct) as they are, or enter results on the web, then publish them to the farm. Farms see published reports and antibody trends.",
     ),
     sections: [
       {
-        title: l("결과 입력 (수의사·연구원)", "Entering results (staff)"),
+        title: l("성적서 엑셀 올리기 (수의사·연구원)", "Uploading report spreadsheets (staff)"),
         roles: ["staff"],
         steps: [
-          l("'결과 입력'을 누르고 농장·계사, 시료 채취일, 검사 종류를 고릅니다. 부검에서 의뢰한 검사면 부검 건을 연결합니다.", "Press Enter result and choose farm, house, sampling date and test type. Link the necropsy case if it was requested there."),
-          l("혈청 검사는 항원마다 역가군(0~18)별 마리 수를 넣습니다. 평균은 자동 계산됩니다.", "For serology enter the number of birds in each titre group (0–18) per antigen. The mean is calculated."),
-          l("PCR 등은 시료마다 결과와 값(Ct 등)을 넣습니다.", "For PCR and similar tests, enter the result and value (Ct etc.) per sample."),
-          l("저장하면 '작성 중'으로 남고 농장에는 아직 안 보입니다.", "Saving keeps it as a draft; the farm cannot see it yet."),
+          l("'성적서 엑셀 올리기'를 누르고 성적서 파일을 끌어다 놓습니다. 여러 파일을 한꺼번에 올릴 수 있습니다.", "Press Upload report spreadsheets and drop the files. Several files can go at once."),
+          l("ELISA 결과서, PCR(겔 사진), 실시간 PCR(Ct)을 알아서 구분하고, 접수번호·농장명·계사명·일령·시료 표·소견과 붙여 넣은 겔 사진·증폭 곡선을 읽습니다.", "ELISA, gel PCR and real-time PCR reports are detected automatically, with report number, farm, house, age, sample table, findings and any pasted gel photos or amplification plots."),
+          l("미리보기에서 농장·계사·집계 질병을 확인합니다. 이름이 등록된 농장과 다르면 직접 고릅니다.", "In the preview, check farm, house and the disease for statistics. Pick the farm yourself if the name differs from the registered one."),
+          l("같은 접수번호·검사가 이미 있으면 알려 줍니다. 작성 중인 결과는 '바꾸기', 아니면 '건너뛰기'를 고릅니다.", "Existing results with the same report number and test are flagged; replace a draft or skip."),
+          l("'N장 넣기'를 누르면 '작성 중'으로 들어갑니다. 올린 원본 엑셀은 보관되어 결과 화면에서 다시 받을 수 있습니다.", "Add N saves them as drafts. The original spreadsheet is kept and can be downloaded from the result."),
+        ],
+      },
+      {
+        title: l("웹에서 직접 입력 (수의사·연구원)", "Entering on the web (staff)"),
+        roles: ["staff"],
+        steps: [
+          l("'결과 입력'에서 성적서 종류를 고릅니다: PCR(겔 사진), 실시간 PCR(Ct), ELISA 항체가, 혈청 분포표(HI 등), 기타.", "In Enter result, choose the report type: gel PCR, real-time PCR (Ct), ELISA titres, serology table (HI etc.) or other."),
+          l("성적서 정보(제목·접수번호·농장·계사·입추일·일령·채취일·검사방법·검사질병)를 적습니다.", "Fill in report details (title, report number, farm, house, placement date, age, sampling date, method, target)."),
+          l("검사 이미지는 끌어다 놓거나, 장비 화면을 캡처해 ⌘V(Ctrl+V)로 붙여 넣습니다.", "Drop test images, or capture the instrument screen and paste with ⌘V (Ctrl+V)."),
+          l("ELISA는 시료마다 O.D.·S/P·Titer를 넣으면 역가 범위표로 G가, 양성 기준으로 판정이 자동으로 정해지고 분포 그래프가 그려집니다.", "For ELISA, entering O.D., S/P and titre per sample sets G from the range table and the result from the cut-off, and draws the distribution."),
+          l("실시간 PCR은 Ct값을 넣으면 양성, 비우면 음성입니다. 엑셀에서 표를 복사해 첫 칸에 붙여 넣으면 여러 줄이 한꺼번에 들어갑니다.", "For real-time PCR a Ct value means positive, blank means negative. Paste a table copied from Excel into the first cell to fill several rows."),
+          l("'결과로 문구 만들기'로 소견 문구를 만든 뒤 저장하면 '작성 중'으로 남습니다.", "Use Write from results for the findings text, then save as a draft."),
         ],
       },
       {
         title: l("발행", "Publishing"),
         roles: ["staff"],
         body: l(
-          "결과 화면에서 '발행하고 농장에 알리기'를 누르면 농장에 보이고 알림이 갑니다. 발행한 결과를 고치면 농장에 '수정됨' 알림이 갑니다.",
-          "Press Publish and notify farm on the result to make it visible and send a notification. Editing a published result sends an Updated notification.",
+          "결과 화면에서 성적서를 확인하고 '발행하고 농장에 알리기'를 누르면 농장에 보이고 알림이 갑니다. 발행한 결과를 고치면 농장에 '수정됨' 알림이 갑니다. '인쇄 · PDF'로 성적서 한 장을 냅니다.",
+          "Check the report and press Publish and notify farm to make it visible and notify the farm. Editing a published result sends an Updated notification. Print · PDF produces a one-page report.",
+        ),
+      },
+      {
+        title: l("성적서 보기", "Reading a report"),
+        body: l(
+          "성적서 화면에는 머리 정보, 겔 사진·증폭 곡선(눌러서 크게), 결과가 나옵니다. ELISA는 평균 역가군·평균 Titer·CV·양성 수와 역가군 분포 그래프, 시료별 값이 함께 나옵니다.",
+          "A report shows the header details, gel photos or amplification plots (click to enlarge) and the results. ELISA reports add mean titre group, mean titre, CV, positives, the group distribution and per-sample values.",
         ),
       },
       {
@@ -285,8 +305,9 @@ export const HELP: HelpTopic[] = [
       },
     ],
     tips: [
-      l("표준 입력 양식(엑셀)을 받아 채워 올리면 여러 결과를 한꺼번에 넣을 수 있습니다.", "Download the standard Excel template, fill it in and upload it to enter many results at once."),
-      l("'질병 (유행 질병 집계용)'을 고르면 최근 유행 질병 화면에 반영됩니다.", "Choosing the Disease field counts the result in the outbreak screen."),
+      l("옛 엑셀(.xls)은 글자만 읽고 붙여 넣은 이미지는 못 가져옵니다. .xlsx로 저장해 올리거나 이미지를 따로 올려 주세요.", "Old .xls files are read without pasted images. Save as .xlsx or upload the images separately."),
+      l("'집계 질병'을 고르면 최근 유행 질병 화면과 백신 추천에 반영됩니다.", "The disease for statistics feeds the outbreak screen and vaccine recommendations."),
+      l("CV(변이계수)가 낮을수록 계군 항체가가 고릅니다 (보통 35% 이하면 고름).", "A lower CV means more uniform flock titres (35% or less is usually good)."),
     ],
     terms: ["titre_group", "maternal", "field_infection"],
     related: ["cases", "epidemic", "vaccines-advice"],

@@ -1,7 +1,7 @@
 /** 질병 검사 결과: 항원·검사 종류·결과 이름 (백엔드 app/lab_catalog.py와 같게 유지) */
 import { k, tr } from "./i18n";
 import type { Opt } from "./cases";
-import type { LabKind, LabResultValue } from "./types";
+import type { ElisaSpec, LabForm, LabKind, LabResultValue, LabSampleRow } from "./types";
 
 export const MAX_GROUP = 18;
 
@@ -18,6 +18,10 @@ export const ANTIGENS: Opt[] = [
   { code: "ibd_elisa", label: k("IBD (ELISA)") },
   { code: "ae_elisa", label: k("AE (ELISA)") },
   { code: "reo_elisa", label: k("Reo (ELISA)") },
+  { code: "fadv_elisa", label: k("FAdV (ELISA)") },
+  { code: "nd_elisa", label: k("ND (ELISA)") },
+  { code: "ai_elisa", label: k("AI (ELISA)") },
+  { code: "ilt_elisa", label: k("ILT (ELISA)") },
 ];
 
 export const LAB_KINDS: { code: LabKind; label: string }[] = [
@@ -58,3 +62,77 @@ export function meanOf(counts: number[]): number | null {
 
 /** 줄마다 다른 색 (차트용, 색만으로 구분하지 않도록 범례에 이름을 같이 쓴다) */
 export const LINE_COLORS = ["#2f6b4f", "#b5651d", "#3b5ba5", "#8a3b8f", "#a33a3a", "#5b7a1e", "#00798c", "#6b5b3e"];
+
+// ---------- 성적서 양식 (ELISA · 겔 PCR · 실시간 PCR) ----------
+
+export const FORMS: { code: LabForm; label: string; hint: string }[] = [
+  { code: "gel", label: k("PCR (겔 사진)"), hint: k("시료별 양성·음성, 전기영동 사진") },
+  { code: "qpcr", label: k("실시간 PCR (Ct)"), hint: k("시료별 Ct값, 증폭 곡선") },
+  { code: "elisa", label: k("ELISA 항체가"), hint: k("시료별 O.D.·S/P·Titer → 역가군·판정") },
+  { code: "sero_table", label: k("혈청 분포표 (HI 등)"), hint: k("항원별 역가군 마리 수") },
+  { code: "other", label: k("기타 검사"), hint: k("세균 배양 등 시료별 결과") },
+];
+
+export const IMAGE_KINDS: { code: string; label: string }[] = [
+  { code: "gel", label: k("겔 사진") },
+  { code: "amp", label: k("증폭 곡선") },
+  { code: "chart", label: k("그래프") },
+  { code: "photo", label: k("사진") },
+  { code: "other", label: k("기타") },
+];
+
+export function formName(f: LabForm | null | undefined): string {
+  return tr(FORMS.find((x) => x.code === f)?.label ?? k("기타 검사"));
+}
+
+/** 반석 MS ELISA 성적서의 역가 범위표 (새 ELISA 입력의 기본값) */
+export const DEFAULT_RANGES: [number, number, number | null][] = [
+  [0, 1, 1076], [1, 1077, 1499], [2, 1500, 1999], [3, 2000, 2999], [4, 3000, 3999], [5, 4000, 4999], [6, 5000, 5999],
+  [7, 6000, 7999], [8, 8000, 9999], [9, 10000, 11999], [10, 12000, 13999], [11, 14000, 15999], [12, 16000, 17999],
+  [13, 18000, 19999], [14, 20000, 21999], [15, 22000, 23999], [16, 24000, 27999], [17, 28000, 31999], [18, 32000, null],
+];
+export const DEFAULT_ELISA: ElisaSpec = { cutoff_sp: 0.5, cutoff_titer: 1076, op: ">", ranges: DEFAULT_RANGES.map((r) => [...r]) };
+
+/** Titer → 역가군 G (범위표 기준) */
+export function groupOf(titer: number | null | undefined, ranges: (number | null)[][]): number | null {
+  if (titer == null || !ranges?.length) return null;
+  for (const [g, lo, hi] of ranges) {
+    if (g == null || lo == null) continue;
+    if (titer >= lo && (hi == null || titer <= hi)) return g;
+  }
+  return null;
+}
+
+/** S/P → 판정 (기준 S/P > 0.5 또는 ≥ 0.5) */
+export function judge(sp: number | null | undefined, e: ElisaSpec | null | undefined): "positive" | "negative" | "na" {
+  if (sp == null || !e || e.cutoff_sp == null) return "na";
+  return (e.op === ">=" ? sp >= e.cutoff_sp : sp > e.cutoff_sp) ? "positive" : "negative";
+}
+
+/** ELISA 시료값 → 역가군 분포 (0~18 마리 수) */
+export function countsOf(rows: LabSampleRow[]): number[] {
+  const c = Array(MAX_GROUP + 1).fill(0);
+  rows.forEach((r) => {
+    if (r.titer_group != null && r.titer_group >= 0 && r.titer_group <= MAX_GROUP) c[r.titer_group] += 1;
+  });
+  return c;
+}
+
+/** ELISA 요약: 평균 역가군, 평균 Titer, 변이계수(CV%), 양성 수 */
+export function elisaStats(rows: LabSampleRow[]) {
+  const ts = rows.map((r) => r.titer).filter((x): x is number => x != null);
+  const mean = ts.length ? ts.reduce((a, b) => a + b, 0) / ts.length : null;
+  const sd = ts.length > 1 && mean ? Math.sqrt(ts.reduce((a, b) => a + (b - mean) ** 2, 0) / (ts.length - 1)) : null;
+  const pos = rows.filter((r) => r.result === "positive").length;
+  return { n: rows.length, meanTiter: mean, cv: sd && mean ? (sd / mean) * 100 : null, positive: pos, meanG: meanOf(countsOf(rows)) };
+}
+
+/** 소견 자동 문구: '의뢰하신 가검물에서 APV가 음성으로 확인되었습니다.' */
+export function opinionFor(target: string | null | undefined, rows: LabSampleRow[]): string {
+  const name = (target || tr("병원체")).replace(/\s*\(.*?\)\s*$/, "").trim();
+  const real = rows.filter((r) => !r.control && r.sample.trim());
+  const pos = real.some((r) => r.result === "positive");
+  const last = name.charCodeAt(name.length - 1);
+  const josa = last >= 0xac00 && last <= 0xd7a3 ? ((last - 0xac00) % 28 ? "이" : "가") : "이(가)";
+  return tr("의뢰하신 가검물에서 {t}{j} {r}으로 확인되었습니다.", { t: name, j: josa, r: pos ? tr("양성") : tr("음성") });
+}

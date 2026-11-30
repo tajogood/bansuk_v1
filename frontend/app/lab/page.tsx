@@ -5,11 +5,15 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import LangToggle from "@/components/LangToggle";
 import NotificationBell from "@/components/NotificationBell";
 import TiterChart from "@/components/TiterChart";
+import { ElisaEditor, PcrEditor } from "@/components/lab/Editors";
+import ImageManager, { type Pending } from "@/components/lab/ImageManager";
+import ImportDialog from "@/components/lab/ImportDialog";
+import ReportSheet from "@/components/lab/ReportSheet";
 import { casesApi, flocksApi, labApi, loadSession } from "@/lib/api";
 import { DISEASES, label } from "@/lib/cases";
 import { k, tr, useLang, useT } from "@/lib/i18n";
-import { ANTIGENS, LAB_KINDS, MAX_GROUP, RESULTS, antigenName, kindName, meanOf, resultName } from "@/lib/lab";
-import type { LabBrief, LabDetail, LabIn, LabKind, LabSampleRow, SeroRow, Session, TiterSeries } from "@/lib/types";
+import { ANTIGENS, DEFAULT_ELISA, FORMS, LAB_KINDS, MAX_GROUP, antigenName, countsOf, formName, kindName, meanOf, opinionFor } from "@/lib/lab";
+import type { LabBrief, LabDetail, LabForm, LabImageItem, LabIn, LabSampleRow, SeroRow, Session, TiterSeries } from "@/lib/types";
 import "../cases.css";
 import "../lab.css";
 
@@ -40,6 +44,7 @@ function Badge({ r }: { r: LabBrief }) {
 }
 
 function whatOf(r: LabBrief): string {
+  if (r.title) return r.title;
   if (r.kind === "serology") return r.antigens.map(antigenName).join(", ") || kindName(r.kind);
   return r.target || (r.disease ? label(DISEASES, r.disease) : kindName(r.kind));
 }
@@ -57,7 +62,7 @@ function LabList({ session, isBansuk }: { session: Session; isBansuk: boolean })
   const [titers, setTiters] = useState<TiterSeries[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   const load = useCallback(() => {
     labApi
@@ -84,25 +89,6 @@ function LabList({ session, isBansuk }: { session: Session; isBansuk: boolean })
     labApi.titers(session.token, farmId, houseId).then((r) => setTiters(r.series)).catch((e) => setError(e.message));
   }, [session, farmId, houseId, lang]);
 
-  const upload = async (f: File | undefined) => {
-    if (!f) return;
-    setBusy(true);
-    setError(null);
-    setMsg(null);
-    try {
-      const r = await labApi.importFile(session.token, f);
-      setMsg(
-        tr("{n}건을 '작성 중'으로 만들었습니다. 확인한 뒤 하나씩 발행해 주세요.", { n: r.created.length }) +
-          (r.skipped.length ? " " + tr("등록되지 않은 농장 {n}건은 건너뛰었습니다: {names}", { n: r.skipped.length, names: r.skipped.map((s) => s.farm ?? "?").join(", ") }) : ""),
-      );
-      load();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const drafts = items?.filter((i) => i.status === "draft").length ?? 0;
 
   return (
@@ -112,19 +98,25 @@ function LabList({ session, isBansuk }: { session: Session; isBansuk: boolean })
           <a className="cs-primary lb-btn" href={`/lab/?new=1${farmId ? `&farm=${farmId}` : ""}`}>
             {t("결과 입력")}
           </a>
-          <label className="lb-btn lb-file">
-            {busy ? t("올리는 중") : t("성적서 파일 올리기")}
-            <input type="file" accept=".xlsx,.xlsm" disabled={busy} onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ""; }} />
-          </label>
+          <button type="button" className="lb-btn" onClick={() => setImporting(true)}>
+            {t("성적서 엑셀 올리기")}
+          </button>
           <button type="button" className="link-btn" onClick={() => labApi.template(session.token).catch((e) => setError(e.message))}>
-            {t("표준 입력 양식 받기")}
+            {t("여러 건 한꺼번에 입력 양식 받기")}
           </button>
         </div>
       )}
       {isBansuk && (
         <p className="cs-muted lb-note">
-          {t("지금은 반석 표준 양식(엑셀)을 읽습니다. 성적서 원본 파일 형식이 정해지면 양식별로 읽는 기능을 붙입니다.")}
+          {t("ELISA 결과서, PCR(겔 사진), 실시간 PCR(Ct) 성적서 엑셀을 그대로 올리면 종류를 알아서 구분하고, 붙여 넣은 이미지까지 가져옵니다.")}
         </p>
+      )}
+      {importing && (
+        <ImportDialog
+          token={session.token}
+          onClose={() => setImporting(false)}
+          onDone={(m) => { setImporting(false); setMsg(m); load(); }}
+        />
       )}
       {msg && <p className="warn">{msg}</p>}
       {error && <p className="warn warn-error">{error}</p>}
@@ -185,7 +177,7 @@ function LabList({ session, isBansuk }: { session: Session; isBansuk: boolean })
                   <span className="lb-main">
                     <strong>{whatOf(r)}</strong>
                     <small>
-                      {[session.farms.length > 1 ? r.farm : "", r.house, r.age_days !== null ? t("{d}일령", { d: r.age_days }) : "", kindName(r.kind)].filter(Boolean).join(" · ")}
+                      {[session.farms.length > 1 ? r.farm : "", r.house_label || r.house, r.age_days !== null ? t("{d}일령", { d: r.age_days }) : "", r.form ? formName(r.form) : kindName(r.kind), r.report_no].filter(Boolean).join(" · ")}
                     </small>
                   </span>
                   <Badge r={r} />
@@ -200,45 +192,6 @@ function LabList({ session, isBansuk }: { session: Session; isBansuk: boolean })
 }
 
 // ---------------------------------------------------------------- 결과 보기
-
-function SeroTable({ rows }: { rows: SeroRow[] }) {
-  const t = useT();
-  const max = Math.max(8, ...rows.map((r) => r.counts.length - 1));
-  const cols = GROUPS.slice(0, max + 1);
-  return (
-    <div className="lb-scroll">
-      <table className="lb-sero">
-        <thead>
-          <tr>
-            <th scope="col">{t("항원")}</th>
-            <th scope="col">{t("구분")}</th>
-            <th scope="col">{t("시료수")}</th>
-            {cols.map((g) => (
-              <th key={g} scope="col" className="num">{g}</th>
-            ))}
-            <th scope="col" className="num">{t("평균")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, i) => {
-            const first = i === 0 || rows[i - 1].antigen !== r.antigen;
-            return (
-              <tr key={r.id ?? i} className={first ? "is-first" : ""}>
-                <th scope="row">{first ? antigenName(r.antigen) : ""}</th>
-                <td>{r.group_label ?? ""}</td>
-                <td className="num">{r.n}</td>
-                {cols.map((g) => (
-                  <td key={g} className="num">{r.counts[g] || ""}</td>
-                ))}
-                <td className="num lb-mean">{r.mean ?? "—"}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-}
 
 function LabView({ session, id }: { session: Session; id: number }) {
   const t = useT();
@@ -262,59 +215,24 @@ function LabView({ session, id }: { session: Session; id: number }) {
   };
   if (error && !d) return <div className="cs-body"><p className="warn warn-error">{error}</p></div>;
   if (!d) return <div className="cs-body"><p className="cs-muted">{t("불러오는 중")}</p></div>;
-  const real = d.samples.filter((s) => !s.control);
-  const controls = d.samples.filter((s) => s.control);
   return (
-    <div className="cs-body lb-body">
-      <section className="cs-sec lb-sheet">
-        <div className="lb-sheet-head">
-          <div>
-            <p className="cs-muted">{kindName(d.kind)}{d.report_no ? ` · ${d.report_no}` : ""}</p>
-            <h2>{whatOf(d)}</h2>
-          </div>
-          <Badge r={d} />
-        </div>
-        <dl className="cs-kv lb-kv">
-          <div><dt>{t("농장")}</dt><dd>{d.farm}</dd></div>
-          <div><dt>{t("계사")}</dt><dd>{d.house || "—"}</dd></div>
-          <div><dt>{t("시료 채취일")}</dt><dd>{d.sampled_on ?? "—"}</dd></div>
-          <div><dt>{t("일령")}</dt><dd>{d.age_days !== null ? t("{d}일령", { d: d.age_days }) : "—"}</dd></div>
-          {d.kind !== "serology" && <div><dt>{t("검사 방법")}</dt><dd>{d.method || "—"}</dd></div>}
-          {d.requester && <div><dt>{t("의뢰자")}</dt><dd>{d.requester}</dd></div>}
-          <div><dt>{t("발행일")}</dt><dd>{d.issued_on ?? t("아직 발행 안 함")}</dd></div>
-        </dl>
+    <div className="cs-body lb-body lr-body">
+      <div className="lr-topbar">
+        <Badge r={d} />
+        {d.source === "import" && d.file_name && <span className="cs-muted">{t("엑셀에서 가져옴: {f}", { f: d.file_name })}{d.sheet ? ` · ${d.sheet}` : ""}</span>}
+        <span className="cs-spacer" />
+        {d.has_file && (
+          <button type="button" className="link-btn" onClick={() => labApi.file(session.token, d.id, d.file_name ?? "report.xlsx").catch((e) => setError(e.message))}>
+            {t("원본 엑셀 받기")}
+          </button>
+        )}
+        <button type="button" className="lb-btn" onClick={() => window.print()}>{t("인쇄 · PDF")}</button>
+      </div>
 
-        {d.kind === "serology" ? (
-          d.sero.length ? <SeroTable rows={d.sero} /> : <p className="cs-muted">{t("입력한 결과가 없습니다.")}</p>
-        ) : (
-          <table className="cs-table lb-samples">
-            <thead>
-              <tr><th scope="col">{t("시료")}</th><th scope="col">{t("결과")}</th></tr>
-            </thead>
-            <tbody>
-              {[...real, ...controls].map((s, i) => (
-                <tr key={s.id ?? i} className={s.control ? "is-control" : ""}>
-                  <td>{s.sample}{s.control && <small> ({t("대조")})</small>}</td>
-                  <td>
-                    <span className={`lb-res is-${s.result}`}>{resultName(s.result)}</span>
-                    {s.value && <small> {s.value}</small>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-        {d.opinion && (
-          <div className="cs-advice">
-            <h3>{t("검사 소견")}</h3>
-            <p className="cs-text">{d.opinion}</p>
-          </div>
-        )}
-        {d.kind === "serology" && <p className="cs-muted lb-note">{t("숫자는 역가군(0~18)별 마리 수입니다. 평균은 역가군 평균입니다.")}</p>}
-      </section>
+      <ReportSheet d={d} />
 
       {d.case && (
-        <section className="cs-sec">
+        <section className="cs-sec lr-noprint">
           <h2>{t("부검 건")}</h2>
           <p>
             <a href={`/cases/?id=${d.case.id}`}>{t("이 검사를 의뢰한 부검 건 보기")}</a>
@@ -330,7 +248,7 @@ function LabView({ session, id }: { session: Session; id: number }) {
 
       {error && <p className="warn warn-error">{error}</p>}
       {d.can_edit && (
-        <div className="cs-actions lb-actions">
+        <div className="cs-actions lb-actions lr-noprint">
           {d.status === "draft" ? (
             <>
               <button type="button" className="cs-danger" disabled={busy} onClick={async () => {
@@ -354,7 +272,7 @@ function LabView({ session, id }: { session: Session; id: number }) {
           )}
         </div>
       )}
-      {d.can_edit && d.status === "issued" && <p className="cs-muted lb-note">{t("발행한 결과를 고치면 농장에 '수정됨' 알림이 갑니다.")}</p>}
+      {d.can_edit && d.status === "issued" && <p className="cs-muted lb-note lr-noprint">{t("발행한 결과를 고치면 농장에 '수정됨' 알림이 갑니다.")}</p>}
     </div>
   );
 }
@@ -367,10 +285,19 @@ const PCR_DEFAULT: LabSampleRow[] = [
   { sample: "", result: "negative", control: false },
 ];
 
+const FORM_DEFAULTS: Record<LabForm, Partial<LabIn>> = {
+  gel: { kind: "pcr", method: "PCR" },
+  qpcr: { kind: "pcr", method: "Real time PCR" },
+  elisa: { kind: "serology", method: "ELISA" },
+  sero_table: { kind: "serology", method: "HI" },
+  other: { kind: "other", method: null },
+};
+
 function emptyIn(farmId: number, caseId: number | null): LabIn {
   return {
-    kind: "pcr", farm_id: farmId, house_id: null, case_id: caseId, report_no: null, requester: null, requested_on: todayLocal(),
-    sampled_on: todayLocal(), age_days: null, method: "PCR", target: null, disease: null, opinion: null,
+    kind: "pcr", form: "gel", farm_id: farmId, house_id: null, case_id: caseId, report_no: null, requester: null, requested_on: todayLocal(),
+    sampled_on: todayLocal(), age_days: null, method: "PCR", target: null, disease: null, opinion: null, title: null,
+    issued_on: null, placed_on: null, head_count: null, status_note: null, farm_label: null, house_label: null, elisa: null,
     samples: PCR_DEFAULT.map((s) => ({ ...s, sample: tr(s.sample) })), sero: [],
   };
 }
@@ -423,40 +350,12 @@ function SeroEditor({ rows, onChange }: { rows: SeroRow[]; onChange: (r: SeroRow
   );
 }
 
-function SampleEditor({ rows, onChange }: { rows: LabSampleRow[]; onChange: (r: LabSampleRow[]) => void }) {
-  const t = useT();
-  const set = (i: number, p: Partial<LabSampleRow>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
-  return (
-    <div className="lb-samples-edit">
-      {rows.map((r, i) => (
-        <div key={i} className="cs-finding">
-          <div className="lb-row">
-            <input value={r.sample} placeholder={t("시료 (예: 기관, 맹장편도)")} onChange={(e) => set(i, { sample: e.target.value })} aria-label={t("시료")} />
-            <button type="button" className="link-btn" onClick={() => onChange(rows.filter((_, j) => j !== i))}>{t("빼기")}</button>
-          </div>
-          <div className="lb-seg" role="radiogroup" aria-label={t("결과")}>
-            {RESULTS.map((x) => (
-              <button key={x.code} type="button" aria-pressed={r.result === x.code} className={`is-${x.code}`} onClick={() => set(i, { result: x.code })}>
-                {t(x.label)}
-              </button>
-            ))}
-          </div>
-          <div className="lb-row">
-            <label className="lb-inline">
-              <input type="checkbox" checked={r.control} onChange={(e) => set(i, { control: e.target.checked })} /> {t("대조 시료")}
-            </label>
-            <input value={r.value ?? ""} placeholder={t("값 (Ct 등, 선택)")} onChange={(e) => set(i, { value: e.target.value || null })} aria-label={t("값")} />
-          </div>
-        </div>
-      ))}
-      <button type="button" onClick={() => onChange([...rows, { sample: "", result: "negative", control: false }])}>+ {t("시료 추가")}</button>
-    </div>
-  );
-}
-
 function LabEdit({ session, id, caseId, farmId }: { session: Session; id: number | null; caseId: number | null; farmId: number | null }) {
   const t = useT();
   const [b, setB] = useState<LabIn | null>(null);
+  const [images, setImages] = useState<LabImageItem[]>([]);
+  const [pending, setPending] = useState<Pending[]>([]);
+  const [antigen, setAntigen] = useState("ms_elisa");
   const [houses, setHouses] = useState<{ id: number; name: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -465,11 +364,17 @@ function LabEdit({ session, id, caseId, farmId }: { session: Session; id: number
     if (id) {
       labApi
         .get(session.token, id)
-        .then((d) => setB({
-          kind: d.kind, farm_id: d.farm_id, house_id: d.house_id, case_id: d.case_id, report_no: d.report_no, requester: d.requester,
-          requested_on: d.requested_on, sampled_on: d.sampled_on, age_days: d.age_days, method: d.method, target: d.target,
-          disease: d.disease, opinion: d.opinion, samples: d.samples, sero: d.sero,
-        }))
+        .then((d) => {
+          setImages(d.images);
+          if (d.sero[0]) setAntigen(d.sero[0].antigen);
+          setB({
+            kind: d.kind, form: d.form ?? (d.kind === "serology" ? "sero_table" : "gel"), farm_id: d.farm_id, house_id: d.house_id, case_id: d.case_id,
+            report_no: d.report_no, requester: d.requester, requested_on: d.requested_on, sampled_on: d.sampled_on, age_days: d.age_days,
+            method: d.method, target: d.target, disease: d.disease, opinion: d.opinion, title: d.title, issued_on: d.issued_on,
+            placed_on: d.placed_on, head_count: d.head_count, status_note: d.status_note, farm_label: d.farm_label, house_label: d.house_label,
+            elisa: d.elisa, samples: d.samples, sero: d.sero,
+          });
+        })
         .catch((e) => setError(e.message));
     } else {
       const f = farmId ?? session.farms[0]?.id;
@@ -487,10 +392,19 @@ function LabEdit({ session, id, caseId, farmId }: { session: Session; id: number
   }, [session, b?.farm_id]);
 
   const set = (p: Partial<LabIn>) => setB((x) => (x ? { ...x, ...p } : x));
-  const setKind = (k: LabKind) => {
+  const setForm = (f: LabForm) => {
     if (!b) return;
-    if (k === "serology") set({ kind: k, method: "HI/ELISA", sero: b.sero.length ? b.sero : [{ antigen: "nd_hi", group_label: null, counts: [] }] });
-    else set({ kind: k, method: k === "culture" ? tr("세균 배양") : b.method === "HI/ELISA" ? "PCR" : b.method, samples: b.samples.length ? b.samples : PCR_DEFAULT.map((x) => ({ ...x, sample: tr(x.sample) })) });
+    const base = FORM_DEFAULTS[f];
+    const p: Partial<LabIn> = { form: f, kind: base.kind, method: b.method && b.form && FORM_DEFAULTS[b.form].method !== b.method ? b.method : base.method ?? null };
+    if (f === "elisa") {
+      p.elisa = b.elisa ?? { ...DEFAULT_ELISA, ranges: DEFAULT_ELISA.ranges.map((r) => [...r]) };
+      p.samples = b.form === "elisa" && b.samples.length ? b.samples : Array.from({ length: 8 }, (_, i) => ({ sample: String(i + 1), result: "na" as const, control: false }));
+    } else if (f === "sero_table") {
+      p.sero = b.sero.length ? b.sero : [{ antigen: "nd_hi", group_label: null, counts: [] }];
+    } else if (b.form === "elisa" || b.form === "sero_table" || !b.samples.length) {
+      p.samples = PCR_DEFAULT.map((x) => ({ ...x, sample: tr(x.sample) }));
+    }
+    set(p);
   };
 
   const submit = async (e: React.FormEvent) => {
@@ -499,12 +413,15 @@ function LabEdit({ session, id, caseId, farmId }: { session: Session; id: number
     setBusy(true);
     setError(null);
     try {
-      const body: LabIn = {
-        ...b,
-        samples: b.kind === "serology" ? [] : b.samples.filter((s) => s.sample.trim()),
-        sero: b.kind === "serology" ? b.sero : [],
-      };
+      const form = b.form ?? "gel";
+      const samples = form === "sero_table" ? [] : b.samples.filter((s) => s.sample.trim() || s.od != null || s.titer != null);
+      const sero = form === "elisa" ? [{ antigen, group_label: null, counts: countsOf(samples) }] : form === "sero_table" ? b.sero : [];
+      const body: LabIn = { ...b, samples, sero, elisa: form === "elisa" ? b.elisa : null };
       const saved = id ? await labApi.update(session.token, id, body) : await labApi.create(session.token, body);
+      // 저장 전에 모아 둔 이미지를 종류별로 올린다
+      const byKind = new Map<string, File[]>();
+      pending.forEach((p) => byKind.set(p.kind, [...(byKind.get(p.kind) ?? []), p.file]));
+      for (const [kind, files] of byKind) await labApi.addImages(session.token, saved.id, files, kind);
       window.location.href = `/lab/?id=${saved.id}`;
     } catch (err) {
       setError((err as Error).message);
@@ -513,87 +430,155 @@ function LabEdit({ session, id, caseId, farmId }: { session: Session; id: number
   };
 
   if (!b) return <div className="cs-body">{error ? <p className="warn warn-error">{error}</p> : <p className="cs-muted">{t("불러오는 중")}</p>}</div>;
+  const form = b.form ?? "gel";
+  const imgKind = form === "qpcr" ? "amp" : form === "gel" ? "gel" : form === "elisa" ? "chart" : "photo";
   return (
     <form className="cs-body lb-body lb-form" onSubmit={submit}>
       <section className="cs-sec">
-        <h2>{t("검사 종류")}</h2>
-        <div className="lb-chips" role="radiogroup" aria-label={t("검사 종류")}>
-          {LAB_KINDS.map((k) => (
-            <button key={k.code} type="button" aria-pressed={b.kind === k.code} onClick={() => setKind(k.code)}>{t(k.label)}</button>
+        <h2>{t("성적서 종류")}</h2>
+        <div className="lr-forms" role="radiogroup" aria-label={t("성적서 종류")}>
+          {FORMS.map((f) => (
+            <button key={f.code} type="button" role="radio" aria-checked={form === f.code} onClick={() => setForm(f.code)}>
+              <b>{t(f.label)}</b>
+              <small>{t(f.hint)}</small>
+            </button>
           ))}
         </div>
         {b.case_id && <p className="cs-muted">{t("부검 건 #{id}에서 의뢰한 검사로 연결됩니다.", { id: b.case_id })}</p>}
       </section>
 
-      <section className="cs-sec lb-grid">
-        <label>
-          {t("농장")}
-          <select value={b.farm_id} disabled={!!b.case_id} onChange={(e) => set({ farm_id: Number(e.target.value), house_id: null })}>
-            {session.farms.map((f) => (
-              <option key={f.id} value={f.id}>{f.name}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          {t("계사")}
-          <select value={b.house_id ?? ""} onChange={(e) => set({ house_id: Number(e.target.value) || null })}>
-            <option value="">{t("선택 안 함")}</option>
-            {houses.map((h) => (
-              <option key={h.id} value={h.id}>{h.name}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          {t("시료 채취일")}
-          <input type="date" value={b.sampled_on ?? ""} onChange={(e) => set({ sampled_on: e.target.value || null })} />
-        </label>
-        <label>
-          {t("일령 (비우면 계군에서 계산)")}
-          <input inputMode="numeric" value={b.age_days ?? ""} onChange={(e) => set({ age_days: Number(e.target.value.replace(/\D/g, "")) || null })} />
-        </label>
-        <label>
-          {t("접수번호 (선택)")}
-          <input value={b.report_no ?? ""} onChange={(e) => set({ report_no: e.target.value || null })} />
-        </label>
-        <label>
-          {t("의뢰자 (선택)")}
-          <input value={b.requester ?? ""} onChange={(e) => set({ requester: e.target.value || null })} />
-        </label>
-        {b.kind !== "serology" && (
-          <>
+      <section className="cs-sec">
+        <h2>{t("성적서 정보")}</h2>
+        <div className="lb-grid">
+          <label className="lr-span2">
+            {t("성적서 제목")}
+            <input value={b.title ?? ""} placeholder={form === "elisa" ? "MS ELISA 검사 결과서" : form === "qpcr" ? "AIV qPCR" : "APV PCR"} onChange={(e) => set({ title: e.target.value || null })} />
+          </label>
+          <label>
+            {t("접수번호")}
+            <input value={b.report_no ?? ""} placeholder="BS26-PCR-0045" onChange={(e) => set({ report_no: e.target.value || null })} />
+          </label>
+          <label>
+            {t("발행일자 (비우면 발행할 때)")}
+            <input type="date" value={b.issued_on ?? ""} onChange={(e) => set({ issued_on: e.target.value || null })} />
+          </label>
+          <label>
+            {t("의뢰자")}
+            <input value={b.requester ?? ""} onChange={(e) => set({ requester: e.target.value || null })} />
+          </label>
+          <label>
+            {t("농장")}
+            <select value={b.farm_id} disabled={!!b.case_id} onChange={(e) => set({ farm_id: Number(e.target.value), house_id: null })}>
+              {session.farms.map((f) => (
+                <option key={f.id} value={f.id}>{f.name}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {t("계사")}
+            <select value={b.house_id ?? ""} onChange={(e) => set({ house_id: Number(e.target.value) || null })}>
+              <option value="">{t("선택 안 함")}</option>
+              {houses.map((h) => (
+                <option key={h.id} value={h.id}>{h.name}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {t("계사명 (성적서 표기, 선택)")}<Tip text={t("등록된 계사 이름과 다르게 적을 때 (예: 3동-1호차(봉산부화장)). 성적서에는 이 이름이 나옵니다.")} />
+            <input value={b.house_label ?? ""} placeholder={houses.find((h) => h.id === b.house_id)?.name ?? ""} onChange={(e) => set({ house_label: e.target.value || null })} />
+          </label>
+          <label>
+            {t("입추일")}
+            <input type="date" value={b.placed_on ?? ""} onChange={(e) => set({ placed_on: e.target.value || null })} />
+          </label>
+          <label>
+            {t("일령 (비우면 계군에서 계산)")}
+            <input inputMode="numeric" value={b.age_days ?? ""} onChange={(e) => set({ age_days: e.target.value === "" ? null : Number(e.target.value.replace(/\D/g, "")) })} />
+          </label>
+          <label>
+            {t("의뢰일")}
+            <input type="date" value={b.requested_on ?? ""} onChange={(e) => set({ requested_on: e.target.value || null })} />
+          </label>
+          <label>
+            {t("시료채취일")}
+            <input type="date" value={b.sampled_on ?? ""} onChange={(e) => set({ sampled_on: e.target.value || null })} />
+          </label>
+          {(form === "elisa" || form === "sero_table") && (
             <label>
-              {t("검사 방법")}
-              <input value={b.method ?? ""} placeholder="PCR, RT-PCR" onChange={(e) => set({ method: e.target.value || null })} />
+              {t("사육두수")}
+              <input inputMode="numeric" value={b.head_count ?? ""} onChange={(e) => set({ head_count: e.target.value === "" ? null : Number(e.target.value.replace(/\D/g, "")) })} />
             </label>
-            <label>
-              {t("검사 대상 (성적서 표기)")}
-              <input value={b.target ?? ""} placeholder="APV (115 bp)" onChange={(e) => set({ target: e.target.value || null })} />
+          )}
+          <label>
+            {t("검사방법")}
+            <input value={b.method ?? ""} placeholder="PCR, RT-PCR, ELISA" onChange={(e) => set({ method: e.target.value || null })} />
+          </label>
+          <label>
+            {form === "elisa" ? t("검사내역") : t("검사질병")}
+            <input value={b.target ?? ""} placeholder={form === "elisa" ? "MS (마이코플라즈마 시노비애 감염증)" : "APV (115 bp)"} onChange={(e) => set({ target: e.target.value || null })} />
+          </label>
+          <label>
+            {t("질병 (유행 질병 집계용)")}
+            <select value={b.disease ?? ""} onChange={(e) => set({ disease: e.target.value || null })}>
+              <option value="">{t("선택 안 함")}</option>
+              {DISEASES.map((x) => (
+                <option key={x.code} value={x.code}>{t(x.label)}</option>
+              ))}
+            </select>
+          </label>
+          {(form === "elisa" || form === "sero_table") && (
+            <label className="lr-span2">
+              {t("현황 (선택)")}
+              <input value={b.status_note ?? ""} onChange={(e) => set({ status_note: e.target.value || null })} />
             </label>
-            <label>
-              {t("질병 (유행 질병 집계용)")}
-              <select value={b.disease ?? ""} onChange={(e) => set({ disease: e.target.value || null })}>
-                <option value="">{t("선택 안 함")}</option>
-                {DISEASES.map((x) => (
-                  <option key={x.code} value={x.code}>{t(x.label)}</option>
-                ))}
-              </select>
-            </label>
-          </>
-        )}
+          )}
+        </div>
       </section>
 
       <section className="cs-sec">
-        <h2>{b.kind === "serology" ? t("항원별 역가군 분포") : t("시료별 결과")}{b.kind === "serology" && <Tip term="titre_group" />}</h2>
-        {b.kind === "serology" ? (
+        <h2>{t("검사 이미지")}</h2>
+        <ImageManager
+          token={session.token}
+          labId={id}
+          images={images}
+          onSaved={(d) => setImages(d.images)}
+          pending={pending}
+          setPending={setPending}
+          defaultKind={imgKind}
+        />
+      </section>
+
+      <section className="cs-sec">
+        <h2>
+          {form === "elisa" ? t("시료별 ELISA 결과") : form === "sero_table" ? t("항원별 역가군 분포") : t("시료별 결과")}
+          {(form === "elisa" || form === "sero_table") && <Tip term="titre_group" />}
+        </h2>
+        {form === "elisa" ? (
+          <ElisaEditor
+            rows={b.samples}
+            spec={b.elisa ?? DEFAULT_ELISA}
+            antigen={antigen}
+            onRows={(samples) => set({ samples })}
+            onSpec={(elisa) => set({ elisa })}
+            onAntigen={setAntigen}
+          />
+        ) : form === "sero_table" ? (
           <SeroEditor rows={b.sero} onChange={(sero) => set({ sero })} />
         ) : (
-          <SampleEditor rows={b.samples} onChange={(samples) => set({ samples })} />
+          <PcrEditor rows={b.samples} ct={form === "qpcr"} onChange={(samples) => set({ samples })} />
         )}
       </section>
 
       <section className="cs-sec">
         <label className="lb-block">
-          {t("검사 소견 (농장에 보임)")}
+          <span className="lr-op-head">
+            {t("검사소견 (농장에 보임)")}
+            {form !== "elisa" && form !== "sero_table" && (
+              <button type="button" className="link-btn" onClick={() => set({ opinion: opinionFor(b.target, b.samples) })}>
+                {t("결과로 문구 만들기")}
+              </button>
+            )}
+          </span>
           <textarea rows={3} value={b.opinion ?? ""} onChange={(e) => set({ opinion: e.target.value || null })} />
         </label>
       </section>

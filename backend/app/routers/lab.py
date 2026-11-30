@@ -26,6 +26,7 @@ from ..models import (
     Farm,
     Flock,
     House,
+    LabImage,
     LabSample,
     LabSubmission,
     NecropsyCase,
@@ -36,6 +37,7 @@ from ..models import (
 )
 from ..security import BANSUK_ROLES, accessible_farm_ids, current_user, require_farm
 from ..services.flocks import age_days, flock_location_at
+from ..storage import check_lab_sig, save_lab_file, save_lab_image, signed_lab_url, storage
 
 router = APIRouter(prefix="/api/lab", tags=["lab"])
 
@@ -94,6 +96,10 @@ def _brief(db: Session, s: LabSubmission, farms: dict[int, str], houses: dict[in
         "method": s.method,
         "target": s.target,
         "disease": s.disease,
+        "title": s.title,
+        "form": s.form,
+        "farm_label": s.farm_label,
+        "house_label": s.house_label,
     }
     if s.kind == "serology":
         rows = db.query(SeroResult.antigen).filter(SeroResult.submission_id == s.id).distinct().all()
@@ -103,6 +109,11 @@ def _brief(db: Session, s: LabSubmission, farms: dict[int, str], houses: dict[in
         out["antigens"] = []
         out["positive"] = _positive(db, s)
     return out
+
+
+def _img_dict(x: LabImage) -> dict:
+    return {"id": x.id, "kind": x.kind, "caption": x.caption, "width": x.width, "height": x.height, "source": x.source,
+            "url": signed_lab_url(x.id, "full"), "thumb": signed_lab_url(x.id, "thumb")}
 
 
 def _names(db: Session, subs: list[LabSubmission]) -> tuple[dict[int, str], dict[int, str]]:
@@ -122,10 +133,19 @@ def _detail(db: Session, user: User, s: LabSubmission) -> dict:
         opinion=s.opinion,
         source=s.source,
         can_edit=_is_bansuk(user),
+        placed_on=_d(s.placed_on),
+        head_count=s.head_count,
+        status_note=s.status_note,
+        elisa=s.elisa,
+        file_name=s.file_name if _is_bansuk(user) else None,
+        has_file=bool(s.file_key) and _is_bansuk(user),
+        sheet=s.sheet,
         samples=[
-            {"id": x.id, "sample": x.sample, "result": x.result, "value": x.value, "control": x.control}
+            {"id": x.id, "sample": x.sample, "result": x.result, "value": x.value, "control": x.control,
+             "od": x.od, "sp": x.sp, "titer": x.titer, "titer_group": x.titer_group}
             for x in db.query(LabSample).filter(LabSample.submission_id == s.id).order_by(LabSample.sort_order, LabSample.id)
         ],
+        images=[_img_dict(x) for x in db.query(LabImage).filter(LabImage.submission_id == s.id).order_by(LabImage.sort_order, LabImage.id)],
         sero=[
             {"id": x.id, "antigen": x.antigen, "group_label": x.group_label, "counts": x.counts or [], "n": x.n, "mean": x.mean}
             for x in db.query(SeroResult).filter(SeroResult.submission_id == s.id).order_by(SeroResult.sort_order, SeroResult.id)
@@ -222,6 +242,17 @@ class SampleIn(BaseModel):
     result: Literal["positive", "negative", "suspect", "na"] = "na"
     value: str | None = Field(default=None, max_length=40)
     control: bool = False
+    od: float | None = Field(default=None, ge=0, le=100)
+    sp: float | None = Field(default=None, ge=-10, le=100)
+    titer: int | None = Field(default=None, ge=0, le=10_000_000)
+    titer_group: int | None = Field(default=None, ge=0, le=MAX_GROUP)
+
+
+class ElisaIn(BaseModel):
+    cutoff_sp: float | None = Field(default=None, ge=0, le=100)
+    cutoff_titer: int | None = Field(default=None, ge=0, le=10_000_000)
+    op: Literal[">", ">="] = ">"
+    ranges: list[list[int | None]] = Field(default_factory=list, max_length=MAX_GROUP + 1)
 
 
 class SeroIn(BaseModel):
@@ -244,7 +275,16 @@ class LabIn(BaseModel):
     target: str | None = Field(default=None, max_length=120)
     disease: str | None = Field(default=None, max_length=40)
     opinion: str | None = Field(default=None, max_length=2000)
-    samples: list[SampleIn] = Field(default_factory=list, max_length=60)
+    title: str | None = Field(default=None, max_length=120)
+    form: Literal["elisa", "gel", "qpcr", "sero_table", "other"] | None = None
+    issued_on: dt.date | None = None
+    placed_on: dt.date | None = None
+    head_count: int | None = Field(default=None, ge=0, le=10_000_000)
+    status_note: str | None = Field(default=None, max_length=500)
+    farm_label: str | None = Field(default=None, max_length=120)
+    house_label: str | None = Field(default=None, max_length=120)
+    elisa: ElisaIn | None = None
+    samples: list[SampleIn] = Field(default_factory=list, max_length=200)
     sero: list[SeroIn] = Field(default_factory=list, max_length=80)
 
 
@@ -265,9 +305,13 @@ def _apply(db: Session, s: LabSubmission, body: LabIn) -> None:
         if any(v < 0 or v > 100000 for v in x.counts):
             raise HTTPException(400, "역가군 마리 수가 올바르지 않습니다")
     for k in ("kind", "farm_id", "house_id", "case_id", "report_no", "requester", "requested_on", "sampled_on",
-              "method", "target", "disease", "opinion"):
+              "method", "target", "disease", "opinion", "title", "form", "placed_on", "head_count", "status_note",
+              "farm_label", "house_label"):
         v = getattr(body, k)
         setattr(s, k, (v.strip() or None) if isinstance(v, str) else v)
+    if body.issued_on is not None or s.status != "issued":
+        s.issued_on = body.issued_on
+    s.elisa = body.elisa.model_dump() if body.elisa else None
     # 계군·일령: 계사와 채취일로 찾는다 (직접 적은 일령이 우선)
     s.flock_id = None
     s.age_days = body.age_days
@@ -281,11 +325,11 @@ def _apply(db: Session, s: LabSubmission, body: LabIn) -> None:
     db.flush()
     db.query(LabSample).filter(LabSample.submission_id == s.id).delete()
     db.query(SeroResult).filter(SeroResult.submission_id == s.id).delete()
-    if s.kind != "serology":
-        for i, x in enumerate(body.samples):
-            db.add(LabSample(submission_id=s.id, sample=x.sample.strip(), result=x.result, value=(x.value or "").strip() or None,
-                             control=x.control, sort_order=i))
-    else:
+    # 시료 줄: PCR은 시료별 판정, ELISA는 시료별 O.D.·S/P·Titer·G (혈청 분포는 sero)
+    for i, x in enumerate(body.samples):
+        db.add(LabSample(submission_id=s.id, sample=x.sample.strip(), result=x.result, value=(x.value or "").strip() or None,
+                         control=x.control, od=x.od, sp=x.sp, titer=x.titer, titer_group=x.titer_group, sort_order=i))
+    if s.kind == "serology":
         for i, x in enumerate(body.sero):
             counts = list(x.counts)
             while counts and counts[-1] == 0:
@@ -384,6 +428,10 @@ def delete(sid: int, user: User = Depends(current_user), db: Session = Depends(g
         raise HTTPException(409, "발행한 결과는 먼저 발행을 취소해야 지울 수 있습니다")
     db.query(LabSample).filter(LabSample.submission_id == s.id).delete()
     db.query(SeroResult).filter(SeroResult.submission_id == s.id).delete()
+    for im in db.query(LabImage).filter(LabImage.submission_id == s.id):
+        storage.delete(im.key)
+        storage.delete(im.thumb_key)
+        db.delete(im)
     audit(db, user.id, "lab_deleted", target_farm_id=s.farm_id, detail={"lab_id": s.id})
     db.delete(s)
     db.commit()
@@ -460,3 +508,318 @@ async def import_file(
     audit(db, user.id, "lab_imported", detail={"created": len(created), "skipped": len(skipped), "format": format})
     db.commit()
     return {"created": created, "skipped": skipped}
+
+
+# ---------- 성적서 이미지 (겔 사진·증폭 곡선·사진) ----------
+
+IMAGE_KINDS = ("gel", "amp", "chart", "photo", "other")
+
+
+@router.get("/images/{img_id}/{size}")
+def image_file(img_id: int, size: Literal["full", "thumb"], exp: int = Query(...), sig: str = Query(...), db: Session = Depends(get_db)):
+    if not check_lab_sig(img_id, size, exp, sig):
+        raise HTTPException(403, "이미지 링크가 만료되었습니다. 화면을 새로 고쳐 주세요")
+    im = db.get(LabImage, img_id)
+    if not im:
+        raise HTTPException(404, "이미지를 찾을 수 없습니다")
+    key, mt = (im.thumb_key, "image/jpeg") if size == "thumb" else (im.key, im.media_type)
+    return Response(storage.get(key), media_type=mt, headers={"Cache-Control": "private, max-age=3600"})
+
+
+@router.post("/{sid}/images")
+async def add_images(sid: int, kind: str = Query("other"), files: list[UploadFile] = File(...),
+                     user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _need_bansuk(user)
+    s = _get(db, user, sid)
+    if kind not in IMAGE_KINDS:
+        raise HTTPException(400, "모르는 이미지 종류입니다")
+    if len(files) > 12:
+        raise HTTPException(400, "한 번에 12장까지 올릴 수 있습니다")
+    top = db.query(LabImage).filter(LabImage.submission_id == s.id).count()
+    for i, f in enumerate(files):
+        try:
+            meta = save_lab_image(s.id, await f.read())
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        db.add(LabImage(submission_id=s.id, kind=kind, source="upload", sort_order=top + i, **meta))
+    audit(db, user.id, "lab_updated", target_farm_id=s.farm_id, detail={"lab_id": s.id, "images": len(files)})
+    db.commit()
+    return _detail(db, user, s)
+
+
+class ImageIn(BaseModel):
+    kind: Literal["gel", "amp", "chart", "photo", "other"] | None = None
+    caption: str | None = Field(default=None, max_length=200)
+    sort_order: int | None = Field(default=None, ge=0, le=1000)
+
+
+@router.patch("/{sid}/images/{img_id}")
+def edit_image(sid: int, img_id: int, body: ImageIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _need_bansuk(user)
+    s = _get(db, user, sid)
+    im = db.get(LabImage, img_id)
+    if not im or im.submission_id != s.id:
+        raise HTTPException(404, "이미지를 찾을 수 없습니다")
+    if body.kind is not None:
+        im.kind = body.kind
+    if body.caption is not None:
+        im.caption = body.caption.strip() or None
+    if body.sort_order is not None:
+        im.sort_order = body.sort_order
+    db.commit()
+    return _detail(db, user, s)
+
+
+@router.delete("/{sid}/images/{img_id}")
+def delete_image(sid: int, img_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _need_bansuk(user)
+    s = _get(db, user, sid)
+    im = db.get(LabImage, img_id)
+    if not im or im.submission_id != s.id:
+        raise HTTPException(404, "이미지를 찾을 수 없습니다")
+    storage.delete(im.key)
+    storage.delete(im.thumb_key)
+    db.delete(im)
+    db.commit()
+    return _detail(db, user, s)
+
+
+@router.get("/{sid}/file")
+def original_file(sid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _need_bansuk(user)
+    s = _get(db, user, sid)
+    if not s.file_key:
+        raise HTTPException(404, "원본 파일이 없습니다")
+    from urllib.parse import quote
+
+    name = s.file_name or "report.xlsx"
+    return Response(storage.get(s.file_key), media_type="application/octet-stream",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
+
+
+# ---------- 성적서 엑셀 인식: 미리보기 → 확인 → 반영 ----------
+
+import base64  # noqa: E402
+import io  # noqa: E402
+import json  # noqa: E402
+import re  # noqa: E402
+import secrets  # noqa: E402
+
+from PIL import Image as PILImage  # noqa: E402
+
+from ..lab_importers import report as report_parser  # noqa: E402
+
+PREVIEW_DIR = "lab/tmp"
+
+
+def _bare(name: str | None) -> str:
+    """농장·계사 이름 비교용: 띄어쓰기·괄호 내용 빼기"""
+    return re.sub(r"\(.*?\)|\s", "", name or "").lower()
+
+
+def _match_farm(farms: list[Farm], label: str | None) -> tuple[Farm | None, list[Farm]]:
+    if not label:
+        return None, []
+    k, kb = label.replace(" ", "").lower(), _bare(label)
+    exact = [f for f in farms if f.name.replace(" ", "").lower() == k]
+    if exact:
+        return exact[0], exact
+    bare = [f for f in farms if _bare(f.name) == kb]
+    if len(bare) == 1:
+        return bare[0], bare
+    part = [f for f in farms if kb and (_bare(f.name) in kb or kb in _bare(f.name))]
+    return (part[0] if len(part) == 1 else None), (bare or part)[:5]
+
+
+def _match_house(houses: list[House], label: str | None) -> House | None:
+    if not label:
+        return None
+    k = label.replace(" ", "").lower()
+    for h in houses:
+        if h.name.replace(" ", "").lower() == k:
+            return h
+    kb = _bare(label)
+    stem = re.split(r"[-_/]", kb)[0]  # '3동-1호차(봉산부화장)' → '3동'
+    for cand in (kb, stem):
+        hit = [h for h in houses if _bare(h.name) == cand]
+        if len(hit) == 1:
+            return hit[0]
+    return None
+
+
+def _thumb_data_url(data: bytes) -> str | None:
+    try:
+        im = PILImage.open(io.BytesIO(data))
+        im = im.convert("RGB")
+        im.thumbnail((240, 160))
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=75)
+        return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _parse_any(name: str, data: bytes) -> list[dict]:
+    suffix = os.path.splitext(name or "")[1].lower() or ".xlsx"
+    if suffix not in (".xlsx", ".xlsm", ".xls"):
+        raise ValueError("엑셀 파일(.xlsx, .xls)만 올릴 수 있습니다")
+    with tempfile.NamedTemporaryFile(suffix=suffix) as tmp:
+        tmp.write(data)
+        tmp.flush()
+        try:
+            return report_parser.parse(tmp.name)
+        except ValueError:
+            # 표준 입력 양식(여러 건을 한 시트에)일 수도 있다
+            try:
+                return [{**x, "form": "sero_table" if x.get("kind") == "serology" else "gel", "images": [], "warnings": []}
+                        for x in get_parser("standard_xlsx").parse(tmp.name)]
+            except Exception:  # noqa: BLE001
+                raise ValueError("성적서를 찾지 못했습니다. '접수번호' 칸이 있는 검사 성적서 엑셀인지 확인해 주세요") from None
+
+
+def _jsonable(v):
+    if isinstance(v, (dt.date, dt.datetime)):
+        return v.isoformat()
+    raise TypeError
+
+
+@router.post("/import/preview")
+async def import_preview(files: list[UploadFile] = File(...), user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """성적서 엑셀(여러 개 가능)을 읽어 무엇이 들어갈지 보여 준다. 저장은 commit에서."""
+    _need_bansuk(user)
+    if len(files) > 30:
+        raise HTTPException(400, "한 번에 30개 파일까지 올릴 수 있습니다")
+    token = secrets.token_hex(12)
+    storage.purge(PREVIEW_DIR, older_than=24 * 3600)  # 반영하지 않은 지난 미리보기 정리
+    farms = db.query(Farm).order_by(Farm.name).all()
+    houses_by_farm: dict[int, list[House]] = {}
+    for h in db.query(House).order_by(House.sort_order, House.id):
+        houses_by_farm.setdefault(h.farm_id, []).append(h)
+    items, errors, stash = [], [], []
+    for fi, f in enumerate(files):
+        data = await f.read()
+        if len(data) > MAX_IMPORT_BYTES:
+            errors.append({"file": f.filename, "error": "파일이 너무 큽니다"})
+            continue
+        try:
+            parsed = _parse_any(f.filename or "", data)
+        except ValueError as e:
+            errors.append({"file": f.filename, "error": str(e)})
+            continue
+        except Exception:  # noqa: BLE001
+            errors.append({"file": f.filename, "error": "파일을 읽을 수 없습니다. 양식을 확인해 주세요"})
+            continue
+        storage.put(f"{PREVIEW_DIR}/{token}/f{fi}", data)
+        for it in parsed:
+            idx = len(stash)
+            imgs = it.pop("images", []) or []
+            for j, im in enumerate(imgs):
+                storage.put(f"{PREVIEW_DIR}/{token}/i{idx}_{j}", im["data"])
+            stash.append({**it, "file_index": fi, "file_name": f.filename, "images": [{"kind": im["kind"]} for im in imgs]})
+            farm, cands = _match_farm(farms, it.get("farm"))
+            house = _match_house(houses_by_farm.get(farm.id, []), it.get("house")) if farm else None
+            dup = None
+            if it.get("report_no"):
+                q = db.query(LabSubmission).filter(LabSubmission.report_no == it["report_no"])
+                for x in q:
+                    if _bare(x.target) == _bare(it.get("target")) or _bare(x.title) == _bare(it.get("title")):
+                        dup = {"id": x.id, "status": x.status}
+                        break
+            pos = [x["sample"] for x in it.get("samples", []) if x["result"] == "positive" and not x.get("control")]
+            items.append({
+                "index": idx, "file": f.filename, "sheet": it.get("sheet"), "title": it.get("title"), "form": it.get("form"),
+                "kind": it.get("kind"), "report_no": it.get("report_no"), "farm_label": it.get("farm"), "house_label": it.get("house"),
+                "farm_id": farm.id if farm else None, "house_id": house.id if house else None,
+                "farm_candidates": [{"id": x.id, "name": x.name} for x in cands],
+                "sampled_on": _d(it.get("sampled_on")), "issued_on": _d(it.get("issued_on")), "age_days": it.get("age_days"),
+                "method": it.get("method"), "target": it.get("target"), "disease": it.get("disease"),
+                "samples": len(it.get("samples", [])), "positives": pos, "sero": len(it.get("sero", [])),
+                "opinion": it.get("opinion"), "warnings": it.get("warnings", []),
+                "images": [{"kind": im["kind"], "thumb": _thumb_data_url(im["data"])} for im in imgs],
+                "duplicate": dup,
+            })
+    storage.put(f"{PREVIEW_DIR}/{token}/items.json", json.dumps(stash, default=_jsonable, ensure_ascii=False).encode())
+    return {
+        "token": token, "items": items, "errors": errors,
+        "farms": [{"id": x.id, "name": x.name, "houses": [{"id": h.id, "name": h.name} for h in houses_by_farm.get(x.id, [])]} for x in farms],
+    }
+
+
+class CommitItem(BaseModel):
+    index: int = Field(ge=0)
+    action: Literal["create", "replace", "skip"] = "create"
+    farm_id: int | None = None
+    house_id: int | None = None
+    disease: str | None = Field(default=None, max_length=40)
+
+
+class CommitIn(BaseModel):
+    token: str = Field(pattern=r"^[0-9a-f]{24}$")
+    items: list[CommitItem] = Field(max_length=200)
+
+
+@router.post("/import/commit")
+def import_commit(body: CommitIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """미리보기에서 확인한 성적서를 '작성 중' 결과로 만든다 (이미지·원본 파일 포함). 발행은 하나씩."""
+    _need_bansuk(user)
+    base = f"{PREVIEW_DIR}/{body.token}"
+    try:
+        stash = json.loads(storage.get(f"{base}/items.json"))
+    except FileNotFoundError:
+        raise HTTPException(410, "미리보기가 만료되었습니다. 파일을 다시 올려 주세요") from None
+    file_keys: dict[int, str] = {}
+    created, replaced, skipped = [], [], 0
+    for ci in body.items:
+        if ci.action == "skip":
+            skipped += 1
+            continue
+        if ci.index >= len(stash):
+            raise HTTPException(400, "미리보기와 맞지 않습니다. 다시 올려 주세요")
+        it = stash[ci.index]
+        if not ci.farm_id:
+            raise HTTPException(400, f"{it.get('report_no') or it.get('title')}: 농장을 골라 주세요")
+        if ci.action == "replace":
+            old = db.query(LabSubmission).filter(LabSubmission.report_no == it.get("report_no")).all()
+            old = [x for x in old if _bare(x.target) == _bare(it.get("target")) or _bare(x.title) == _bare(it.get("title"))]
+            for x in old:
+                if x.status == "issued":
+                    raise HTTPException(409, f"{x.report_no}: 발행한 결과는 바꿀 수 없습니다. 먼저 발행을 취소해 주세요")
+                for im in db.query(LabImage).filter(LabImage.submission_id == x.id):
+                    storage.delete(im.key)
+                    storage.delete(im.thumb_key)
+                    db.delete(im)
+                db.query(LabSample).filter(LabSample.submission_id == x.id).delete()
+                db.query(SeroResult).filter(SeroResult.submission_id == x.id).delete()
+                db.delete(x)
+                replaced.append(x.id)
+            db.flush()
+        fi = it["file_index"]
+        if fi not in file_keys:
+            file_keys[fi] = save_lab_file(it.get("file_name") or "report.xlsx", storage.get(f"{base}/f{fi}"))
+        el = it.get("elisa")
+        lab_in = LabIn(
+            kind=it.get("kind") or "other", farm_id=ci.farm_id, house_id=ci.house_id, report_no=it.get("report_no"),
+            requester=it.get("requester"), requested_on=it.get("requested_on"), sampled_on=it.get("sampled_on"),
+            issued_on=it.get("issued_on"), age_days=it.get("age_days"), method=it.get("method"), target=it.get("target"),
+            disease=ci.disease if ci.disease is not None else it.get("disease"), opinion=it.get("opinion"), title=it.get("title"),
+            form=it.get("form"), placed_on=it.get("placed_on"), head_count=it.get("head_count"), status_note=it.get("status_note"),
+            farm_label=it.get("farm_label") or it.get("farm"), house_label=it.get("house_label") or it.get("house"),
+            elisa=ElisaIn(**el) if el else None,
+            samples=[SampleIn(**{k: v for k, v in x.items() if k in SampleIn.model_fields}) for x in it.get("samples", [])],
+            sero=[SeroIn(**x) for x in it.get("sero", []) if x.get("antigen") in ANTIGENS],
+        )
+        s = LabSubmission(created_by=user.id, source="import", file_key=file_keys[fi], file_name=it.get("file_name"),
+                          sheet=it.get("sheet"))
+        db.add(s)
+        _apply(db, s, lab_in)
+        for j, im in enumerate(it.get("images", [])):
+            try:
+                meta = save_lab_image(s.id, storage.get(f"{base}/i{ci.index}_{j}"))
+            except (ValueError, FileNotFoundError):
+                continue
+            db.add(LabImage(submission_id=s.id, kind=im.get("kind") or "other", source="import", sort_order=j, **meta))
+        created.append(s.id)
+    audit(db, user.id, "lab_imported", detail={"created": len(created), "replaced": len(replaced), "skipped": skipped, "format": "report_xlsx"})
+    db.commit()
+    storage.purge(base)
+    return {"created": created, "replaced": replaced, "skipped": skipped}

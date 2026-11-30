@@ -13,6 +13,10 @@ ANTIGENS: dict[str, tuple[str, str]] = {
     "ibd_elisa": ("IBD (ELISA)", "ibd"),
     "ae_elisa": ("AE (ELISA)", "ae"),
     "reo_elisa": ("Reo (ELISA)", "reo"),
+    "fadv_elisa": ("FAdV (ELISA)", "fadv"),
+    "nd_elisa": ("ND (ELISA)", "nd"),
+    "ai_elisa": ("AI (ELISA)", "aiv"),
+    "ilt_elisa": ("ILT (ELISA)", "ilt"),
 }
 
 # 표준 양식에서 사람이 적는 이름 → 코드
@@ -21,7 +25,7 @@ ANTIGEN_ALIASES = {
     **{label.split(" (")[0].lower(): code for code, (label, _) in ANTIGENS.items()},
     "nd": "nd_hi", "lpai": "lpai_hi", "h9": "lpai_hi", "ai": "lpai_hi", "eds": "eds_hi", "sg": "sg_agg",
     "ib": "ib_elisa", "mg": "mg_elisa", "ms": "ms_elisa", "apv": "apv_elisa", "ciav": "ciav_elisa",
-    "ibd": "ibd_elisa", "ae": "ae_elisa", "reo": "reo_elisa",
+    "ibd": "ibd_elisa", "ae": "ae_elisa", "reo": "reo_elisa", "fadv": "fadv_elisa", "ilt": "ilt_elisa",
 }
 
 RESULTS = {"양성": "positive", "음성": "negative", "의심": "suspect", "positive": "positive", "negative": "negative",
@@ -34,7 +38,10 @@ def mean_of(counts: list[int]) -> float | None:
     n = sum(c or 0 for c in counts)
     if not n:
         return None
-    return round(sum(i * (c or 0) for i, c in enumerate(counts)) / n, 1)
+    from decimal import ROUND_HALF_UP, Decimal
+
+    # 엑셀 성적서와 같게 반올림 (5.25 → 5.3; 파이썬 round는 5.2)
+    return float((Decimal(sum(i * (c or 0) for i, c in enumerate(counts))) / Decimal(n)).quantize(Decimal("0.1"), ROUND_HALF_UP))
 
 # 질병 코드 → 이름 (frontend/lib/cases.ts DISEASES와 같게 유지)
 DISEASE_LABELS = {
@@ -45,5 +52,6 @@ DISEASE_LABELS = {
     "fatty_liver": "지방간 출혈 증후군", "egg_peritonitis": "난황성 복막염", "red_mite": "닭진드기",
     "heat_stress": "열 스트레스", "ibd": "전염성 F낭병 (감보로)", "ae": "조류뇌척수염", "coryza": "전염성 코라이자",
     "apv": "조류 메타뉴모바이러스 (APV)", "ciav": "닭 전염성 빈혈 (CIAV)", "reo": "레오바이러스",
+    "aiv": "조류인플루엔자 (아형 미확인)", "fadv": "아데노바이러스 (FAdV)",
     "undetermined": "원인 미확정",
 }
