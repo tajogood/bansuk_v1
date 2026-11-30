@@ -2,7 +2,7 @@
 
 - 항원(질병)×종류(생독·사독…)별 특성·용법·주의, 균주별 보충, 접종 경로별 방법, 종류별 취급·보관.
 - 산란계 백신에 널리 알려진 일반 정보다. 용량·휴약기간·보관 조건은 제품 설명서가 우선한다.
-- 반석이 제품마다 적은 기본 용량·용법·특성 메모가 있으면 맨 위에 같이 보여 준다.
+- 사용자가 제품마다 적은 기본 용량·용법·특성 메모가 있으면 맨 위에 같이 보여 준다.
 - 모든 문구는 (한국어, 영어) 쌍.
 """
 from __future__ import annotations
@@ -311,7 +311,7 @@ def info(db, v: Vaccine, en: bool = False, route: str | None = None, age: int | 
     return {
         "id": v.id, "name": v.name, "kind": v.kind, "route": v.route, "maker": v.maker,
         "components": comps,
-        "bansuk": {"dose": v.dose_default, "usage": v.usage_note, "traits": v.traits_note, "note": v.note},
+        "memo": {"dose": v.dose_default, "usage": v.usage_note, "traits": v.traits_note, "note": v.note},
         "sections": sections,
         "handling": [_pick(t, en) for t in KIND.get(v.kind, [])],
         "route_guide": {"route": r, "steps": [_pick(t, en) for t in ROUTE.get(r or "", [])]},

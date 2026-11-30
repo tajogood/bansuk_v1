@@ -180,7 +180,7 @@ def test_vaccine_info(client):
     r = c.put(f"/api/vaccines/{v['ilt']}", headers=h, json={"name": "ILT", "kind": "live", "route": "eye_drop", "components": [{"disease": "ilt"}],
                                                            "dose_default": "1수분", "usage_note": "전용 희석액 30 mL"})
     assert r.json()["dose_default"] == "1수분"
-    assert c.get(f"/api/vaccines/{v['ilt']}/info", headers=h).json()["bansuk"]["usage"] == "전용 희석액 30 mL"
+    assert c.get(f"/api/vaccines/{v['ilt']}/info", headers=h).json()["memo"]["usage"] == "전용 희석액 30 mL"
     chk = c.post("/api/programs/check", headers=h, json={"items": [{"age_days": 60, "vaccine_id": v["oil"]}]}).json()
     assert "eds_required" in {w["code"] for w in chk["validation"]}
     # 55일령 EDS가 있어도 105일령 EDS가 있으면 경고가 없어야 한다 (예전 오경고)

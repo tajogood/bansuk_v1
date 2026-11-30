@@ -27,7 +27,7 @@ Route = Literal["spray", "drinking", "eye_drop", "nasal", "injection_im", "injec
 
 def _bansuk(user: User = Depends(current_user)) -> User:
     if user.role not in BANSUK_ROLES:
-        raise HTTPException(403, "반석 계정만 할 수 있습니다")
+        raise HTTPException(403, "관리자·수의사 계정만 할 수 있습니다")
     return user
 
 

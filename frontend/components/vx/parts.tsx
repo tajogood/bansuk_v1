@@ -23,7 +23,7 @@ export function ValidationList({ list, empty }: { list: Validation[]; empty?: st
             <b>{v.level === "error" ? t("위험") : v.level === "warn" ? t("확인 필요") : t("참고")}</b> {v.text}
             {v.source && (
               <span className={`vx-src src-${v.source}`} title={v.rule ?? ""}>
-                {v.source === "manual" ? t("매뉴얼") : v.source === "bansuk" ? t("반석 규칙") : t("일반 지식")}
+                {v.source === "manual" ? t("매뉴얼") : v.source === "bansuk" ? t("직접 만든 규칙") : t("일반 지식")}
               </span>
             )}
           </span>

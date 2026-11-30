@@ -232,7 +232,7 @@ function VaccineEditor({ token, vaccine, suppliers, onSaved, onClose }: { token:
           <input value={note} onChange={(e) => setNote(e.target.value)} />
         </label>
         <fieldset>
-          <legend>{t("반석 메모 (편집기 백신 정보에 먼저 보임)")}</legend>
+          <legend>{t("메모 (편집기 백신 정보에 먼저 보임)")}</legend>
           <label>
             {t("기본 용량 (항목에 자동 입력)")}
             <input value={dose} onChange={(e) => setDose(e.target.value)} placeholder={t("예: 0.5 mL, 1수분")} />
@@ -428,7 +428,7 @@ export default function VaccinesPage() {
   if (!BANSUK.has(session.user.role))
     return (
       <main className="cs-wrap">
-        <p className="cs-pad">{t("반석 계정에서 사용할 수 있습니다.")}</p>
+        <p className="cs-pad">{t("관리자·수의사 계정에서 사용할 수 있습니다.")}</p>
       </main>
     );
 

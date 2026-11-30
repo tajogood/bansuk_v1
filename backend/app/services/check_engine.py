@@ -3,8 +3,8 @@
 - 규칙 하나 = 템플릿(template) + 파라미터(params) + 수준(level) + 이유(reason) + 출처(source).
 - 템플릿은 엔진이 아는 검사 방식이다: 일령 범위, 금지 구간, 기간 안 필수 접종, 최소 간격, 앞뒤 순서, 기초접종,
   경로 제한, 약품 금지 기간, N차 기한, 최대 간격, 그리고 형식 검사 몇 가지(builtin_*).
-- 기본 규칙(DEFAULT_RULES)은 서버를 켤 때 없는 것만 DB에 넣고, 이후에는 DB 값(반석이 고친 값)을 쓴다.
-- 반석은 화면에서 규칙을 켜고 끄고, 기준값·수준·이유를 고치고, 템플릿으로 새 규칙을 만든다. 바꿀 때마다 이력이 남는다.
+- 기본 규칙(DEFAULT_RULES)은 서버를 켤 때 없는 것만 DB에 넣고, 이후에는 DB 값(사용자가 고친 값)을 쓴다.
+- 사용자는 화면에서 규칙을 켜고 끄고, 기준값·수준·이유를 고치고, 템플릿으로 새 규칙을 만든다. 바꿀 때마다 이력이 남는다.
 - 추천 규칙(R1~R17)과 엔진 기준값도 같은 표에 kind=suggest / setting으로 둔다.
 
 메시지 = 엔진이 일정에서 찾은 사실(무엇이, 몇 일령에) + 규칙의 이유(왜).
@@ -405,7 +405,7 @@ SUGGEST_RULES: list[tuple] = [
 
 ENGINE_SETTINGS: dict[str, tuple] = {
     "lookback_days": (90, ("유행 판단 기간 (일)", "Outbreak lookback (days)")),
-    "all_farms_min": (3, ("반석 전체 농장 유행 기준 (건)", "Cases across all farms to count as trending")),
+    "all_farms_min": (3, ("전체 농장 유행 기준 (건)", "Cases across all farms to count as trending")),
     "mg_ms_maternal_mean": (1.0, ("MG/MS 모체항체 확인 기준 (평균 역가군)", "MG/MS MDA threshold (mean titre group)")),
     "ibd_maternal_high": (10.0, ("IBD 모체항체 높음 기준", "IBD MDA high threshold")),
     "ibd_maternal_low": (5.0, ("IBD 모체항체 낮음 기준", "IBD MDA low threshold")),

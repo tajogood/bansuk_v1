@@ -1,6 +1,6 @@
 "use client";
 
-/* 백신 정보 카드: 알려진 용법·특성·주의·보통 접종 시기·접종 방법·취급, 반석 메모, 쓰이는 프로그램, 판매처 */
+/* 백신 정보 카드: 알려진 용법·특성·주의·보통 접종 시기·접종 방법·취급, 메모, 쓰이는 프로그램, 판매처 */
 import { useEffect, useState } from "react";
 import { vaccinesApi } from "@/lib/api";
 import { label } from "@/lib/cases";
@@ -45,7 +45,7 @@ export function clearVaccineInfoCache() {
 export default function VaccineInfoCard({ info, compact = false }: { info: VaccineInfo | null; compact?: boolean }) {
   const t = useT();
   if (!info) return <p className="cs-muted">{t("불러오는 중")}</p>;
-  const b = info.bansuk;
+  const b = info.memo;
   const hasBansuk = b.dose || b.usage || b.traits || b.note;
   const best = info.offers.filter((o) => o.price != null).sort((x, y) => (x.price ?? 0) - (y.price ?? 0))[0];
   return (
@@ -79,7 +79,7 @@ export default function VaccineInfoCard({ info, compact = false }: { info: Vacci
 
       {hasBansuk && (
         <section className="vi-sec vi-bansuk">
-          <h4>{t("반석 메모")}</h4>
+          <h4>{t("메모")}</h4>
           {b.dose && (
             <p>
               <b>{t("기본 용량")}</b> {b.dose}
@@ -137,7 +137,7 @@ export default function VaccineInfoCard({ info, compact = false }: { info: Vacci
           )}
         </section>
       ))}
-      {!info.known && <p className="cs-empty">{t("이 제품의 성분에 대한 일반 정보가 아직 없습니다. 백신·판매처에서 반석 메모로 용법·특성을 적어 두세요.")}</p>}
+      {!info.known && <p className="cs-empty">{t("이 제품의 성분에 대한 일반 정보가 아직 없습니다. 백신·판매처에서 메모로 용법·특성을 적어 두세요.")}</p>}
 
       {info.route_guide.steps.length > 0 && (
         <section className="vi-sec">

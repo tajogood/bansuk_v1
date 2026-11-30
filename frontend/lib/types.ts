@@ -389,7 +389,7 @@ export type VaccineItem = {
 export type VaccineInfoSection = { disease: string; label: string; strain: string | null; traits: string[]; usage: string[]; cautions: string[]; typical?: { from: number; to: number; text: string } };
 export type VaccineInfo = {
   id: number; name: string; kind: string; route: string; maker: string | null; components: VaccineComponent[];
-  bansuk: { dose: string | null; usage: string | null; traits: string | null; note: string | null };
+  memo: { dose: string | null; usage: string | null; traits: string | null; note: string | null };
   sections: VaccineInfoSection[]; handling: string[]; route_guide: { route: string | null; steps: string[] };
   timing: { age: number; ok: boolean; notes: string[] } | null; programs: { label: string; ages: number[] }[];
   known: boolean; disclaimer: string; offers: VaccineOffer[];

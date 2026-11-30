@@ -181,7 +181,7 @@ export default function Lineage({
           <strong>{t("{l}을 복제", { l: v.label })}</strong>
           <input className="ad-input ad-grow" value={fork.name} onChange={(e) => setFork({ ...fork, name: e.target.value })} aria-label={t("새 프로그램 이름")} />
           <select value={fork.farm_id ?? ""} onChange={(e) => setFork({ ...fork, farm_id: e.target.value ? Number(e.target.value) : null })} aria-label={t("전용 농장")}>
-            <option value="">{t("반석 공용")}</option>
+            <option value="">{t("공용")}</option>
             {farms.map((f) => (
               <option key={f.id} value={f.id}>
                 {f.name}

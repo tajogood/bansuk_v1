@@ -1,6 +1,6 @@
 "use client";
 
-/* 엔진 규칙: 점검 규칙(템플릿+기준값), 추천 규칙(R1~R17), 엔진 기준값을 반석이 직접 관리한다.
+/* 엔진 규칙: 점검 규칙(템플릿+기준값), 추천 규칙(R1~R17), 엔진 기준값을 사용자가 직접 관리한다.
    켜기·끄기, 수준·기준값·이유 고치기, 수의사 검토 표시, 기본값 되돌리기, 변경 이력, 새 규칙 만들기, 저장 전 미리보기. */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { engineApi, type RuleIn } from "@/lib/api";
@@ -11,7 +11,7 @@ import { ROUTES } from "@/lib/vaccines";
 import { fmtDate, ValidationList } from "./parts";
 
 const LEVEL: Record<string, string> = { error: k("위험"), warn: k("확인 필요"), info: k("참고") };
-const SOURCE: Record<string, string> = { manual: k("매뉴얼"), general: k("일반 지식"), bansuk: k("반석") };
+const SOURCE: Record<string, string> = { manual: k("매뉴얼"), general: k("일반 지식"), bansuk: k("직접 만듦") };
 const KIND: Record<string, string> = { any: k("모든 종류"), live_any: k("생독·벡터"), live: k("생독"), inactivated: k("사독"), other: k("약품"), vector: k("벡터") };
 const ACTION: Record<string, string> = { create: k("만듦"), edit: k("고침"), review: k("검토"), reset: k("기본값으로") };
 const FIELD: Record<string, string> = { enabled: k("켜기"), level: k("수준"), params: k("기준값"), title: k("이름"), title_en: k("영문 이름"), reason: k("이유"), reason_en: k("영문 이유") };
@@ -425,7 +425,7 @@ function RuleBadges({ r }: { r: EngineRule }) {
       ) : (
         <span className="er-rev">{t("검토 전")}</span>
       )}
-      {r.customized && <span className="er-mod">{t("반석이 고침")}</span>}
+      {r.customized && <span className="er-mod">{t("고침")}</span>}
     </span>
   );
 }
@@ -484,7 +484,7 @@ export default function EngineRules({ token, flash }: { token: string; flash: (m
           {t("점검·추천은 이 규칙들을 엔진이 해석해서 만듭니다. 규칙을 고치면 프로그램 편집기·추천 화면의 점검이 바로 바뀌고, 바꾼 내용은 이력에 남습니다.")}
         </p>
         <p className="cs-muted">
-          {t("점검 규칙 {a}개 중 {b}개 켜짐 · 수의사 검토 {c}개 · 반석이 만든 규칙 {d}개", { a: n.length, b: stat.on, c: stat.reviewed, d: stat.custom })}
+          {t("점검 규칙 {a}개 중 {b}개 켜짐 · 수의사 검토 {c}개 · 직접 만든 규칙 {d}개", { a: n.length, b: stat.on, c: stat.reviewed, d: stat.custom })}
         </p>
       </div>
       <div className="er-seg" role="tablist">
@@ -510,7 +510,7 @@ export default function EngineRules({ token, flash }: { token: string; flash: (m
                   ["all", t("전체")],
                   ["manual", t("매뉴얼")],
                   ["general", t("일반 지식")],
-                  ["bansuk", t("반석")],
+                  ["bansuk", t("직접 만듦")],
                   ["unreviewed", t("검토 전")],
                   ["changed", t("고친 규칙")],
                   ["off", t("꺼진 규칙")],
@@ -647,7 +647,7 @@ function SettingsForm({ token, rule, fields, onSaved, onHistory }: { token: stri
   };
   return (
     <div className="er-settings">
-      <p className="cs-muted">{t("상황 신호를 만들 때 쓰는 기준입니다. 예: 최근 며칠의 부검·검사를 볼지, 반석 전체에서 몇 건이면 유행으로 볼지, 모체항체를 높다·낮다로 볼 역가.")}</p>
+      <p className="cs-muted">{t("상황 신호를 만들 때 쓰는 기준입니다. 예: 최근 며칠의 부검·검사를 볼지, 전체 농장에서 몇 건이면 유행으로 볼지, 모체항체를 높다·낮다로 볼 역가.")}</p>
       <div className="er-grid">
         {fields.map((f) => (
           <label key={f.key}>

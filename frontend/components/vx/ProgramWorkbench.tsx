@@ -244,7 +244,7 @@ export default function ProgramWorkbench({
             <label className="ad-field">
               <span>{t("전용 농장")}</span>
               <select value={farmId ?? ""} onChange={(e) => setFarmId(e.target.value ? Number(e.target.value) : null)}>
-                <option value="">{t("반석 공용")}</option>
+                <option value="">{t("공용")}</option>
                 {farms.map((f) => (
                   <option key={f.id} value={f.id}>
                     {f.name}

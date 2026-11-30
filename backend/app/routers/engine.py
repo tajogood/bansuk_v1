@@ -1,4 +1,4 @@
-"""백신프로그램 엔진 규칙 관리 (반석 전용): 점검 규칙·추천 규칙·엔진 기준값.
+"""백신프로그램 엔진 규칙 관리 (관리자·수의사 전용): 점검 규칙·추천 규칙·엔진 기준값.
 
 - 목록, 수정(켜기·끄기, 수준, 기준값, 제목·이유), 수의사 검토 표시, 기본값으로 되돌리기, 변경 이력
 - 템플릿으로 새 점검 규칙 만들기, 저장 전 '이 규칙에 걸리는 프로그램' 미리보기
@@ -29,7 +29,7 @@ EDITABLE = ("enabled", "level", "params", "title", "title_en", "reason", "reason
 
 def _bansuk(user: User = Depends(current_user)) -> User:
     if user.role not in BANSUK_ROLES:
-        raise HTTPException(403, "반석 계정만 할 수 있습니다")
+        raise HTTPException(403, "관리자·수의사 계정만 할 수 있습니다")
     return user
 
 

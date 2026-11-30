@@ -195,7 +195,7 @@ EXACT: dict[str, str] = {
     "프로그램 항목을 찾을 수 없습니다": "Program item not found",
     "이 항목은 이미 접종 기록이 있습니다": "This item already has a vaccination record",
     "접종 기록을 찾을 수 없습니다": "Vaccination record not found",
-    "엔진 규칙 저장": "Engine rule saved", "엔진 규칙 삭제": "Engine rule deleted", "모르는 규칙 종류입니다": "Unknown rule type",
+    "엔진 규칙 저장": "Engine rule saved", "관리자·수의사 계정만 할 수 있습니다": "Only admin or vet accounts can do this", "엔진 규칙 삭제": "Engine rule deleted", "모르는 규칙 종류입니다": "Unknown rule type",
     "숫자를 확인해 주세요": "Check the numbers", "규칙에 필요한 값이 비어 있습니다": "Required values for this rule are missing",
     "허용 경로나 금지 경로를 골라 주세요": "Choose allowed or forbidden routes", "최소·최대 일령 중 하나는 적어 주세요": "Enter a minimum or maximum age",
     "규칙 종류를 골라 주세요": "Choose a rule type", "규칙 이름을 적어 주세요": "Enter a rule name", "규칙을 찾을 수 없습니다": "Rule not found",

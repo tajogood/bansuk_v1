@@ -1,6 +1,6 @@
 "use client";
 
-/* 상황 신호: 반석 데이터에서 자동으로 잡힌 유행, 수의사가 등록한 국내·지역·농장 상황, 농장 특성 */
+/* 상황 신호: 진단 데이터에서 자동으로 잡힌 유행, 수의사가 등록한 국내·지역·농장 상황, 농장 특성 */
 import { useCallback, useEffect, useState } from "react";
 import { vaccinesApi } from "@/lib/api";
 import { DISEASES, label } from "@/lib/cases";
@@ -159,7 +159,7 @@ export default function Signals({ token, flash }: { token: string; flash: (m: st
         <section className="panel">
           <div className="panel-head">
             <div>
-              <h2>{t("반석 데이터에서 잡힌 발생")}</h2>
+              <h2>{t("진단 데이터에서 잡힌 발생")}</h2>
               <span className="cs-muted">{t("최근 {n}일 부검·검사 (자동, 추천에 바로 반영)", { n: data.lookback_days })}</span>
             </div>
             <a className="link-btn" href="/epidemic/">

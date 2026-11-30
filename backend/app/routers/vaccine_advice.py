@@ -1,6 +1,6 @@
 """백신프로그램 추천·검증·변경 이력, 상황 신호, 농장 백신 특성, 판매처.
 
-모두 반석 계정 전용 (농장주는 결과로 정해진 접종 일정만 본다).
+모두 관리자·수의사 계정 전용 (농장주는 결과로 정해진 접종 일정만 본다).
 """
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ router = APIRouter(prefix="/api", tags=["vaccine-advice"])
 
 def _bansuk(user: User = Depends(current_user)) -> User:
     if user.role not in BANSUK_ROLES:
-        raise HTTPException(403, "반석 계정만 할 수 있습니다")
+        raise HTTPException(403, "관리자·수의사 계정만 할 수 있습니다")
     return user
 
 
@@ -290,7 +290,7 @@ def vaccine_fit(body: FitIn, user: User = Depends(_bansuk), db: Session = Depend
             why += [rng(d, lo, hi, False) for d, lo, hi in outside]
         for w in bad[:2]:
             why.insert(0, w.get("rule") or w["text"])
-        dose = (v.dose_default, "반석 기본 용량" if not en else "Bansuk default") if v.dose_default else typical_dose(v.kind, cand["route"] or v.route, cand["diseases"], en)
+        dose = (v.dose_default, "기본 용량 (메모)" if not en else "Default dose (note)") if v.dose_default else typical_dose(v.kind, cand["route"] or v.route, cand["diseases"], en)
         out.append({"vaccine_id": v.id, "status": status, "reasons": why[:3], "level": bad[0]["level"] if bad else None,
                     "dose": dose[0] if dose else None, "dose_note": dose[1] if dose else None})
     rank = {"good": 0, "ok": 1, "off": 2}

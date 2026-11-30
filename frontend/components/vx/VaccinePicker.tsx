@@ -194,7 +194,7 @@ export default function VaccinePicker({ token, vaccines, value, age, items, inde
   );
 }
 
-/** 백신의 추천 용량 (반석 기본 용량 → 종류·경로별 보통 용량). 서버 vaccine_knowledge.typical_dose와 같은 기준. */
+/** 백신의 추천 용량 (메모의 기본 용량 → 종류·경로별 보통 용량). 서버 vaccine_knowledge.typical_dose와 같은 기준. */
 export function recDose(v: VaccineItem | undefined, route: string | null | undefined): string | null {
   if (!v) return null;
   if (v.dose_default) return v.dose_default;

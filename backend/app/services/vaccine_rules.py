@@ -2,7 +2,7 @@
 
 근거: (주)대상 협력농장 천등산농장 백신접종 매뉴얼 (2025-01-07).
 매뉴얼의 원칙대로 백신프로그램은 아래 근거로 바뀐다.
-  - 국내·지역 가금질병 발생 (반석 부검·검사 데이터 + 수의사가 등록한 상황 신호)
+  - 국내·지역 가금질병 발생 (부검·검사 데이터 + 수의사가 등록한 상황 신호)
   - 해당 농장의 최근 질병 발생, 농장 특성 (평사 육성, CIAV 피해 이력, 인근 육계농장 …)
   - 입추 초생추 모체이행항체, 육성기 혈청 모니터링 결과
 
@@ -32,7 +32,7 @@ from ..models import (
 
 # --- 출발값 ---
 LOOKBACK_DAYS = 90  # 유행 판단에 보는 기간
-ALL_FARMS_MIN = 3  # 반석 전체 농장에서 이 건수 이상이면 '유행'
+ALL_FARMS_MIN = 3  # 전체 농장에서 이 건수 이상이면 '유행'
 MATERNAL_MAX_AGE = 7  # 이 일령 이하에서 채혈하면 모체이행항체로 본다
 MG_MS_MATERNAL_MEAN = 1.0  # MG/MS ELISA 평균 역가군이 이 이상이면 모체이행항체 확인
 IBD_MATERNAL_HIGH = 10.0  # IBD ELISA 평균 역가군 (높음)
@@ -164,8 +164,8 @@ def gather_signals(db: Session, farm: Farm | None, flock: Flock | None, as_of: d
             code=f"outbreak:{disease}", disease=disease, level=level,
             title=_t(f"{dname(disease)} 발생", f"{dname(disease)} cases"),
             detail=_t(
-                f"최근 {LOOKBACK_DAYS}일 반석 부검·검사 {d['all']}건 (같은 지역 {d['region']}건, 이 농장 {d['farm']}건), 마지막 {d['last']:%m/%d}",
-                f"{d['all']} Bansuk necropsy/lab cases in the last {LOOKBACK_DAYS} days ({d['region']} same region, {d['farm']} this farm), last {d['last']:%m/%d}",
+                f"최근 {LOOKBACK_DAYS}일 부검·검사 {d['all']}건 (같은 지역 {d['region']}건, 이 농장 {d['farm']}건), 마지막 {d['last']:%m/%d}",
+                f"{d['all']} necropsy/lab cases in the last {LOOKBACK_DAYS} days ({d['region']} same region, {d['farm']} this farm), last {d['last']:%m/%d}",
             ),
             source="epidemic",
             refs=[{"type": "epidemic", "count": d["all"], "region": d["region"], "farm": d["farm"], "last": d["last"].isoformat()}],

@@ -11,13 +11,13 @@ import ProgramTimeline from "./ProgramTimeline";
 import { DiffChips, RuleTag, ScheduleTable, ValidationList, fmtDate } from "./parts";
 
 const SOURCE: Record<string, { label: string; icon: string }> = {
-  epidemic: { label: k("반석 진단 데이터"), icon: "M4 20V4M4 20h16M8 16l4-5 3 3 5-7" },
+  epidemic: { label: k("진단 데이터"), icon: "M4 20V4M4 20h16M8 16l4-5 3 3 5-7" },
   manual: { label: k("수의사 등록"), icon: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4" },
   lab: { label: k("혈청 검사"), icon: "M8 3v7l-4 9a2 2 0 0 0 1.8 3h12.4a2 2 0 0 0 1.8-3l-4-9V3M6 3h12" },
   profile: { label: k("농장 특성"), icon: "M3 21V10l6-4 6 4v11M15 21V13l3-2 3 2v8M2 21h20" },
 };
 const LEVEL: Record<string, string> = {
-  flock: k("이 계군"), farm: k("이 농장"), region: k("같은 지역"), all: k("반석 전체 농장"), national: k("국내"), profile: k("농장 특성"),
+  flock: k("이 계군"), farm: k("이 농장"), region: k("같은 지역"), all: k("전체 농장"), national: k("국내"), profile: k("농장 특성"),
 };
 const SEV: Record<string, string> = { high: k("중요"), medium: k("권장"), info: k("메모") };
 
