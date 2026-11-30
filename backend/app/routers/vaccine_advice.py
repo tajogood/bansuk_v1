@@ -169,13 +169,16 @@ def apply_advice(body: ApplyIn, user: User = Depends(_bansuk), db: Session = Dep
     else:
         if not (body.name or "").strip():
             raise HTTPException(400, "새 프로그램 이름을 적어 주세요")
+        if db.query(VaccineProgram).filter(VaccineProgram.name == body.name.strip()).first():
+            raise HTTPException(400, "같은 이름의 프로그램이 이미 있습니다")
         p = VaccineProgram(name=body.name.strip(), version=1, farm_id=farm.id if farm else None, active=True, created_by=user.id,
                            ref_date=flock.placed_on if flock else today, change_log=log)
     db.add(p)
     db.flush()
-    for i, it in enumerate(new_items):
-        db.add(ProgramItem(program_id=p.id, age_days=it["age_days"], vaccine_id=it["vaccine_id"], route=it.get("route"),
-                           note=(it.get("note") or None), sort_order=i))
+    from ..services import programs as eng
+
+    eng.set_items(db, p, new_items)
+    eng.record(db, p, "advice", user.id, "; ".join([s.title for s in done] + ([reason] if reason else [])), source=program, force=True)
     audit(db, user.id, "program_version", detail={"program_id": p.id, "from": program.id if program else None, "rules": [s.id for s in done]})
     if flock and body.assign:
         start = max(today, flock.placed_on)
@@ -201,7 +204,8 @@ def check(program_id: int, user: User = Depends(_bansuk), db: Session = Depends(
 
 
 class CheckIn(BaseModel):
-    items: list[dict] = Field(default_factory=list, max_length=120)
+    items: list[dict] = Field(default_factory=list, max_length=150)
+    base_program_id: int | None = None  # 주면 그 버전과 비교한 바뀐 곳도 돌려준다
 
 
 @router.post("/programs/check")
@@ -214,9 +218,15 @@ def check_draft(body: CheckIn, user: User = Depends(_bansuk), db: Session = Depe
             age, vid = int(it.get("age_days")), int(it.get("vaccine_id"))
         except (TypeError, ValueError):
             continue
-        items.append(rules.item_dict(vac.get(vid), age, it.get("route"), it.get("note"), vid))
+        d = rules.item_dict(vac.get(vid), age, it.get("route"), it.get("note"), vid)
+        d.update(dose=it.get("dose"), mix_group=(it.get("mix_group") or None), optional=bool(it.get("optional")),
+                 condition=it.get("condition"), window_days=it.get("window_days"))
+        items.append(d)
     items.sort(key=lambda x: x["age_days"])
-    return {"validation": rules.validate(items)}
+    out = {"validation": rules.validate(items), "coverage": rules.coverage(items)}
+    if body.base_program_id:
+        out["diff"] = rules.diff(rules.items_of(db, body.base_program_id), items)
+    return out
 
 
 def lay_stats(db: Session, flock: Flock) -> dict | None:
@@ -251,7 +261,7 @@ def lineage(program_id: int, user: User = Depends(_bansuk), db: Session = Depend
     if not p:
         raise HTTPException(404, "프로그램을 찾을 수 없습니다")
     today = svc.local_today()
-    versions = db.query(VaccineProgram).filter(VaccineProgram.name == p.name).order_by(VaccineProgram.version).all()
+    versions = db.query(VaccineProgram).filter(VaccineProgram.name == p.name, VaccineProgram.status != "discarded").order_by(VaccineProgram.version).all()
     names = {u.id: u.name for u in db.query(User.id, User.name)}
     farms = {f.id: f.name for f in db.query(Farm.id, Farm.name)}
     items = {v.id: rules.items_of(db, v.id) for v in versions}
@@ -270,11 +280,11 @@ def lineage(program_id: int, user: User = Depends(_bansuk), db: Session = Depend
                 continue
             flocks.append({**_flock_brief(db, f, today), "farm": farms.get(f.farm_id), "from": fp.from_date.isoformat(), "lay": lay_stats(db, f)})
         out.append({
-            "id": v.id, "version": v.version, "label": v.label, "active": v.active, "farm": farms.get(v.farm_id) if v.farm_id else None,
+            "id": v.id, "version": v.version, "label": v.label, "active": v.active, "status": v.status, "farm": farms.get(v.farm_id) if v.farm_id else None,
             "created_at": v.created_at.isoformat() if v.created_at else None, "created_by": names.get(v.created_by),
             "ref_date": v.ref_date.isoformat() if v.ref_date else None, "description": v.description,
             "change_log": v.change_log or [], "diff": rules.diff(items[base], items[v.id]) if base else [],
-            "items": items[v.id], "validation": rules.validate(items[v.id]), "flocks": flocks,
+            "items": items[v.id], "validation": rules.validate(items[v.id]), "coverage": rules.coverage(items[v.id]), "flocks": flocks,
         })
         prev = v
     return {"name": p.name, "versions": out}

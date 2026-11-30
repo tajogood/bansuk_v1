@@ -65,7 +65,7 @@ def test_library_versions_and_lineage(client):
     assert moved and moved[0]["from_age"] == 50 and moved[0]["age_days"] == 28
     # v4: 28일령 Y280 추가 → LPAI 3회, 경고 없음
     assert [d for d in vers[3]["diff"] if d["type"] == "added" and "Y280" in d["vaccine"]]
-    assert vers[3]["validation"] == []
+    assert [w for w in vers[3]["validation"] if w["level"] != "info"] == []
     assert vers[3]["change_log"][0]["reason"].startswith("2020년")
 
 

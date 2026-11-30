@@ -83,13 +83,18 @@ def update_vaccine(vaccine_id: int, body: VaccineIn, user: User = Depends(_bansu
     return _vaccine_dict(v)
 
 
-# ---------- 프로그램 ----------
+# ---------- 프로그램 (편집 엔진: services/programs.py) ----------
 
 class ItemIn(BaseModel):
     age_days: int = Field(ge=0, le=1200)
     vaccine_id: int
     route: Route | None = None
     note: str | None = Field(default=None, max_length=300)
+    dose: str | None = Field(default=None, max_length=40)
+    mix_group: str | None = Field(default=None, max_length=8)
+    optional: bool = False
+    condition: str | None = Field(default=None, max_length=200)
+    window_days: int | None = Field(default=None, ge=0, le=60)
 
 
 class ProgramIn(BaseModel):
@@ -97,8 +102,9 @@ class ProgramIn(BaseModel):
     description: str | None = Field(default=None, max_length=3000)
     active: bool = True
     farm_id: int | None = None  # 농장 전용 프로그램
-    reason: str | None = Field(default=None, max_length=1000)  # 새 버전을 만드는 이유 (변경 기록)
-    items: list[ItemIn] = Field(default_factory=list, max_length=120)
+    reason: str | None = Field(default=None, max_length=1000)  # 바꾸는 이유 (이력)
+    draft: bool = False  # 초안으로 저장 (새로 만들기·새 버전)
+    items: list[ItemIn] = Field(default_factory=list, max_length=150)
 
 
 def _in_use(db: Session, program_id: int) -> int:
@@ -106,6 +112,9 @@ def _in_use(db: Session, program_id: int) -> int:
 
 
 def _program_dict(db: Session, p: VaccineProgram, items: bool = False) -> dict:
+    from ..models import ProgramRevision
+    from ..services import vaccine_rules as rules
+
     d = {
         "id": p.id,
         "name": p.name,
@@ -114,61 +123,112 @@ def _program_dict(db: Session, p: VaccineProgram, items: bool = False) -> dict:
         "based_on_id": p.based_on_id,
         "description": p.description,
         "active": p.active,
+        "status": p.status,
         "farm_id": p.farm_id,
         "ref_date": p.ref_date.isoformat() if p.ref_date else None,
         "change_log": p.change_log or [],
         "created_at": p.created_at.isoformat() if p.created_at else None,
         "flocks": _in_use(db, p.id),
         "item_count": db.query(func.count(ProgramItem.id)).filter(ProgramItem.program_id == p.id).scalar(),
+        "revisions": db.query(func.count(ProgramRevision.id)).filter(ProgramRevision.program_id == p.id).scalar(),
     }
     if items:
-        vac = {v.id: v for v in db.query(Vaccine)}
-        d["items"] = [
-            {
-                "id": it.id,
-                "age_days": it.age_days,
-                "vaccine_id": it.vaccine_id,
-                "vaccine": vac[it.vaccine_id].name if it.vaccine_id in vac else "",
-                "kind": vac[it.vaccine_id].kind if it.vaccine_id in vac else None,
-                "route": it.route,
-                "default_route": vac[it.vaccine_id].route if it.vaccine_id in vac else None,
-                "note": it.note,
-            }
-            for it in db.query(ProgramItem).filter(ProgramItem.program_id == p.id).order_by(ProgramItem.age_days, ProgramItem.sort_order)
-        ]
+        full = rules.items_of(db, p.id)
+        ids = [it.id for it in db.query(ProgramItem).filter(ProgramItem.program_id == p.id).order_by(ProgramItem.age_days, ProgramItem.sort_order)]
+        d["items"] = [{**x, "id": i} for x, i in zip(full, ids)]
+        d["validation"] = rules.validate(full)
+        d["coverage"] = rules.coverage(full)
     return d
 
 
-def _set_items(db: Session, p: VaccineProgram, items: list[ItemIn]) -> None:
+def _check_vaccines(db: Session, items: list[ItemIn]) -> None:
     ids = {i.vaccine_id for i in items}
     if ids and db.query(func.count(Vaccine.id)).filter(Vaccine.id.in_(ids)).scalar() != len(ids):
         raise HTTPException(400, "없는 백신이 들어 있습니다")
-    db.query(ProgramItem).filter(ProgramItem.program_id == p.id).delete()
-    for i, it in enumerate(sorted(items, key=lambda x: x.age_days)):
-        db.add(ProgramItem(program_id=p.id, age_days=it.age_days, vaccine_id=it.vaccine_id, route=it.route, note=it.note, sort_order=i))
+
+
+def _items(body: ProgramIn) -> list[dict]:
+    return [i.model_dump() for i in body.items]
+
+
+def _name_free(db: Session, name: str, family_of: str | None = None) -> None:
+    if name != family_of and db.query(VaccineProgram).filter(VaccineProgram.name == name).first():
+        raise HTTPException(400, "같은 이름의 프로그램이 이미 있습니다")
+
+
+def _get(db: Session, program_id: int) -> VaccineProgram:
+    p = db.get(VaccineProgram, program_id)
+    if not p:
+        raise HTTPException(404, "프로그램을 찾을 수 없습니다")
+    return p
 
 
 @router.get("/programs")
-def list_programs(user: User = Depends(_bansuk), db: Session = Depends(get_db)):
-    ps = db.query(VaccineProgram).order_by(VaccineProgram.active.desc(), VaccineProgram.name, VaccineProgram.version.desc()).all()
+def list_programs(all: bool = False, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
+    q = db.query(VaccineProgram)
+    if not all:
+        q = q.filter(VaccineProgram.status != "discarded")
+    ps = q.order_by(VaccineProgram.active.desc(), VaccineProgram.name, VaccineProgram.version.desc()).all()
     return {"programs": [_program_dict(db, p) for p in ps]}
+
+
+@router.get("/programs/compare")
+def compare(a: int | None = None, b: int | None = None, a_rev: int | None = None, b_rev: int | None = None,
+            user: User = Depends(_bansuk), db: Session = Depends(get_db)):
+    """두 버전(또는 저장 이력 두 개)의 일정 비교."""
+    from ..models import ProgramRevision
+    from ..services import vaccine_rules as rules
+
+    def side(pid, rid):
+        if rid:
+            r = db.get(ProgramRevision, rid)
+            if not r:
+                raise HTTPException(404, "이력을 찾을 수 없습니다")
+            p = db.get(VaccineProgram, r.program_id)
+            items, label = r.items or [], f"{p.label if p else r.family} · #{r.id}"
+            created = r.created_at.isoformat() if r.created_at else None
+        elif pid:
+            p = _get(db, pid)
+            items, label, created = rules.items_of(db, p.id), p.label, p.created_at.isoformat() if p.created_at else None
+        else:
+            raise HTTPException(400, "비교할 두 버전을 고르세요")
+        return {"label": label, "created_at": created, "items": items, "validation": rules.validate(items), "coverage": rules.coverage(items)}
+
+    left, right = side(a, a_rev), side(b, b_rev)
+    return {"a": left, "b": right, "diff": rules.diff(left["items"], right["items"])}
+
+
+@router.get("/programs/revisions/{rev_id}")
+def get_revision(rev_id: int, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
+    from ..models import ProgramRevision
+    from ..services import vaccine_rules as rules
+
+    r = db.get(ProgramRevision, rev_id)
+    if not r:
+        raise HTTPException(404, "이력을 찾을 수 없습니다")
+    return {"id": r.id, "program_id": r.program_id, "action": r.action, "items": r.items or [], "meta": r.meta,
+            "validation": rules.validate(r.items or []), "coverage": rules.coverage(r.items or [])}
 
 
 @router.get("/programs/{program_id}")
 def get_program(program_id: int, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
-    p = db.get(VaccineProgram, program_id)
-    if not p:
-        raise HTTPException(404, "프로그램을 찾을 수 없습니다")
-    return _program_dict(db, p, items=True)
+    return _program_dict(db, _get(db, program_id), items=True)
 
 
 @router.post("/programs")
 def create_program(body: ProgramIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
-    p = VaccineProgram(name=body.name.strip(), description=body.description, active=body.active, version=1, created_by=user.id,
-                       farm_id=body.farm_id, change_log=[{"rule": "vet", "text": body.reason.strip()}] if (body.reason or "").strip() else None)
+    from ..services import programs as eng
+
+    _check_vaccines(db, body.items)
+    name = body.name.strip()
+    _name_free(db, name)
+    p = VaccineProgram(name=name, description=body.description, active=body.active, version=1, created_by=user.id,
+                       farm_id=body.farm_id, status="draft" if body.draft else "published",
+                       change_log=[{"rule": "vet", "text": body.reason.strip()}] if (body.reason or "").strip() else None)
     db.add(p)
     db.flush()
-    _set_items(db, p, body.items)
+    eng.set_items(db, p, _items(body))
+    eng.record(db, p, "create", user.id, body.reason, force=True)
     audit(db, user.id, "program_saved", detail={"program_id": p.id})
     db.commit()
     return _program_dict(db, p, items=True)
@@ -176,22 +236,30 @@ def create_program(body: ProgramIn, user: User = Depends(_bansuk), db: Session =
 
 @router.put("/programs/{program_id}")
 def update_program(program_id: int, body: ProgramIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
-    """적용된 계군이 없을 때만 그대로 고친다. 적용 중이면 일정은 새 버전으로 (이름·설명·사용 여부는 고칠 수 있음)."""
-    p = db.get(VaccineProgram, program_id)
-    if not p:
-        raise HTTPException(404, "프로그램을 찾을 수 없습니다")
+    """초안·적용 안 된 확정 버전은 그대로 고친다(이력 남음). 계군에 적용된 확정 버전은 일정 대신 새 버전으로."""
+    from ..services import programs as eng
+
+    p = _get(db, program_id)
+    if p.status == "discarded":
+        raise HTTPException(400, "버린 초안은 고칠 수 없습니다")
+    _check_vaccines(db, body.items)
+    eng.ensure_baseline(db, p)
     used = _in_use(db, p.id)
-    current = [(i.age_days, i.vaccine_id, i.route, i.note) for i in db.query(ProgramItem).filter(ProgramItem.program_id == p.id).order_by(ProgramItem.age_days, ProgramItem.sort_order)]
-    incoming = [(i.age_days, i.vaccine_id, i.route, i.note) for i in sorted(body.items, key=lambda x: x.age_days)]
-    if used and current != incoming:
+    changed = not eng.same_schedule(eng.raw_items(db, p.id), _items(body))
+    if used and changed and p.status == "published":
         raise HTTPException(409, detail={"code": "program_in_use", "message": "계군에 적용된 프로그램이라 일정을 바꾸려면 새 버전으로 저장해야 합니다", "flocks": used})
-    p.name, p.description, p.active = body.name.strip(), body.description, body.active
+    name = body.name.strip()
+    if name != p.name:
+        _name_free(db, name)
+        eng.rename_family(db, p.name, name)
+    p.description, p.active = body.description, body.active
     if "farm_id" in body.model_fields_set:
         p.farm_id = body.farm_id
-    if not used:
-        _set_items(db, p, body.items)
+    if changed:
+        eng.set_items(db, p, _items(body))
     for f in db.query(Flock).join(FlockProgram, FlockProgram.flock_id == Flock.id).filter(FlockProgram.program_id == p.id, FlockProgram.to_date.is_(None)):
         f.program_name = p.label
+    eng.record(db, p, "edit" if changed else "meta", user.id, body.reason)
     audit(db, user.id, "program_saved", detail={"program_id": p.id})
     db.commit()
     return _program_dict(db, p, items=True)
@@ -199,19 +267,130 @@ def update_program(program_id: int, body: ProgramIn, user: User = Depends(_bansu
 
 @router.post("/programs/{program_id}/new-version")
 def new_version(program_id: int, body: ProgramIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
-    base = db.get(VaccineProgram, program_id)
-    if not base:
-        raise HTTPException(404, "프로그램을 찾을 수 없습니다")
-    top = db.query(func.max(VaccineProgram.version)).filter(VaccineProgram.name == base.name).scalar() or base.version
-    p = VaccineProgram(name=base.name, version=top + 1, based_on_id=base.id, description=body.description, active=True, created_by=user.id,
+    from ..services import programs as eng
+
+    base = _get(db, program_id)
+    _check_vaccines(db, body.items)
+    p = VaccineProgram(name=base.name, version=eng.next_version(db, base.name), based_on_id=base.id, description=body.description,
+                       active=True, created_by=user.id, status="draft" if body.draft else "published",
                        farm_id=body.farm_id if "farm_id" in body.model_fields_set else base.farm_id,
                        change_log=[{"rule": "vet", "text": body.reason.strip()}] if (body.reason or "").strip() else None)
     db.add(p)
     db.flush()
-    _set_items(db, p, body.items)
+    eng.set_items(db, p, _items(body))
+    eng.record(db, p, "version", user.id, body.reason, source=base, force=True)
     audit(db, user.id, "program_version", detail={"program_id": p.id, "from": base.id})
     db.commit()
     return _program_dict(db, p, items=True)
+
+
+class PublishIn(BaseModel):
+    reason: str | None = Field(default=None, max_length=1000)
+    retire_previous: bool = False  # 같은 계보의 이전 확정 버전을 '사용 안 함'으로
+
+
+@router.post("/programs/{program_id}/publish")
+def publish(program_id: int, body: PublishIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
+    from ..services import programs as eng
+
+    p = _get(db, program_id)
+    if p.status != "draft":
+        raise HTTPException(400, "초안만 확정할 수 있습니다")
+    if not db.query(ProgramItem).filter(ProgramItem.program_id == p.id).first():
+        raise HTTPException(400, "접종 항목이 없는 초안은 확정할 수 없습니다")
+    p.status, p.active = "published", True
+    if (body.reason or "").strip():
+        p.change_log = (p.change_log or []) + [{"rule": "vet", "text": body.reason.strip()}]
+    if body.retire_previous:
+        for v in eng.family(db, p.name):
+            if v.id != p.id and v.status == "published" and v.active:
+                v.active = False
+                eng.record(db, v, "meta", user.id, f"v{p.version} 확정으로 사용 중지")
+    eng.record(db, p, "publish", user.id, body.reason, force=True)
+    audit(db, user.id, "program_saved", detail={"program_id": p.id, "publish": True})
+    db.commit()
+    return _program_dict(db, p, items=True)
+
+
+@router.post("/programs/{program_id}/discard")
+def discard(program_id: int, body: PublishIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
+    from ..services import programs as eng
+
+    p = _get(db, program_id)
+    if p.status != "draft":
+        raise HTTPException(400, "초안만 버릴 수 있습니다")
+    p.status, p.active = "discarded", False
+    eng.record(db, p, "discard", user.id, body.reason, force=True)
+    audit(db, user.id, "program_saved", detail={"program_id": p.id, "discard": True})
+    db.commit()
+    return {"ok": True}
+
+
+class ForkIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    farm_id: int | None = None
+    reason: str | None = Field(default=None, max_length=1000)
+    draft: bool = True
+
+
+@router.post("/programs/{program_id}/fork")
+def fork(program_id: int, body: ForkIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
+    """다른 농장·다른 목적으로 쓸 새 프로그램을 이 버전에서 복제 (원본 이력과 연결)."""
+    from ..services import programs as eng
+
+    src = _get(db, program_id)
+    name = body.name.strip()
+    _name_free(db, name)
+    p = VaccineProgram(name=name, version=1, based_on_id=src.id, description=src.description, active=True, created_by=user.id,
+                       farm_id=body.farm_id, status="draft" if body.draft else "published",
+                       change_log=[{"rule": "vet", "text": f"{src.label}에서 복제" + (f": {body.reason.strip()}" if (body.reason or "").strip() else "")}])
+    db.add(p)
+    db.flush()
+    eng.set_items(db, p, eng.raw_items(db, src.id))
+    eng.record(db, p, "fork", user.id, body.reason or f"{src.label}에서 복제", source=src, force=True)
+    audit(db, user.id, "program_saved", detail={"program_id": p.id, "fork_of": src.id})
+    db.commit()
+    return _program_dict(db, p, items=True)
+
+
+ACTION_KO = {"create": "새로 만듦", "edit": "일정 수정", "meta": "정보 수정", "version": "새 버전", "publish": "확정",
+             "discard": "초안 버림", "fork": "복제해 만듦", "advice": "추천 반영", "import": "매뉴얼에서 가져옴", "baseline": "이력 시작"}
+
+
+@router.get("/programs/{program_id}/history")
+def history(program_id: int, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
+    """같은 계보(이름)의 모든 저장 이력. 이력이 생기기 전 버전은 만든 날짜 기준 한 줄로 보여 준다."""
+    from ..i18n import current_lang
+    from ..models import ProgramRevision
+    from ..services import programs as eng
+
+    p = _get(db, program_id)
+    versions = eng.family(db, p.name)
+    vmap = {v.id: v for v in versions}
+    names = {u.id: u.name for u in db.query(User.id, User.name)}
+    revs = db.query(ProgramRevision).filter(ProgramRevision.program_id.in_(list(vmap))).order_by(ProgramRevision.id).all()
+    have = {r.program_id for r in revs}
+    en = current_lang() == "en"
+    out = []
+    for v in versions:
+        if v.id not in have:
+            out.append({"id": None, "program_id": v.id, "version": v.version, "label": v.label, "action": "baseline",
+                        "action_label": "History starts" if en else ACTION_KO["baseline"], "status": v.status,
+                        "created_at": v.created_at.isoformat() if v.created_at else None, "created_by": names.get(v.created_by),
+                        "reason": "; ".join(c.get("text", "") for c in (v.change_log or [])) or None, "diff": [], "meta_changes": [],
+                        "source": vmap[v.based_on_id].label if v.based_on_id in vmap else None, "item_count": None})
+    for r in revs:
+        v = vmap[r.program_id]
+        src = db.get(VaccineProgram, r.source_program_id) if r.source_program_id else None
+        out.append({"id": r.id, "program_id": v.id, "version": v.version, "label": v.label, "action": r.action,
+                    "action_label": r.action if en else ACTION_KO.get(r.action, r.action), "status": r.status,
+                    "created_at": r.created_at.isoformat() if r.created_at else None, "created_by": names.get(r.created_by),
+                    "reason": r.reason, "diff": r.diff or [], "meta_changes": r.meta_changes or [],
+                    "source": src.label if src else None, "item_count": len(r.items or [])})
+    out.sort(key=lambda x: (x["created_at"] or "", x["id"] or 0), reverse=True)
+    forks = [{"id": f.id, "label": f.label} for f in db.query(VaccineProgram).filter(VaccineProgram.based_on_id.in_(list(vmap)), VaccineProgram.name != p.name)]
+    return {"name": p.name, "revisions": out, "forks": forks,
+            "versions": [{"id": v.id, "version": v.version, "label": v.label, "status": v.status, "active": v.active} for v in versions]}
 
 
 # ---------- 계군 적용 · 접종 ----------
@@ -300,6 +479,8 @@ def set_program(flock_id: int, body: AssignIn, user: User = Depends(_bansuk), db
         prog = db.get(VaccineProgram, body.program_id)
         if not prog:
             raise HTTPException(400, "프로그램을 찾을 수 없습니다")
+        if prog.status != "published":
+            raise HTTPException(400, "초안은 확정한 뒤 계군에 적용할 수 있습니다")
     if body.from_date < f.placed_on:
         raise HTTPException(400, "입추일보다 앞선 날짜입니다")
     try:

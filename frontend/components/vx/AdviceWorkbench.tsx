@@ -130,7 +130,6 @@ export default function AdviceWorkbench({
     setAccepted(n);
   };
 
-  const flocks = targets.flatMap((f) => f.flocks.map((fl) => ({ ...fl, farm: f.farm })));
   const ctx = data?.context;
   const items = preview?.items ?? data?.items ?? [];
   const validation = preview?.validation ?? data?.validation ?? [];
@@ -216,7 +215,7 @@ export default function AdviceWorkbench({
               {programs.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.label}
-                  {p.active ? "" : ` (${t("사용 안 함")})`}
+                  {p.status === "draft" ? ` (${t("초안")})` : p.active ? "" : ` (${t("사용 안 함")})`}
                 </option>
               ))}
             </select>

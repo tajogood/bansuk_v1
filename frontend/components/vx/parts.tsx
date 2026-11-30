@@ -2,10 +2,12 @@
 
 /* 백신 추천·이력 화면에서 같이 쓰는 작은 조각들 */
 import { label } from "@/lib/cases";
-import { useT } from "@/lib/i18n";
+import { k, tr, useT } from "@/lib/i18n";
 import type { AdviceItem, DiffRow, Validation } from "@/lib/types";
 import { KINDS, ROUTES, ageWeeks } from "@/lib/vaccines";
 import { itemColor } from "./ProgramTimeline";
+
+const FIELD_KO: Record<string, string> = { dose: k("용량"), mix_group: k("묶음"), optional: k("조건부"), condition: k("조건"), window_days: k("허용 범위"), note: k("메모") };
 
 export function ValidationList({ list, empty }: { list: Validation[]; empty?: string }) {
   const t = useT();
@@ -38,12 +40,13 @@ export function DiffChips({ diff }: { diff: DiffRow[] }) {
   return (
     <ul className="vx-diff">
       {diff.map((d, i) => (
-        <li key={i} className={`df-${d.type}`}>
+        <li key={i} className={`df-${d.type === "changed" ? "route" : d.type}`}>
           {d.type === "added" && t("+ {d}일령 {v}", { d: d.age_days, v: d.vaccine })}
           {d.type === "removed" && t("− {d}일령 {v}", { d: d.age_days, v: d.vaccine })}
           {d.type === "moved" && t("{v} {a}→{d}일령", { v: d.vaccine, a: d.from_age ?? 0, d: d.age_days })}
           {d.type === "replaced" && t("{d}일령 {a} → {v}", { d: d.age_days, a: d.from ?? "", v: d.vaccine })}
           {d.type === "route" && t("{d}일령 {v}: {a} → {b}", { d: d.age_days, v: d.vaccine, a: label(ROUTES, d.from ?? ""), b: label(ROUTES, d.to ?? "") })}
+          {d.type === "changed" && t("{d}일령 {v}: {f} 수정", { d: d.age_days, v: d.vaccine, f: (d.fields ?? []).map((f) => tr(FIELD_KO[f] ?? f)).join("·") })}
         </li>
       ))}
     </ul>

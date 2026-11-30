@@ -148,6 +148,26 @@ VERSIONS = [
 ]
 
 
+def _mix_groups(rows) -> dict[tuple[int, str], str]:
+    """같은 날 같이 하는 접종 묶음: ILT+MG+계두(쌍침) A, 가금티푸스+CAV B, ILT+AEP C."""
+    by_age: dict[int, list[str]] = {}
+    for age, name, _, _ in rows:
+        by_age.setdefault(age, []).append(name)
+    out = {}
+    for age, names in by_age.items():
+        has = lambda k: [n for n in names if k in n]  # noqa: E731
+        if has("ILT") and has("AEP"):
+            for n in has("ILT") + has("AEP"):
+                out[(age, n)] = "C"
+        elif has("ILT") and (has("MG") or has("계두")):
+            for n in has("ILT") + has("MG") + has("계두"):
+                out[(age, n)] = "A"
+        if has("가금티푸스") and has("CAV"):
+            for n in has("가금티푸스") + has("CAV"):
+                out[(age, n)] = "B"
+    return out
+
+
 def ensure_vaccines(db: Session) -> dict[str, Vaccine]:
     have = {v.name: v for v in db.query(Vaccine)}
     for name, kind, route, comps, note in VACCINES:
@@ -177,8 +197,15 @@ def ensure_library(db: Session) -> bool:
         )
         db.add(p)
         db.flush()
-        for i, (age, vname, route, note) in enumerate(rows + _rows_common_tail()):
-            db.add(ProgramItem(program_id=p.id, age_days=age, vaccine_id=vac[vname].id, route=route, note=note, sort_order=i))
+        rows_all = rows + _rows_common_tail()
+        groups = _mix_groups(rows_all)
+        for i, (age, vname, route, note) in enumerate(rows_all):
+            db.add(ProgramItem(program_id=p.id, age_days=age, vaccine_id=vac[vname].id, route=route, note=note, sort_order=i,
+                               mix_group=groups.get((age, vname))))
+        db.flush()
+        from .services.programs import record
+
+        record(db, p, "import", None, f"{SOURCE} · " + " / ".join(text for _, text in log), source=prev, force=True)
         prev = p
     db.commit()
     return True

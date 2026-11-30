@@ -64,7 +64,7 @@ def run(db: Session, today: dt.date | None = None) -> int:
         house = db.get(House, loc.house_id) if loc else None
         farm = farms.get(flock.farm_id)
         for s in vsvc.schedule(db, flock, today):
-            if s["status"] == "done" or not s["vaccine"]:
+            if s["status"] in ("done", "optional") or not s["vaccine"]:
                 continue
             planned = dt.date.fromisoformat(s["planned"])
             data = {"farm": farm.name if farm else "", "house": house.name if house else "", "flock_id": flock.id,

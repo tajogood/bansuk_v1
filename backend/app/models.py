@@ -18,6 +18,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -495,6 +496,8 @@ class VaccineProgram(Base):
     ref_date: Mapped[dt.date | None] = mapped_column(Date)
     # 이 버전에서 바꾼 것과 이유: [{"rule": "R7", "text": "ILT 35→26일령", "reason": "..."}]
     change_log: Mapped[list | None] = mapped_column(JSON)
+    # draft(초안: 마음대로 고침, 계군 적용 불가) | published(확정) | discarded(버린 초안, 이력만 남음)
+    status: Mapped[str] = mapped_column(String(10), default="published", server_default="published")
     created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
 
@@ -515,6 +518,32 @@ class ProgramItem(Base):
     route: Mapped[str | None] = mapped_column(String(20))  # 없으면 백신 기본 경로
     note: Mapped[str | None] = mapped_column(String(300))
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    dose: Mapped[str | None] = mapped_column(String(40))  # 용량 (예: 0.5 mL, 1수분)
+    mix_group: Mapped[str | None] = mapped_column(String(8))  # 같은 날 섞거나 같이 하는 묶음 (예: ILT+MG+FP 쌍침 = A)
+    optional: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # 조건부 항목 (조건이 맞을 때만)
+    condition: Mapped[str | None] = mapped_column(String(200))  # 조건 (예: ILT 국내 유행 시)
+    window_days: Mapped[int | None] = mapped_column(Integer)  # 허용 범위 ±일 (예: 1~9일령이면 5일령 ±4)
+
+
+class ProgramRevision(Base):
+    """프로그램을 저장할 때마다 남기는 이력: 그때의 일정 전체, 바뀐 것, 이유, 누가·언제."""
+
+    __tablename__ = "program_revision"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    program_id: Mapped[int] = mapped_column(ForeignKey("vaccine_program.id"), index=True)
+    family: Mapped[str] = mapped_column(String(100), index=True)  # 프로그램 이름 (저장 당시)
+    # create | edit | meta | version | publish | discard | fork | advice | import
+    action: Mapped[str] = mapped_column(String(12))
+    status: Mapped[str] = mapped_column(String(10))  # 저장 뒤 상태
+    items: Mapped[list] = mapped_column(JSON, default=list)
+    meta: Mapped[dict | None] = mapped_column(JSON)  # 이름·설명·사용 여부·농장
+    diff: Mapped[list | None] = mapped_column(JSON)
+    meta_changes: Mapped[list | None] = mapped_column(JSON)
+    source_program_id: Mapped[int | None] = mapped_column(ForeignKey("vaccine_program.id"))  # 새 버전·복제의 원본
+    reason: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
 
 
 class FlockProgram(Base):

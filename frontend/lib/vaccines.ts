@@ -26,6 +26,7 @@ export const SCHEDULE_STATUS: Record<string, string> = {
   overdue: k("밀림"),
   due: k("이번 주"),
   upcoming: k("예정"),
+  optional: k("조건부"),
 };
 
 export function diseasesText(components: { disease: string; strain?: string | null }[]): string {

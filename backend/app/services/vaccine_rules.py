@@ -253,10 +253,12 @@ def items_of(db: Session, program_id: int | None) -> list[dict]:
     if not program_id:
         return []
     vac = {v.id: v for v in db.query(Vaccine)}
-    return [
-        item_dict(vac.get(it.vaccine_id), it.age_days, it.route, it.note, it.vaccine_id)
-        for it in db.query(ProgramItem).filter(ProgramItem.program_id == program_id).order_by(ProgramItem.age_days, ProgramItem.sort_order)
-    ]
+    out = []
+    for it in db.query(ProgramItem).filter(ProgramItem.program_id == program_id).order_by(ProgramItem.age_days, ProgramItem.sort_order):
+        d = item_dict(vac.get(it.vaccine_id), it.age_days, it.route, it.note, it.vaccine_id)
+        d.update(dose=it.dose, mix_group=it.mix_group, optional=bool(it.optional), condition=it.condition, window_days=it.window_days)
+        out.append(d)
+    return out
 
 
 def item_dict(v: Vaccine | None, age: int, route: str | None, note: str | None, vaccine_id: int | None = None) -> dict:
@@ -547,36 +549,140 @@ def suggest(db: Session, items: list[dict], signals: list[Signal], current_age: 
 # 검증 (경고)
 # ---------------------------------------------------------------------------
 
+LAY_ONSET_AGE = 126  # 산란 개시 (약 18주령) — 사독 마무리·AE 접종 기한 계산용
+MIX_ANTIBIOTIC = ("티아물린", "tiamulin", "타이로신", "tylosin", "틸미코신", "tilmicosin", "독시", "doxy", "엔로", "enro", "항생")
+
+
+def _route_of(it: dict) -> str:
+    return (it.get("route") or it.get("default_route") or "") or ""
+
+
+def _is_antibiotic(it: dict) -> bool:
+    name = (it.get("vaccine") or "").lower()
+    return it.get("kind") == "other" and any(k.lower() in name for k in MIX_ANTIBIOTIC)
+
+
 def validate(items: list[dict]) -> list[dict]:
+    """프로그램 점검. 매뉴얼 원칙 + 산란계 백신 일반 원칙.
+    level: error(고쳐야 함) | warn(확인 필요) | info(참고)."""
     w: list[dict] = []
 
     def warn(code, level, ko, en, ages):
-        w.append({"code": code, "level": level, "text": _t(ko, en), "ages": ages})
+        w.append({"code": code, "level": level, "text": _t(ko, en), "ages": sorted(set(ages))})
 
+    by_age: dict[int, list[dict]] = {}
+    for it in items:
+        by_age.setdefault(it["age_days"], []).append(it)
+
+    # --- 기본 형식 ---
+    seen = set()
+    for it in items:
+        k = (it["age_days"], it["vaccine_id"])
+        if k in seen:
+            warn("duplicate", "error", f"{it['age_days']}일령 {it['vaccine']}이 두 번 들어 있습니다",
+                 f"Day {it['age_days']} {it['vaccine']} appears twice", [it["age_days"]])
+        seen.add(k)
+    for it in items:
+        r = _route_of(it)
+        if it["kind"] == "inactivated" and r in ("drinking", "spray", "eye_drop", "nasal_drop"):
+            warn("inactivated_route", "error", f"{it['age_days']}일령 {it['vaccine']}: 사독(오일)백신은 주사로 접종합니다",
+                 f"Day {it['age_days']} {it['vaccine']}: inactivated (oil) vaccines are injected", [it["age_days"]])
+        if _has(it, "fowl_pox", "live") and r and r != "wing_web":
+            warn("fp_route", "error", f"{it['age_days']}일령 계두 백신은 익막천자로 접종합니다",
+                 f"Day {it['age_days']} fowl pox vaccine is given by wing web", [it["age_days"]])
+        if _has(it, "ilt", "live") and r in ("drinking", "spray"):
+            warn("ilt_route", "warn", f"{it['age_days']}일령 ILT 생독은 점안이 원칙입니다 (음수·분무는 방어가 고르지 않고 역병원성 위험)",
+                 f"Day {it['age_days']} ILT live should be given by eye drop (water/spray gives uneven protection and reversion risk)", [it["age_days"]])
+        if it.get("optional") and not (it.get("condition") or "").strip():
+            warn("optional_no_condition", "info", f"{it['age_days']}일령 {it['vaccine']}: 조건부 항목에 조건을 적어 주세요",
+                 f"Day {it['age_days']} {it['vaccine']}: write the condition for this conditional item", [it["age_days"]])
+    groups: dict[str, set[int]] = {}
+    for it in items:
+        if it.get("mix_group"):
+            groups.setdefault(it["mix_group"], set()).add(it["age_days"])
+    for g, ages in groups.items():
+        if len(ages) > 1:
+            warn("mix_group_age", "error", f"묶음 {g}의 항목 일령이 서로 다릅니다 ({', '.join(map(str, sorted(ages)))}일령)",
+                 f"Items in group {g} have different ages (day {', '.join(map(str, sorted(ages)))})", list(ages))
+
+    # --- 부화장·기본 백신 ---
+    if items and not any(_has(it, "marek") and it["age_days"] <= 1 for it in items):
+        warn("no_marek", "info", "1일령 마렉 백신(부화장)이 없습니다. 부화장 접종 여부를 확인해 메모로 남기세요",
+             "No day-1 Marek's vaccine (hatchery). Check whether the hatchery vaccinated and note it", [])
+
+    # --- AE ---
     for it in items:
         if _has(it, "ae", "live") and it["age_days"] < AE_MIN_AGE:
             warn("ae_early", "error",
                  f"{it['age_days']}일령 AE 생독: AE 모체이행항체는 10주령 이후 사라지므로 70일령 전 접종은 위험합니다",
                  f"Day {it['age_days']} AE live: maternal AE antibody lasts until week 10, so vaccinating before day 70 is risky", [it["age_days"]])
+        if _has(it, "ae", "live") and LAY_ONSET_AGE - 28 < it["age_days"]:
+            warn("ae_late", "warn", f"{it['age_days']}일령 AE 생독: 산란 개시(약 {LAY_ONSET_AGE}일령) 4주 전까지 끝내야 산란 중 전파·산란 저하를 막습니다",
+                 f"Day {it['age_days']} AE live: finish at least 4 weeks before lay (about day {LAY_ONSET_AGE}) to avoid spread and egg drop", [it["age_days"]])
+
+    # --- 생독 기초접종 → 사독 ---
+    for it in items:
+        if it["kind"] != "inactivated" or it["age_days"] <= 9:
+            continue
+        for d in ("nd", "ib"):
+            if d in it["diseases"] and not any(_has(x, d, "live") and x["age_days"] <= it["age_days"] - 21 for x in items):
+                warn(f"no_priming_{d}", "warn",
+                     f"{it['age_days']}일령 {it['vaccine']}: {dname(d)} 생독 기초접종이 3주 이상 앞에 없습니다. 생독으로 기초면역을 만든 뒤 사독을 놓아야 부스팅됩니다",
+                     f"Day {it['age_days']} {it['vaccine']}: no {dname(d)} live priming at least 3 weeks earlier. Prime with live vaccine before the inactivated dose", [it["age_days"]])
+    late_oil = [it["age_days"] for it in items if it["kind"] == "inactivated" and LAY_ONSET_AGE - 14 < it["age_days"] <= LAY_ONSET_AGE + 28]
+    if late_oil:
+        warn("oil_near_lay", "warn", f"산란 개시 직전 사독({', '.join(map(str, late_oil))}일령): 마지막 오일백신은 산란 개시 2~4주 전(16~17주령)까지 끝내야 스트레스·산란 지연이 없습니다",
+             f"Inactivated just before lay (day {', '.join(map(str, late_oil))}): finish the last oil vaccine 2–4 weeks before lay (week 16–17)", late_oil)
+
+    # --- APV ---
     first_oil = min((it["age_days"] for it in items if it["kind"] == "inactivated" and it["age_days"] > 9), default=None)
     for it in items:
         if _has(it, "apv", "live") and first_oil is not None and first_oil < it["age_days"] < 70:
             warn("apv_after_oil", "warn",
                  f"{it['age_days']}일령 APV 생독이 {first_oil}일령 오일(사독)백신보다 뒤입니다. APV 생독은 오일백신 전에 접종합니다",
                  f"Day {it['age_days']} APV live comes after the day {first_oil} oil vaccine. Give APV live before oil vaccines", [it["age_days"], first_oil])
+    apv_live = [it["age_days"] for it in items if _has(it, "apv", "live")]
+    ibnd_live = [(it["age_days"], it["vaccine"]) for it in items if it["kind"] == "live" and ({"ib", "nd"} & set(it["diseases"]))]
+    for a in apv_live:
+        near = [(b, n) for b, n in ibnd_live if 0 < abs(a - b) < 7]
+        if near:
+            ko = ", ".join(f"{b}일령 {n}" for b, n in near)
+            en = ", ".join(f"day {b} {n}" for b, n in near)
+            warn("apv_ib_gap", "info", f"{a}일령 APV 생독과 가까운 IB·ND 생독 ({ko}): 서로 간섭하므로 7일 이상 띄웁니다",
+                 f"IB/ND live vaccines close to day {a} APV live ({en}): they interfere, keep at least 7 days apart", [a] + [b for b, _ in near])
+
+    # --- 가금티푸스 ---
     sg = sorted(it["age_days"] for it in items if _has(it, "fowl_typhoid", "live"))
     if len(sg) >= 2 and sg[1] > LAY_START_AGE:
         warn("sg_after_lay", "warn", f"가금티푸스 2차({sg[1]}일령)는 산란 개시({LAY_START_AGE}일령) 전에 접종합니다",
              f"Give the 2nd fowl typhoid dose (day {sg[1]}) before lay starts (day {LAY_START_AGE})", [sg[1]])
+
+    # --- EDS ---
     rearing_oil = [it for it in items if it["kind"] == "inactivated" and it["age_days"] <= 140]
     if rearing_oil and not any("eds" in it["diseases"] for it in rearing_oil):
         warn("no_eds", "warn", "산란 전 혼합사독에 EDS가 없습니다. EDS를 생략하면 유행 시 큰 경제적 피해를 입을 수 있습니다",
              "No EDS in the pre-lay inactivated vaccines. Skipping EDS can cause heavy losses in an outbreak", [])
-    ibd = sorted(it["age_days"] for it in items if _has(it, "ibd", "live") and it["age_days"] <= 45)
-    for a, b in zip(ibd, ibd[1:]):
-        if 0 < b - a < 7:
-            warn("ibd_gap", "warn", f"IBD 생독 {a}일령과 {b}일령 간격이 7일보다 짧습니다",
-                 f"IBD live doses at day {a} and {b} are less than 7 days apart", [a, b])
+
+    # --- 같은 항원 생독 간격 ---
+    for d, label_ko in (("ibd", "IBD"), ("nd", "ND"), ("ib", "IB")):
+        ages = sorted({it["age_days"] for it in items if _has(it, d, "live") and it["age_days"] <= 140})
+        for a, b in zip(ages, ages[1:]):
+            if 0 < b - a < 7:
+                warn(f"{d}_gap", "warn", f"{label_ko} 생독 {a}일령과 {b}일령 간격이 7일보다 짧습니다 (앞 접종 항체가 다음 접종을 막음)",
+                     f"{label_ko} live doses at day {a} and {b} are less than 7 days apart", [a, b])
+    ibd_first = min((it["age_days"] for it in items if _has(it, "ibd", "live")), default=None)
+    if ibd_first is not None and ibd_first < 10:
+        warn("ibd_too_early", "info", f"IBD 생독 1차가 {ibd_first}일령입니다. 모체이행항체에 중화되기 쉬우니 입추 모체항체를 보고 정하세요 (보통 14~21일령)",
+             f"First IBD live dose is at day {ibd_first}. Maternal antibody may neutralise it; decide from placement MDA (usually day 14–21)", [ibd_first])
+
+    # --- 산란기 IB 정기 접종 간격 ---
+    lay_ib = sorted({it["age_days"] for it in items if _has(it, "ib", "live") and it["age_days"] > LAY_START_AGE})
+    for a, b in zip(lay_ib, lay_ib[1:]):
+        if b - a > 70:
+            warn("lay_ib_gap", "info", f"산란기 IB 접종 {a}→{b}일령 간격이 10주를 넘습니다 (6~8주 간격 권장)",
+                 f"Laying-period IB doses at day {a}→{b} are more than 10 weeks apart (6–8 weeks recommended)", [a, b])
+
+    # --- ILT 상호간섭 ---
     resp = [(it["age_days"], it["vaccine"]) for it in items if it["kind"] == "live" and RESPIRATORY_LIVE & set(it["diseases"])]
     for a in sorted({it["age_days"] for it in items if _has(it, "ilt", "live")}):
         near = [(b, n) for b, n in resp if 0 < abs(a - b) < 7]
@@ -585,11 +691,58 @@ def validate(items: list[dict]) -> list[dict]:
             en = ", ".join(f"day {b} {n}" for b, n in near)
             warn("ilt_interference", "info", f"{a}일령 ILT와 가까운 호흡기 생독 ({ko}): 상호간섭을 고려해 간격을 확인하세요",
                  f"Respiratory live vaccines close to day {a} ILT ({en}): check spacing for interference", [a] + [b for b, _ in near])
+
+    # --- MG 생균 앞뒤 항생제 ---
+    for mg in [it["age_days"] for it in items if _has(it, "mg_ms", "live")]:
+        clash = [it["age_days"] for it in items if _is_antibiotic(it) and mg - 7 <= it["age_days"] + 4 and it["age_days"] <= mg + 21]
+        if clash:
+            warn("mg_antibiotic", "warn", f"{mg}일령 MG 생균 앞뒤에 항마이코플라즈마 약({', '.join(map(str, clash))}일령 시작)이 있습니다. 생균이 죽으므로 접종 7일 전 ~ 3주 뒤에는 투약하지 않습니다",
+                 f"Anti-mycoplasma drug (starting day {', '.join(map(str, clash))}) near the day {mg} MG live vaccine kills it; avoid from 7 days before to 3 weeks after", [mg] + clash)
+
+    # --- 같은 날 주사 횟수 ---
+    for age, its in by_age.items():
+        inj = [it for it in its if _route_of(it).startswith("injection")]
+        units = len({it.get("mix_group") or f"_{i}" for i, it in enumerate(inj)})
+        if units > 2:
+            warn("many_injections", "info", f"{age}일령 주사가 {units}번입니다. 섞을 수 있는 것은 묶음으로 표시하고, 따로 놓으면 스트레스를 줄일 계획을 세우세요",
+                 f"{units} separate injections on day {age}. Group what can be mixed, or plan to reduce stress", [age])
+
+    # --- LPAI 횟수 ---
     lpai = [it["age_days"] for it in items if _has(it, "lpai", "inactivated")]
     if 0 < len(lpai) < 3:
         warn("lpai_two", "info", f"LPAI(Y280) 사독이 {len(lpai)}회입니다. Y280 피해가 확인된 농장은 3회를 권장합니다",
              f"LPAI (Y280) inactivated is given {len(lpai)} times. Three doses are recommended where Y280 losses were seen", lpai)
+    rank = {"error": 0, "warn": 1, "info": 2}
+    w.sort(key=lambda x: (rank[x["level"]], x["ages"][0] if x["ages"] else -1))
     return w
+
+
+# 산란계 육성기에 보통 다루는 질병 (커버리지 표 순서)
+CORE = ["marek", "nd", "ib", "ibd", "ilt", "ae", "fowl_pox", "eds", "fowl_typhoid", "mg_ms", "apv", "lpai", "ciav", "coccidiosis", "colibacillosis"]
+CORE_REQUIRED = {"marek", "nd", "ib", "ibd", "ae", "fowl_pox", "eds"}
+
+
+def coverage(items: list[dict]) -> list[dict]:
+    """질병별 접종 횟수: 생독·사독, 첫·마지막 일령, 산란 전·산란기."""
+    rows = []
+    found = set()
+    for it in items:
+        found.update(it["diseases"])
+    order = CORE + sorted(d for d in found if d not in CORE)
+    for d in order:
+        its = [it for it in items if d in it["diseases"]]
+        live = [it["age_days"] for it in its if it["kind"] in ("live", "vector")]
+        inact = [it["age_days"] for it in its if it["kind"] == "inactivated"]
+        other = [it["age_days"] for it in its if it["kind"] not in ("live", "vector", "inactivated")]
+        if not its and d not in CORE_REQUIRED:
+            continue
+        rows.append({
+            "disease": d, "label": dname(d), "live": len(live), "inactivated": len(inact), "other": len(other),
+            "ages": sorted(live + inact + other), "pre_lay": len([a for a in live + inact if a <= LAY_START_AGE]),
+            "in_lay": len([a for a in live + inact if a > LAY_START_AGE]), "optional": len([it for it in its if it.get("optional")]),
+            "required": d in CORE_REQUIRED, "missing": not its,
+        })
+    return rows
 
 
 # ---------------------------------------------------------------------------
@@ -651,6 +804,10 @@ def diff(old: list[dict], new: list[dict]) -> list[dict]:
                 if (o.get("route") or o.get("default_route")) != (n.get("route") or n.get("default_route")):
                     out.append({"type": "route", "age_days": n["age_days"], "vaccine": n["vaccine"],
                                 "from": o.get("route") or o.get("default_route"), "to": n.get("route") or n.get("default_route")})
+                fields = [f for f in ("dose", "mix_group", "optional", "condition", "window_days", "note") if (o.get(f) or None) != (n.get(f) or None)]
+                if fields:
+                    out.append({"type": "changed", "age_days": n["age_days"], "vaccine": n["vaccine"], "fields": fields,
+                                "before": {f: o.get(f) for f in fields}, "after": {f: n.get(f) for f in fields}})
                 left[i] = None
                 matched_new.add(j)
                 break

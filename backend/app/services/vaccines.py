@@ -80,6 +80,8 @@ def schedule(db: Session, flock: Flock, today: dt.date | None = None) -> list[di
             rec = done.get(it.id)
             if rec:
                 status = "done"
+            elif it.optional:
+                status = "optional"  # 조건부: 조건이 맞을 때만 (밀림·알림 없음)
             elif day < today:
                 status = "overdue"
             elif day <= today + dt.timedelta(days=DUE_DAYS):
@@ -95,6 +97,10 @@ def schedule(db: Session, flock: Flock, today: dt.date | None = None) -> list[di
                     "vaccine": {"id": v.id, "name": v.name, "kind": v.kind, "components": v.components} if v else None,
                     "route": it.route or (v.route if v else None),
                     "note": it.note,
+                    "dose": it.dose,
+                    "mix_group": it.mix_group,
+                    "optional": bool(it.optional),
+                    "condition": it.condition,
                     "status": status,
                     "done": {"id": rec.id, "date": rec.date.isoformat(), "lot": rec.lot} if rec else None,
                 }

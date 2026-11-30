@@ -28,6 +28,9 @@ import type {
   LineageVersion,
   SignalRow,
   SignalsData,
+  Coverage,
+  ProgramHistory,
+  CompareSide,
   ProgramSummary,
   ProgramItemRow,
   FlockVaccination,
@@ -308,7 +311,10 @@ export const importsApi = {
   },
 };
 
-type ProgramIn = { name: string; description?: string | null; active?: boolean; items: Omit<ProgramItemRow, "id" | "vaccine" | "kind" | "default_route">[] };
+export type ProgramIn = {
+  name: string; description?: string | null; active?: boolean; farm_id?: number | null; reason?: string | null; draft?: boolean;
+  items: Omit<ProgramItemRow, "id" | "vaccine" | "kind" | "default_route" | "diseases">[];
+};
 type VaccineIn = Omit<VaccineItem, "id">;
 const json = (method: string, body: object) => ({ method, body: JSON.stringify(body) });
 export const vaccinesApi = {
@@ -320,6 +326,15 @@ export const vaccinesApi = {
   createProgram: (t: string, b: ProgramIn) => request<ProgramSummary>("/api/programs", json("POST", b), t),
   updateProgram: (t: string, id: number, b: ProgramIn) => request<ProgramSummary>(`/api/programs/${id}`, json("PUT", b), t),
   newVersion: (t: string, id: number, b: ProgramIn) => request<ProgramSummary>(`/api/programs/${id}/new-version`, json("POST", b), t),
+  publish: (t: string, id: number, b: { reason?: string | null; retire_previous?: boolean }) => request<ProgramSummary>(`/api/programs/${id}/publish`, json("POST", b), t),
+  discard: (t: string, id: number, reason?: string | null) => request<{ ok: boolean }>(`/api/programs/${id}/discard`, json("POST", { reason: reason ?? null }), t),
+  fork: (t: string, id: number, b: { name: string; farm_id?: number | null; reason?: string | null; draft?: boolean }) => request<ProgramSummary>(`/api/programs/${id}/fork`, json("POST", b), t),
+  history: (t: string, id: number) => request<ProgramHistory>(`/api/programs/${id}/history`, {}, t),
+  revision: (t: string, id: number) => request<{ id: number; items: AdviceItem[]; validation: Validation[]; coverage: Coverage[] }>(`/api/programs/revisions/${id}`, {}, t),
+  compare: (t: string, q: { a?: number; b?: number; a_rev?: number; b_rev?: number }) => {
+    const qs = new URLSearchParams(Object.entries(q).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)]));
+    return request<{ a: CompareSide; b: CompareSide; diff: DiffRow[] }>(`/api/programs/compare?${qs}`, {}, t);
+  },
   flock: (t: string, flockId: number) => request<FlockVaccination>(`/api/flocks/${flockId}/vaccination`, {}, t),
   assign: (t: string, flockId: number, b: { program_id: number | null; from_date: string; reason?: string | null }) =>
     request<FlockVaccination>(`/api/flocks/${flockId}/program`, json("POST", b), t),
@@ -339,8 +354,8 @@ export const vaccinesApi = {
   advicePreview: (t: string, b: AdviceBody) => request<{ items: AdviceItem[]; validation: Validation[]; diff: DiffRow[]; applied: string[] }>("/api/vaccine-advice/preview", json("POST", b), t),
   adviceApply: (t: string, b: AdviceBody & { reason?: string | null; name?: string | null; assign?: boolean }) =>
     request<{ program: { id: number; label: string; version: number }; applied: string[]; assigned: boolean }>("/api/vaccine-advice/apply", json("POST", b), t),
-  checkDraft: (t: string, items: { age_days: number; vaccine_id: number; route?: string | null; note?: string | null }[]) =>
-    request<{ validation: Validation[] }>("/api/programs/check", json("POST", { items }), t),
+  checkDraft: (t: string, items: Partial<ProgramItemRow>[], baseProgramId?: number | null) =>
+    request<{ validation: Validation[]; coverage: Coverage[]; diff?: DiffRow[] }>("/api/programs/check", json("POST", { items, base_program_id: baseProgramId ?? null }), t),
   lineage: (t: string, id: number) => request<{ name: string; versions: LineageVersion[] }>(`/api/programs/${id}/lineage`, {}, t),
   signals: (t: string) => request<SignalsData>("/api/vaccine-signals", {}, t),
   saveSignal: (t: string, b: Omit<SignalRow, "id" | "farm" | "created_by" | "active">, id?: number) =>

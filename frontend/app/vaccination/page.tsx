@@ -330,8 +330,11 @@ export default function VaccinationPage() {
                         <span className="cs-muted">
                           {s.vaccine ? diseasesText(s.vaccine.components) : ""}
                           {s.route ? ` · ${label(ROUTES, s.route)}` : ""}
+                          {s.dose ? ` · ${s.dose}` : ""}
+                          {s.mix_group ? ` · ${t("묶음 {g}", { g: s.mix_group })}` : ""}
                           {s.note ? ` · ${s.note}` : ""}
                         </span>
+                        {s.optional && <span className="vx-cond">{t("조건부: {c}", { c: s.condition || t("조건 미기재") })}</span>}
                         {s.done && <span className="cs-muted">{t("{d} 접종", { d: s.done.date })}{s.done.lot ? ` · ${t("로트")} ${s.done.lot}` : ""}</span>}
                       </div>
                       <div className="vx-state">

@@ -6,15 +6,15 @@ import VaccineCalendar from "@/components/viz/VaccineCalendar";
 import PlanDialog from "@/components/PlanDialog";
 import { usePref } from "@/lib/usePref";
 import NotificationBell from "@/components/NotificationBell";
-import { ApiError, loadSession, vaccinesApi } from "@/lib/api";
+import { loadSession, vaccinesApi } from "@/lib/api";
 import { DISEASES, label } from "@/lib/cases";
 import { tr, useLang, useT } from "@/lib/i18n";
-import type { AdviceItem, DueRow, ProgramItemRow, ProgramSummary, Session, Supplier, Validation, VaccineComponent, VaccineItem, VaccineOffer } from "@/lib/types";
+import type { DueRow, ProgramSummary, Session, Supplier, VaccineComponent, VaccineItem, VaccineOffer } from "@/lib/types";
 import AdviceWorkbench from "@/components/vx/AdviceWorkbench";
 import Lineage from "@/components/vx/Lineage";
-import ProgramTimeline from "@/components/vx/ProgramTimeline";
+import ProgramWorkbench from "@/components/vx/ProgramWorkbench";
 import Signals from "@/components/vx/Signals";
-import { ValidationList, fmtDate } from "@/components/vx/parts";
+import { fmtDate } from "@/components/vx/parts";
 import { KINDS, ROUTES, SCHEDULE_STATUS, ageWeeks, diseasesText } from "@/lib/vaccines";
 import "../cases.css";
 import "../flocks.css";
@@ -134,179 +134,6 @@ function DueBoard({ token }: { token: string }) {
           )}
         </section>
       ))}
-    </div>
-  );
-}
-
-function ProgramEditor({
-  token,
-  program,
-  vaccines,
-  onSaved,
-  onClose,
-}: {
-  token: string;
-  program: ProgramSummary | null;
-  vaccines: VaccineItem[];
-  onSaved: (p: ProgramSummary, msg: string) => void;
-  onClose: () => void;
-}) {
-  const t = useT();
-  const [name, setName] = useState(program?.name ?? "");
-  const [desc, setDesc] = useState(program?.description ?? "");
-  const [active, setActive] = useState(program?.active ?? true);
-  const [items, setItems] = useState<ProgramItemRow[]>(program?.items ?? []);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [needVersion, setNeedVersion] = useState(false);
-  const [reason, setReason] = useState("");
-  const [checks, setChecks] = useState<Validation[]>([]);
-  const patch = (i: number, p: Partial<ProgramItemRow>) => setItems(items.map((x, k) => (k === i ? { ...x, ...p } : x)));
-  const body = () => ({
-    name,
-    description: desc || null,
-    active,
-    reason: reason.trim() || null,
-    items: items.map((i) => ({ age_days: i.age_days, vaccine_id: i.vaccine_id, route: i.route || null, note: i.note || null })),
-  });
-  // 편집하는 동안 매뉴얼 원칙 점검 (AE 10주령 전, APV 생독은 오일백신 전, EDS 누락 …)
-  useEffect(() => {
-    const h = window.setTimeout(() => {
-      vaccinesApi
-        .checkDraft(token, items.filter((i) => i.vaccine_id).map((i) => ({ age_days: i.age_days, vaccine_id: i.vaccine_id, route: i.route, note: i.note })))
-        .then((r) => setChecks(r.validation))
-        .catch(() => {});
-    }, 300);
-    return () => window.clearTimeout(h);
-  }, [items, token]);
-  const vmap = new Map(vaccines.map((v) => [v.id, v]));
-  const tlItems: AdviceItem[] = items
-    .map((i) => {
-      const v = vmap.get(i.vaccine_id);
-      return { age_days: i.age_days, vaccine_id: i.vaccine_id, vaccine: v?.name ?? i.vaccine ?? "", kind: v?.kind ?? i.kind ?? null, diseases: (v?.components ?? []).map((c) => c.disease), route: i.route, default_route: v?.route ?? null, note: i.note };
-    })
-    .sort((a, b) => a.age_days - b.age_days);
-
-  const save = async (asNew = false) => {
-    setBusy(true);
-    setError(null);
-    try {
-      if (!program) onSaved(await vaccinesApi.createProgram(token, body()), t("프로그램을 만들었습니다"));
-      else if (asNew) onSaved(await vaccinesApi.newVersion(token, program.id, body()), t("새 버전을 만들었습니다. 계군에 적용하려면 계군 화면에서 바꾸세요."));
-      else onSaved(await vaccinesApi.updateProgram(token, program.id, body()), t("저장했습니다"));
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 409) setNeedVersion(true);
-      else setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="fl-sheet-bg" onClick={onClose}>
-      <div className="fl-sheet vx-editor" onClick={(e) => e.stopPropagation()}>
-        <h2>{program ? t("{label} 고치기", { label: program.label }) : t("새 백신 프로그램")}</h2>
-        {program && program.flocks > 0 && <p className="warn">{t("계군 {n}개에 적용된 프로그램입니다. 일정을 바꾸면 새 버전으로 저장됩니다.", { n: program.flocks })}</p>}
-        <label>
-          {t("이름")}
-          <input value={name} onChange={(e) => setName(e.target.value)} disabled={!!program && program.flocks > 0} />
-        </label>
-        <label>
-          {t("설명 (선택)")}
-          <input value={desc} onChange={(e) => setDesc(e.target.value)} />
-        </label>
-        <label className="vx-toggle">
-          <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
-          {t("사용 중 (끄면 새 계군에 고를 수 없음)")}
-        </label>
-        {tlItems.length > 0 && (
-          <div className="vx-editor-tl">
-            <ProgramTimeline items={tlItems} validation={checks} height={170} />
-          </div>
-        )}
-        <ValidationList list={checks} />
-        <fieldset>
-          <legend>{t("접종 일정")}</legend>
-          <div className="vx-items">
-            {items.map((it, i) => (
-              <div key={i} className="vx-item">
-                <div className="vx-age">
-                  <input
-                    inputMode="numeric"
-                    aria-label={t("주령")}
-                    value={Math.floor(it.age_days / 7)}
-                    onChange={(e) => patch(i, { age_days: (Number(e.target.value.replace(/\D/g, "")) || 0) * 7 + (it.age_days % 7) })}
-                  />
-                  <span>{t("주")}</span>
-                  <input
-                    inputMode="numeric"
-                    aria-label={t("일")}
-                    value={it.age_days % 7}
-                    onChange={(e) => patch(i, { age_days: Math.floor(it.age_days / 7) * 7 + Math.min(6, Number(e.target.value.replace(/\D/g, "")) || 0) })}
-                  />
-                  <span>{t("일")}</span>
-                </div>
-                <select value={it.vaccine_id} onChange={(e) => patch(i, { vaccine_id: Number(e.target.value) })} aria-label={t("백신")}>
-                  {vaccines.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.name}
-                    </option>
-                  ))}
-                </select>
-                <select value={it.route ?? ""} onChange={(e) => patch(i, { route: e.target.value || null })} aria-label={t("접종 경로")}>
-                  <option value="">{t("기본 경로")}</option>
-                  {ROUTES.map((r) => (
-                    <option key={r.code} value={r.code}>
-                      {tr(r.label)}
-                    </option>
-                  ))}
-                </select>
-                <input placeholder={t("메모")} value={it.note ?? ""} onChange={(e) => patch(i, { note: e.target.value })} />
-                <button type="button" className="link-btn cs-danger" onClick={() => setItems(items.filter((_, k) => k !== i))}>
-                  {t("빼기")}
-                </button>
-              </div>
-            ))}
-          </div>
-          <button
-            type="button"
-            className="link-btn"
-            disabled={!vaccines.length}
-            onClick={() => setItems([...items, { age_days: (items.length ? items[items.length - 1].age_days : 0) + 7, vaccine_id: vaccines[0]?.id, route: null, note: null }])}
-          >
-            {t("접종 항목 추가")}
-          </button>
-          {!vaccines.length && <p className="cs-muted">{t("먼저 '백신' 탭에서 백신을 등록하세요.")}</p>}
-        </fieldset>
-        {program && (
-          <label>
-            {t("바꾸는 이유 (새 버전 변경 기록에 남음)")}
-            <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t("예: 혈청 모니터링에서 MG 야외감염 확인")} />
-          </label>
-        )}
-        {needVersion && (
-          <div className="cs-callout">
-            {t("계군에 적용된 프로그램이라 일정은 새 버전으로 저장해야 합니다.")}
-            <button type="button" className="cs-primary" onClick={() => save(true)} disabled={busy}>
-              {t("새 버전으로 저장")}
-            </button>
-          </div>
-        )}
-        {error && <p className="warn warn-error">{error}</p>}
-        <div className="cs-actions">
-          <button type="button" onClick={onClose}>
-            {t("취소")}
-          </button>
-          {program && program.flocks > 0 && (
-            <button type="button" onClick={() => save(true)} disabled={busy}>
-              {t("새 버전으로 저장")}
-            </button>
-          )}
-          <button type="button" className="cs-primary" onClick={() => save(false)} disabled={busy || !name.trim()}>
-            {t("저장")}
-          </button>
-        </div>
-      </div>
     </div>
   );
 }
@@ -521,6 +348,7 @@ export default function VaccinesPage() {
   const [lineageId, setLineageId] = useState<number | null>(null);
   const [adviceFlock, setAdviceFlock] = useState<number | null>(null);
   const [adviceKey, setAdviceKey] = useState(0);
+  const [lineageKey, setLineageKey] = useState(0);
   const [q, setQ] = useState("");
   const [toast, setToast] = useState<string | null>(null);
 
@@ -625,11 +453,18 @@ export default function VaccinesPage() {
         {tab === "programs" &&
           (lineageId ? (
             <Lineage
+              key={`${lineageId}-${lineageKey}`}
               token={session.token}
               programId={lineageId}
               onBack={() => openLineage(null)}
               onEdit={async (id) => setEditProgram(await vaccinesApi.program(session.token, id))}
               onAdvise={() => go("advice")}
+              onOpen={(id, m) => {
+                if (m) flash(m);
+                reload();
+                openLineage(id);
+                setLineageKey((k) => k + 1);
+              }}
             />
           ) : (
             <>
@@ -645,7 +480,10 @@ export default function VaccinesPage() {
                   return (
                     <article key={f.name} className={`panel vx-family${f.active ? "" : " is-off"}`}>
                       <button type="button" className="vx-family-main" onClick={() => openLineage(f.latest.id)}>
-                        <span className="vx-family-name">{f.name}</span>
+                        <span className="vx-family-name">
+                          {f.name}
+                          {f.versions.some((v) => v.status === "draft") && <span className="ln-badge is-draft">{t("초안 있음")}</span>}
+                        </span>
                         <span className="cs-muted">
                           {t("버전 {n}개", { n: f.versions.length })} · {t("계군 {n}개 적용", { n: f.flocks })} · {t("접종 {n}회", { n: f.latest.item_count })}
                         </span>
@@ -658,8 +496,9 @@ export default function VaccinesPage() {
                       <ol className="vx-chain">
                         {[...f.versions].reverse().map((v) => (
                           <li key={v.id} className={v.active ? "is-active" : ""}>
-                            <button type="button" onClick={() => openLineage(v.id)} title={v.description ?? ""}>
+                            <button type="button" className={v.status === "draft" ? "is-draft" : ""} onClick={() => openLineage(v.id)} title={v.description ?? ""}>
                               <b>v{v.version}</b>
+                              {v.status === "draft" && <em>{t("초안")}</em>}
                               <span>{v.ref_date ? fmtDate(v.ref_date) : fmtDate(v.created_at)}</span>
                               {v.flocks > 0 && <i>{v.flocks}</i>}
                             </button>
@@ -761,7 +600,7 @@ export default function VaccinesPage() {
         )}
       </div>
       {editProgram && (
-        <ProgramEditor
+        <ProgramWorkbench
           token={session.token}
           program={editProgram === "new" ? null : editProgram}
           vaccines={vaccines.filter((v) => v.active)}
@@ -770,7 +609,9 @@ export default function VaccinesPage() {
             setEditProgram(null);
             flash(m);
             reload();
-            if (lineageId) openLineage(p.id);
+            go("programs");
+            openLineage(p.id);
+            setLineageKey((k) => k + 1);
           }}
         />
       )}
