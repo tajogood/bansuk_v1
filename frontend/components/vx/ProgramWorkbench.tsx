@@ -11,6 +11,7 @@ import { DISEASES, label } from "@/lib/cases";
 import { tr, useT } from "@/lib/i18n";
 import type { AdviceItem, Coverage, DiffRow, ProgramItemRow, ProgramSummary, Validation, VaccineItem } from "@/lib/types";
 import { KINDS, ROUTES, ageWeeks } from "@/lib/vaccines";
+import VaccinePicker, { recDose } from "./VaccinePicker";
 import ProgramTimeline from "./ProgramTimeline";
 import { DiffChips, ValidationList } from "./parts";
 import VaccineInfoCard, { useVaccineInfo } from "./VaccineInfo";
@@ -387,7 +388,9 @@ export default function ProgramWorkbench({
                     <th className="c-vac">{t("백신")}</th>
                     <th className="c-route">{t("경로")}</th>
                     <th className="c-dose">{t("용량")}</th>
-                    <th className="c-grp">{t("묶음")}</th>
+                    <th className="c-grp" title={t("같은 날 한 번에 섞어 접종하거나(혼합) 쌍침·동시 접종하는 항목끼리 같은 글자(A, B…)를 붙입니다. 타임라인에서 같이 움직이고 주사 횟수를 셀 때 한 번으로 셉니다.")}>
+                      {t("같이 접종")}
+                    </th>
                     <th className="c-win">{t("허용 ±일")}</th>
                     <th className="c-opt">{t("조건부")}</th>
                     <th className="c-note">{t("메모")}</th>
@@ -397,6 +400,8 @@ export default function ProgramWorkbench({
                   {sorted.map((r) => {
                     const v = vmap.get(r.vaccine_id);
                     const wl = warnAges.get(r.age_days);
+                    const idx = rows.findIndex((x) => x.key === r.key);
+                    const rd = recDose(v, r.route);
                     return (
                       <tr key={r.key} data-key={r.key} onFocus={() => setInfoKey(r.key)} className={`${sel.has(r.key) ? "is-sel" : ""}${wl ? ` wl-${wl}` : ""}${r.optional ? " is-opt" : ""}`}>
                         <td className="c-sel">
@@ -418,30 +423,18 @@ export default function ProgramWorkbench({
                         </td>
                         <td className="c-vac">
                           <div className="pw-vacrow">
-                          <select
-                            value={r.vaccine_id || ""}
-                            onChange={(e) => {
-                              const id = Number(e.target.value);
-                              patch(r.key, { vaccine_id: id, dose: r.dose || vmap.get(id)?.dose_default || null });
+                          <VaccinePicker
+                            token={token}
+                            vaccines={vaccineOptions}
+                            value={r.vaccine_id}
+                            age={r.age_days}
+                            items={rows.map((x) => ({ age_days: x.age_days, vaccine_id: x.vaccine_id, route: x.route || null, mix_group: x.mix_group || null, optional: !!x.optional, condition: x.condition || null }))}
+                            index={idx}
+                            onPick={(id, dose) => {
+                              patch(r.key, { vaccine_id: id, dose: id === r.vaccine_id ? r.dose : dose ?? recDose(vmap.get(id), null) });
                               showInfo(r.key);
                             }}
-                            aria-label={t("백신")}
-                            className={!r.vaccine_id ? "is-missing" : ""}
-                          >
-                            <option value="">{t("백신 고르기")}</option>
-                            {kindsOrder.map((k) => {
-                              const vs = vaccineOptions.filter((x) => x.kind === k);
-                              return vs.length ? (
-                                <optgroup key={k} label={label(KINDS, k)}>
-                                  {vs.map((x) => (
-                                    <option key={x.id} value={x.id}>
-                                      {x.name}
-                                    </option>
-                                  ))}
-                                </optgroup>
-                              ) : null;
-                            })}
-                          </select>
+                          />
                           {r.vaccine_id ? (
                             <button type="button" className={`pw-info${infoKey === r.key && side === "info" ? " is-on" : ""}`} onClick={() => showInfo(r.key)} title={t("용법·특성 보기")} aria-label={t("용법·특성 보기")}>
                               i
@@ -461,14 +454,19 @@ export default function ProgramWorkbench({
                           </select>
                         </td>
                         <td className="c-dose">
-                          <input value={r.dose ?? ""} onChange={(e) => patch(r.key, { dose: e.target.value })} placeholder={t("예: 0.5 mL")} aria-label={t("용량")} />
+                          <input value={r.dose ?? ""} onChange={(e) => patch(r.key, { dose: e.target.value })} placeholder={rd ? t("추천 {d}", { d: tr(rd) }) : t("예: 0.5 mL")} aria-label={t("용량")} />
+                          {rd && r.dose && r.dose !== rd && r.dose !== tr(rd) && (
+                            <button type="button" className="pw-dosehint" onClick={() => patch(r.key, { dose: tr(rd) })} title={t("추천 용량으로")}>
+                              {t("추천 {d}", { d: tr(rd) })}
+                            </button>
+                          )}
                         </td>
                         <td className="c-grp">
                           <select value={r.mix_group ?? ""} onChange={(e) => patch(r.key, { mix_group: e.target.value || null })} aria-label={t("묶음")} className={r.mix_group ? `g-${r.mix_group}` : ""}>
-                            <option value="">–</option>
+                            <option value="">{t("따로")}</option>
                             {GROUPS.map((g) => (
                               <option key={g} value={g}>
-                                {g}
+                                {t("{g} 묶음", { g })}
                               </option>
                             ))}
                           </select>

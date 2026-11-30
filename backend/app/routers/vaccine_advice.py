@@ -208,6 +208,96 @@ class CheckIn(BaseModel):
     base_program_id: int | None = None  # 주면 그 버전과 비교한 바뀐 곳도 돌려준다
 
 
+class FitIn(BaseModel):
+    items: list[dict] = Field(default_factory=list, max_length=150)
+    index: int | None = None  # 고르는 줄 (items 안 위치). 없으면 새 줄
+    age_days: int = Field(ge=0, le=1200)
+
+
+def _parse_items(vac: dict, raw: list[dict]) -> list[dict]:
+    out = []
+    for it in raw:
+        try:
+            age, vid = int(it.get("age_days")), int(it.get("vaccine_id"))
+        except (TypeError, ValueError):
+            out.append(None)
+            continue
+        d = rules.item_dict(vac.get(vid), age, it.get("route"), it.get("note"), vid)
+        d.update(dose=it.get("dose"), mix_group=(it.get("mix_group") or None), optional=bool(it.get("optional")),
+                 condition=it.get("condition"), window_days=it.get("window_days"))
+        out.append(d)
+    return out
+
+
+@router.post("/programs/vaccine-fit")
+def vaccine_fit(body: FitIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
+    """줄 하나에 넣을 백신 고르기: 백신마다 그 일령에 맞는지(추천·가능·맞지 않음), 이유, 보통 용량.
+
+    - 맞지 않음: 그 백신을 넣으면 엔진 점검에 '위험'·'확인 필요'가 새로 생기거나, 알려진 보통 접종 시기 밖
+    - 추천: 보통 접종 시기 안이거나 빠진 기본 질병을 채우고, 새 경고가 없음
+    - 가능: 그 밖 (시기 정보가 없는 약품 등)
+    """
+    from ..i18n import current_lang
+    from ..services import check_engine
+    from ..services.vaccine_knowledge import typical_dose, typical_range
+
+    en = current_lang() == "en"
+    vac = {v.id: v for v in db.query(Vaccine)}
+    parsed = _parse_items(vac, body.items)
+    others = [it for i, it in enumerate(parsed) if it is not None and i != body.index]
+    rule_list = check_engine.load_checks(db)
+
+    def key(w):
+        return (w["code"], w["text"])
+
+    base = {key(w) for w in check_engine.validate(others, rules=rule_list)}
+    missing = {c["disease"] for c in rules.coverage(others) if c["missing"]}
+    age = body.age_days
+    out = []
+    for v in sorted(vac.values(), key=lambda x: x.name):
+        cand = rules.item_dict(v, age, None, None, v.id)  # 경로는 백신 기본 경로로 본다
+        new = [w for w in check_engine.validate(sorted(others + [cand], key=lambda x: x["age_days"]), rules=rule_list)
+               if key(w) not in base and (not w["ages"] or age in w["ages"])]
+        bad = [w for w in new if w["level"] in ("error", "warn")]
+        why: list[str] = []
+        ranges = typical_range(cand["diseases"], v.kind)
+        in_any = [r for r in ranges if r[1] <= age <= r[2]]
+        # 150일보다 넓은 시기(예: IB 1일령~산란기 내내)는 '언제든'이라 추천 근거로 쓰지 않는다
+        narrow_in = [r for r in in_any if r[2] - r[1] <= 150]
+        outside = [r for r in ranges if r not in in_any]
+        fills = sorted(set(cand["diseases"]) & missing)
+
+        def rng(d, lo, hi, ok):
+            if en:
+                return f"{rules.dname(d)} day {lo}–{hi}" + (" ✓" if ok else " usually")
+            return f"{rules.dname(d)} {lo}~{hi}일령" + (" 안" if ok else "이 보통")
+
+        if bad:
+            status = "off"
+        elif ranges and not in_any:  # 혼합백신은 성분 하나라도 시기 안이면 맞지 않음으로 보지 않는다
+            status = "off"
+        elif narrow_in or fills:
+            status = "good"
+        else:
+            status = "ok"
+        if status == "off" and not bad:
+            why += [rng(d, lo, hi, False) for d, lo, hi in outside]
+        if status == "good":
+            if fills:
+                why.append(("Fills missing " if en else "빠진 질병 채움: ") + "·".join(rules.dname(d) for d in fills))
+            why += [rng(d, lo, hi, True) for d, lo, hi in narrow_in]
+        if status != "off":
+            why += [rng(d, lo, hi, False) for d, lo, hi in outside]
+        for w in bad[:2]:
+            why.insert(0, w.get("rule") or w["text"])
+        dose = (v.dose_default, "반석 기본 용량" if not en else "Bansuk default") if v.dose_default else typical_dose(v.kind, cand["route"] or v.route, cand["diseases"], en)
+        out.append({"vaccine_id": v.id, "status": status, "reasons": why[:3], "level": bad[0]["level"] if bad else None,
+                    "dose": dose[0] if dose else None, "dose_note": dose[1] if dose else None})
+    rank = {"good": 0, "ok": 1, "off": 2}
+    out.sort(key=lambda x: rank[x["status"]])
+    return {"age_days": age, "vaccines": out}
+
+
 @router.post("/programs/check")
 def check_draft(body: CheckIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
     """편집 중인 일정 검증 (저장 전)."""

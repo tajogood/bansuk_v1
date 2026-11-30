@@ -404,6 +404,7 @@ export type AdviceSignal = { code: string; disease: string | null; level: string
 export type AdviceAction = { type: "add" | "move" | "route" | "replace" | "note" | "remove"; index?: number; age_days?: number; to_age?: number; route?: string; note?: string; vaccine_id?: number; vaccine?: string };
 export type AdviceSuggestion = { id: string; rule: string; title: string; reason: string; severity: "high" | "medium" | "info"; action: AdviceAction; evidence: string[]; applicable: boolean; missing_vaccine: string | null };
 export type Validation = { code: string; level: "error" | "warn" | "info"; text: string; ages: number[]; rule_id?: number | null; rule?: string | null; source?: string | null };
+export type VaccineFit = { vaccine_id: number; status: "good" | "ok" | "off"; reasons: string[]; level: "error" | "warn" | null; dose: string | null; dose_note: string | null };
 export type MatchSpec = { diseases?: string[]; kind?: string; keywords?: string[]; min_age?: number; max_age?: number };
 export type EngineRule = {
   id: number; code: string; kind: "check" | "suggest" | "setting"; template: string; template_label: string; source: "manual" | "general" | "bansuk"; level: "error" | "warn" | "info";

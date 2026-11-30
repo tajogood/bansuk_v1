@@ -329,3 +329,25 @@ def typical_range(diseases: list[str], kind: str | None) -> list[tuple[str, int,
         if k and k.get("ages"):
             out.append((d, k["ages"][0], k["ages"][1]))
     return out
+
+
+def typical_dose(kind: str | None, route: str | None, diseases: list[str] | None = None, en: bool = False) -> tuple[str, str] | None:
+    """보통 쓰는 1수당 용량 (값, 설명). 제품 설명서가 우선. 약품은 제품마다 달라 비워 둔다."""
+    r = route or ""
+
+    def P(v: str, ko: str, eng: str) -> tuple[str, str]:
+        return (v.replace("1수분", "1 dose") if en else v, eng if en else ko)
+
+    if kind == "inactivated":
+        return P("0.5 mL", "오일 사독 보통 0.5 mL/수 (제품에 따라 0.3~0.5 mL)", "Oil vaccines usually 0.5 mL/bird (0.3–0.5 mL by product)")
+    if kind in ("live", "vector"):
+        if "marek" in (diseases or []) and r.startswith("injection"):
+            return P("0.2 mL", "마렉 피하 주사 보통 0.2 mL/수 (1수분)", "Marek's SC usually 0.2 mL/bird (1 dose)")
+        if r == "wing_web":
+            return P("1수분", "익막 천자 쌍침 1회 (1수분)", "One double-needle stab (1 dose)")
+        if r == "eye_drop":
+            return P("1수분", "점안 1방울 (1수분, 약 0.03 mL)", "One drop (1 dose, about 0.03 mL)")
+        if r in ("spray", "drinking", "nasal"):
+            return P("1수분", "1수당 1수분 (계군 수수만큼 희석)", "1 dose per bird (dilute for the flock size)")
+        return P("1수분", "1수당 1수분", "1 dose per bird")
+    return None

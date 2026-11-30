@@ -186,3 +186,25 @@ def test_vaccine_info(client):
     # 55일령 EDS가 있어도 105일령 EDS가 있으면 경고가 없어야 한다 (예전 오경고)
     chk = c.post("/api/programs/check", headers=h, json={"items": [{"age_days": 55, "vaccine_id": v["oil"]}, {"age_days": 105, "vaccine_id": v["oil"]}]}).json()
     assert "eds_required" not in {w["code"] for w in chk["validation"]}
+
+
+def test_vaccine_fit(client):
+    c, h = client, client.h
+    v = catalog(c)
+    ae = vac(c, "AE 생독", "live", "drinking", ["ae"])
+    mk = vac(c, "마렉", "live", "injection_sc", ["marek"])
+    items = [{"age_days": 7, "vaccine_id": v["nd"]}, {"age_days": 50, "vaccine_id": v["ib"]}]
+    r = c.post("/api/programs/vaccine-fit", headers=h, json={"items": items, "index": 1, "age_days": 50}).json()
+    by = {x["vaccine_id"]: x for x in r["vaccines"]}
+    assert by[ae]["status"] == "off" and by[ae]["reasons"]  # AE 70일령 전
+    assert by[mk]["status"] == "off"  # 마렉은 1일령
+    assert by[v["oil"]]["dose"] == "0.5 mL" and by[mk]["dose"] == "0.2 mL"
+    assert r["vaccines"][0]["status"] == "good"
+    r1 = c.post("/api/programs/vaccine-fit", headers=h, json={"items": items, "index": None, "age_days": 0}).json()
+    m = next(x for x in r1["vaccines"] if x["vaccine_id"] == mk)
+    assert m["status"] == "good" and any("빠진" in x for x in m["reasons"])
+    c.put(f"/api/vaccines/{v['oil']}", headers=h, json={"name": "ND+IB+EDS 사독", "kind": "inactivated", "route": "injection_im",
+                                                      "components": [{"disease": d} for d in ("nd", "ib", "eds")], "dose_default": "0.3 mL"})
+    r2 = c.post("/api/programs/vaccine-fit", headers=h, json={"items": items, "age_days": 105}).json()
+    o = next(x for x in r2["vaccines"] if x["vaccine_id"] == v["oil"])
+    assert o["dose"] == "0.3 mL" and o["status"] == "good"

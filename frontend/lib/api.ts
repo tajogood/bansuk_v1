@@ -51,7 +51,7 @@ import type {
   QueryResult,
   Session,
   SessionUser,
-  Widget, EngineRules, RuleChange, RulePreview } from "./types";
+  Widget, EngineRules, RuleChange, RulePreview, VaccineFit } from "./types";
 import { storedLang, tr } from "./i18n";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -354,6 +354,8 @@ export const vaccinesApi = {
   advicePreview: (t: string, b: AdviceBody) => request<{ items: AdviceItem[]; validation: Validation[]; diff: DiffRow[]; applied: string[] }>("/api/vaccine-advice/preview", json("POST", b), t),
   adviceApply: (t: string, b: AdviceBody & { reason?: string | null; name?: string | null; assign?: boolean }) =>
     request<{ program: { id: number; label: string; version: number }; applied: string[]; assigned: boolean }>("/api/vaccine-advice/apply", json("POST", b), t),
+  vaccineFit: (t: string, b: { items: Partial<ProgramItemRow>[]; index: number | null; age_days: number }) =>
+    request<{ age_days: number; vaccines: VaccineFit[] }>("/api/programs/vaccine-fit", json("POST", b), t),
   checkDraft: (t: string, items: Partial<ProgramItemRow>[], baseProgramId?: number | null) =>
     request<{ validation: Validation[]; coverage: Coverage[]; diff?: DiffRow[] }>("/api/programs/check", json("POST", { items, base_program_id: baseProgramId ?? null }), t),
   lineage: (t: string, id: number) => request<{ name: string; versions: LineageVersion[] }>(`/api/programs/${id}/lineage`, {}, t),
