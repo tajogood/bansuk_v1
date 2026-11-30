@@ -46,10 +46,27 @@ class VaccineIn(BaseModel):
     components: list[Component] = Field(min_length=1, max_length=10)
     note: str | None = Field(default=None, max_length=2000)
     active: bool = True
+    dose_default: str | None = Field(default=None, max_length=40)
+    usage_note: str | None = Field(default=None, max_length=3000)
+    traits_note: str | None = Field(default=None, max_length=3000)
 
 
 def _vaccine_dict(v: Vaccine) -> dict:
-    return {"id": v.id, "name": v.name, "maker": v.maker, "kind": v.kind, "route": v.route, "components": v.components or [], "note": v.note, "active": v.active}
+    return {"id": v.id, "name": v.name, "maker": v.maker, "kind": v.kind, "route": v.route, "components": v.components or [], "note": v.note, "active": v.active,
+            "dose_default": v.dose_default, "usage_note": v.usage_note, "traits_note": v.traits_note}
+
+
+@router.get("/vaccines/{vaccine_id}/info")
+def vaccine_info(vaccine_id: int, route: Route | None = None, age: int | None = None, _: User = Depends(_bansuk), db: Session = Depends(get_db)):
+    """알려진 용법·특성 (항원·균주·종류·경로별 일반 정보 + 반석 메모 + 쓰이는 프로그램)."""
+    from ..i18n import current_lang
+    from ..services import vaccine_knowledge as kb
+    from .vaccine_advice import offers_of
+
+    v = db.get(Vaccine, vaccine_id)
+    if not v:
+        raise HTTPException(404, "백신을 찾을 수 없습니다")
+    return {**kb.info(db, v, en=current_lang() == "en", route=route, age=age), "offers": offers_of(db).get(v.id, [])}
 
 
 @router.get("/vaccines")

@@ -13,6 +13,7 @@ import type { AdviceItem, Coverage, DiffRow, ProgramItemRow, ProgramSummary, Val
 import { KINDS, ROUTES, ageWeeks } from "@/lib/vaccines";
 import ProgramTimeline from "./ProgramTimeline";
 import { DiffChips, ValidationList } from "./parts";
+import VaccineInfoCard, { useVaccineInfo } from "./VaccineInfo";
 
 type Row = ProgramItemRow & { key: string };
 let seq = 0;
@@ -54,7 +55,8 @@ export default function ProgramWorkbench({
   const [future, setFuture] = useState<Row[][]>([]);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [checks, setChecks] = useState<{ validation: Validation[]; coverage: Coverage[]; diff: DiffRow[] }>({ validation: program?.validation ?? [], coverage: program?.coverage ?? [], diff: [] });
-  const [side, setSide] = useState<"check" | "coverage" | "diff">("check");
+  const [side, setSide] = useState<"check" | "coverage" | "diff" | "info">("check");
+  const [infoKey, setInfoKey] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [retire, setRetire] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -64,6 +66,12 @@ export default function ProgramWorkbench({
   const tableRef = useRef<HTMLDivElement>(null);
 
   const vmap = useMemo(() => new Map(vaccines.map((v) => [v.id, v])), [vaccines]);
+  const infoRow = rows.find((r) => r.key === infoKey) ?? null;
+  const info = useVaccineInfo(token, infoRow?.vaccine_id || null, infoRow ? infoRow.route || vmap.get(infoRow.vaccine_id)?.route : null, infoRow?.age_days ?? null);
+  const showInfo = (key: string) => {
+    setInfoKey(key);
+    setSide("info");
+  };
   const original = useMemo(() => JSON.stringify(payload(toRows(program?.items))), [program]);
   const dirty = JSON.stringify(payload(rows)) !== original;
   const metaDirty = (program?.name ?? "") !== name || (program?.description ?? "") !== (desc || "") || (program?.active ?? true) !== active || (program?.farm_id ?? null) !== farmId;
@@ -272,6 +280,7 @@ export default function ProgramWorkbench({
               }}
               onSelect={(i, additive) => {
                 const key = sorted[i].key;
+                if (!additive) showInfo(key);
                 setSel((s) => {
                   const n = new Set(additive ? s : []);
                   if (additive && s.has(key)) n.delete(key);
@@ -389,7 +398,7 @@ export default function ProgramWorkbench({
                     const v = vmap.get(r.vaccine_id);
                     const wl = warnAges.get(r.age_days);
                     return (
-                      <tr key={r.key} data-key={r.key} className={`${sel.has(r.key) ? "is-sel" : ""}${wl ? ` wl-${wl}` : ""}${r.optional ? " is-opt" : ""}`}>
+                      <tr key={r.key} data-key={r.key} onFocus={() => setInfoKey(r.key)} className={`${sel.has(r.key) ? "is-sel" : ""}${wl ? ` wl-${wl}` : ""}${r.optional ? " is-opt" : ""}`}>
                         <td className="c-sel">
                           <input
                             type="checkbox"
@@ -408,7 +417,17 @@ export default function ProgramWorkbench({
                           <small>{ageWeeks(r.age_days)}</small>
                         </td>
                         <td className="c-vac">
-                          <select value={r.vaccine_id || ""} onChange={(e) => patch(r.key, { vaccine_id: Number(e.target.value) })} aria-label={t("백신")} className={!r.vaccine_id ? "is-missing" : ""}>
+                          <div className="pw-vacrow">
+                          <select
+                            value={r.vaccine_id || ""}
+                            onChange={(e) => {
+                              const id = Number(e.target.value);
+                              patch(r.key, { vaccine_id: id, dose: r.dose || vmap.get(id)?.dose_default || null });
+                              showInfo(r.key);
+                            }}
+                            aria-label={t("백신")}
+                            className={!r.vaccine_id ? "is-missing" : ""}
+                          >
                             <option value="">{t("백신 고르기")}</option>
                             {kindsOrder.map((k) => {
                               const vs = vaccineOptions.filter((x) => x.kind === k);
@@ -423,6 +442,12 @@ export default function ProgramWorkbench({
                               ) : null;
                             })}
                           </select>
+                          {r.vaccine_id ? (
+                            <button type="button" className={`pw-info${infoKey === r.key && side === "info" ? " is-on" : ""}`} onClick={() => showInfo(r.key)} title={t("용법·특성 보기")} aria-label={t("용법·특성 보기")}>
+                              i
+                            </button>
+                          ) : null}
+                          </div>
                           {v && <small>{v.components.map((c) => label(DISEASES, c.disease)).join(" · ")}</small>}
                         </td>
                         <td className="c-route">
@@ -481,7 +506,24 @@ export default function ProgramWorkbench({
             <button type="button" aria-pressed={side === "diff"} onClick={() => setSide("diff")}>
               {t("바뀐 곳")} {checks.diff.length > 0 && <b>{checks.diff.length}</b>}
             </button>
+            <button type="button" aria-pressed={side === "info"} onClick={() => setSide("info")}>
+              {t("백신 정보")}
+            </button>
           </div>
+          {side === "info" && (
+            <div className="pw-sidebody">
+              {infoRow?.vaccine_id ? (
+                <>
+                  <p className="cs-muted pw-hint">
+                    {t("{d}일령 줄", { d: infoRow.age_days })} · {ageWeeks(infoRow.age_days)}
+                  </p>
+                  <VaccineInfoCard info={info} compact />
+                </>
+              ) : (
+                <p className="cs-empty">{t("표에서 줄을 누르거나 타임라인 점을 누르면 그 백신의 용법·특성이 여기 나옵니다.")}</p>
+              )}
+            </div>
+          )}
           {side === "check" && (
             <div className="pw-sidebody">
               <p className="cs-muted pw-hint">{t("매뉴얼과 산란계 백신 일반 원칙으로 계속 점검합니다. 항목을 누르면 해당 줄을 고릅니다.")}</p>

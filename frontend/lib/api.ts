@@ -31,6 +31,7 @@ import type {
   Coverage,
   ProgramHistory,
   CompareSide,
+  VaccineInfo,
   ProgramSummary,
   ProgramItemRow,
   FlockVaccination,
@@ -365,6 +366,10 @@ export const vaccinesApi = {
   suppliers: (t: string) => request<{ suppliers: Supplier[] }>("/api/vaccine-suppliers", {}, t),
   saveSupplier: (t: string, b: Omit<Supplier, "id" | "offers">, id?: number) =>
     request<Supplier>(id ? `/api/vaccine-suppliers/${id}` : "/api/vaccine-suppliers", json(id ? "PUT" : "POST", b), t),
+  vaccineInfo: (t: string, id: number, q: { route?: string | null; age?: number | null } = {}) => {
+    const qs = new URLSearchParams(Object.entries(q).filter(([, v]) => v != null && v !== "").map(([k, v]) => [k, String(v)]));
+    return request<VaccineInfo>(`/api/vaccines/${id}/info?${qs}`, {}, t);
+  },
   setOffers: (t: string, vaccineId: number, offers: VaccineOffer[]) =>
     request<{ offers: VaccineOffer[] }>(`/api/vaccines/${vaccineId}/offers`, json("PUT", offers.map((o) => ({ supplier_id: o.supplier_id, unit: o.unit || null, price: o.price ?? null, note: o.note || null }))), t),
 };

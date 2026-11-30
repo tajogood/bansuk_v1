@@ -707,6 +707,17 @@ def validate(items: list[dict]) -> list[dict]:
             warn("many_injections", "info", f"{age}일령 주사가 {units}번입니다. 섞을 수 있는 것은 묶음으로 표시하고, 따로 놓으면 스트레스를 줄일 계획을 세우세요",
                  f"{units} separate injections on day {age}. Group what can be mixed, or plan to reduce stress", [age])
 
+    # --- 보통 접종 시기를 벗어남 (시기가 분명한 항원만) ---
+    from .vaccine_knowledge import ANTIGEN as KB
+
+    for it in items:
+        for d in ("marek", "coccidiosis", "eds"):
+            k = KB.get((d, it["kind"] or ""))
+            if d in it["diseases"] and k and not (k["ages"][0] <= it["age_days"] <= k["ages"][1]):
+                desc = k["ages"][2]
+                warn(f"timing_{d}", "info", f"{it['age_days']}일령 {it['vaccine']}: {dname(d)}은 보통 {desc[0]}에 접종합니다",
+                     f"Day {it['age_days']} {it['vaccine']}: {dname(d)} is usually given {desc[1].lower()}", [it["age_days"]])
+
     # --- LPAI 횟수 ---
     lpai = [it["age_days"] for it in items if _has(it, "lpai", "inactivated")]
     if 0 < len(lpai) < 3:

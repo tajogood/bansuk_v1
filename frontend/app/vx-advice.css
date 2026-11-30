@@ -414,3 +414,43 @@ body.bs-on .pw-overlay { background: var(--bs-canvas-paint, var(--bs-canvas)); }
 }
 .pw-grid input::placeholder { color: var(--bs-ink-3); opacity: 0.55; }
 .pw-main > .panel { min-width: 0; }
+
+/* ---------- 백신 정보 ---------- */
+.vi-card { display: flex; flex-direction: column; gap: 10px; font-size: 13px; color: var(--bs-ink-2); }
+.vi-head { display: flex; gap: 10px; align-items: flex-start; }
+.vi-head strong { display: block; font-size: 16px; color: var(--bs-ink); }
+.vi-head .cs-muted { font-size: 12px; }
+.vi-dot { flex: none; width: 14px; height: 14px; margin-top: 4px; border-radius: 50%; }
+.vi-comps { display: flex; flex-wrap: wrap; gap: 5px; }
+.vi-comps span { padding: 2px 9px; border-radius: 999px; background: var(--bs-line-2); font-size: 12px; font-weight: 700; color: var(--bs-ink-2); }
+.vi-timing { margin: 0; padding: 8px 11px; border-radius: 10px; font-size: 12.5px; font-weight: 600; line-height: 1.45; }
+.vi-timing.is-ok { background: var(--bs-barn-soft); color: var(--bs-barn); }
+.vi-timing.is-off { background: var(--bs-yolk-soft); color: var(--bs-warn); }
+.vi-sec { padding-top: 10px; border-top: 1px solid var(--bs-line-2); }
+.vi-sec h4 { margin: 0 0 6px; font-size: 13.5px; color: var(--bs-ink); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.vi-sec h4 em { font-style: normal; font-size: 11.5px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--bs-line-2); color: var(--bs-ink-2); }
+.vi-sec h5 { margin: 8px 0 3px; font-size: 11.5px; font-weight: 800; color: var(--bs-ink-3); letter-spacing: 0.02em; }
+.vi-sec h5.is-warn { color: var(--bs-warn); }
+.vi-sec ul { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 3px; line-height: 1.5; }
+.vi-sec ul.is-warn li::marker { color: var(--bs-yolk); }
+.vi-sec p { margin: 0 0 4px; line-height: 1.5; }
+.vi-bansuk { border-top: 0; padding: 10px 12px; border-radius: 12px; background: var(--bs-barn-soft); }
+.vi-bansuk b { margin-right: 6px; color: var(--bs-barn); }
+.vi-progs { list-style: none; padding: 0 !important; }
+.vi-progs li { display: flex; flex-direction: column; }
+.vi-offer { font-weight: 600; }
+.vi-disc { margin: 4px 0 0; font-size: 11.5px; color: var(--bs-ink-3); }
+.vi-card.is-compact .vi-head strong { font-size: 15px; }
+.pw-vacrow { display: flex; gap: 6px; align-items: center; }
+.pw-vacrow select { flex: 1; min-width: 0; }
+.pw-info { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--bs-line); background: var(--bs-surface-solid, #fff); color: var(--bs-ink-2); font: italic 800 13px Georgia, serif; cursor: pointer; }
+.pw-info:hover, .pw-info.is-on { border-color: var(--bs-barn); background: var(--bs-barn); color: #fff; }
+.pw-sidetabs button { padding: 0 6px; font-size: 13px; }
+.fl-sheet.vx-vsheet { max-width: 1060px; width: min(1060px, 96vw); }
+.vx-vsheet .vx-vsheet-grid { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 20px; align-items: start; }
+.vx-vsheet-grid > div > :first-child { margin-top: 0; }
+.vx-vsheet-info { position: sticky; top: 0; max-height: 78vh; overflow-y: auto; padding: 14px; border-radius: 16px; background: var(--bs-line-2, #f1f4f1); }
+.vx-vsheet-info h3 { margin: 0 0 10px; font-size: 14px; }
+.fl-sheet:not(.vx-vsheet) .vx-vsheet-grid { display: block; }
+@media (max-width: 900px) { .vx-vsheet .vx-vsheet-grid { grid-template-columns: 1fr; } }
+.fl-sheet textarea { width: 100%; min-height: 64px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--bs-line, #dde3dd); background: var(--bs-surface-solid, #fff); font: inherit; font-size: 14px; color: var(--bs-ink, #1b2a22); resize: vertical; }

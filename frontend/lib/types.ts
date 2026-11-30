@@ -382,7 +382,18 @@ export type ImportBatchItem = {
 // ---------- 백신 프로그램 ----------
 export type VaccineComponent = { disease: string; strain?: string | null };
 export type VaccineOffer = { supplier_id: number; supplier?: string; phone?: string | null; active?: boolean; unit: string | null; price: number | null; note: string | null };
-export type VaccineItem = { id: number; name: string; maker: string | null; kind: string; route: string; components: VaccineComponent[]; note: string | null; active: boolean; offers?: VaccineOffer[] };
+export type VaccineItem = {
+  id: number; name: string; maker: string | null; kind: string; route: string; components: VaccineComponent[]; note: string | null; active: boolean; offers?: VaccineOffer[];
+  dose_default?: string | null; usage_note?: string | null; traits_note?: string | null;
+};
+export type VaccineInfoSection = { disease: string; label: string; strain: string | null; traits: string[]; usage: string[]; cautions: string[]; typical?: { from: number; to: number; text: string } };
+export type VaccineInfo = {
+  id: number; name: string; kind: string; route: string; maker: string | null; components: VaccineComponent[];
+  bansuk: { dose: string | null; usage: string | null; traits: string | null; note: string | null };
+  sections: VaccineInfoSection[]; handling: string[]; route_guide: { route: string | null; steps: string[] };
+  timing: { age: number; ok: boolean; notes: string[] } | null; programs: { label: string; ages: number[] }[];
+  known: boolean; disclaimer: string; offers: VaccineOffer[];
+};
 export type Supplier = { id: number; name: string; contact: string | null; phone: string | null; region: string | null; note: string | null; active: boolean; offers: number };
 export type ChangeLog = { rule: string; id?: string; text: string; reason?: string | null; evidence?: string[] };
 export type AdviceItem = {

@@ -476,6 +476,10 @@ class Vaccine(Base):
     components: Mapped[list] = mapped_column(JSON, default=list)  # [{"disease": "nd", "strain": "La Sota"}]
     note: Mapped[str | None] = mapped_column(Text)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # 반석이 제품마다 적는 정보 (일반 지식보다 먼저 보여 줌)
+    dose_default: Mapped[str | None] = mapped_column(String(40))  # 기본 용량 (예: 0.5 mL, 1수분)
+    usage_note: Mapped[str | None] = mapped_column(Text)  # 용법 (희석·투여 방법)
+    traits_note: Mapped[str | None] = mapped_column(Text)  # 특성 (균주·면역 형성·주의)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
 
 

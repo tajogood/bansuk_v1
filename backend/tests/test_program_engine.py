@@ -161,3 +161,25 @@ def test_optional_items_and_baseline(client):
     assert ilt["status"] == "optional" and ilt["condition"] == "ILT 국내 유행 시"  # 5일령이 지났어도 밀림 아님
     due = c.get("/api/vaccination/due?days=30", headers=h).json()["items"]
     assert all(d["vaccine"]["name"] != "ILT" for d in due)
+
+
+def test_vaccine_info(client):
+    c, h = client, client.h
+    v = catalog(c)
+    tia = c.get(f"/api/vaccines/{v['tia']}/info", headers=h).json()
+    assert tia["known"] and any("이오노포어" in x for s in tia["sections"] for x in s["cautions"])
+    ilt = c.get(f"/api/vaccines/{v['ilt']}/info?age=10&route=eye_drop", headers=h).json()
+    assert ilt["route_guide"]["route"] == "eye_drop" and ilt["route_guide"]["steps"]
+    assert ilt["timing"]["ok"] is False and ilt["handling"]
+    oil = c.get(f"/api/vaccines/{v['oil']}/info?age=105", headers=h).json()
+    assert {s["disease"] for s in oil["sections"]} == {"nd", "ib", "eds"} and oil["timing"]["ok"]
+    assert any("병원" in x for x in oil["handling"])  # 오일 백신 자가 주사 주의
+    en = c.get(f"/api/vaccines/{v['ilt']}/info", headers={**h, "Accept-Language": "en"}).json()
+    assert en["sections"][0]["traits"][0].startswith("Chick-embryo")
+    # 반석 메모
+    r = c.put(f"/api/vaccines/{v['ilt']}", headers=h, json={"name": "ILT", "kind": "live", "route": "eye_drop", "components": [{"disease": "ilt"}],
+                                                           "dose_default": "1수분", "usage_note": "전용 희석액 30 mL"})
+    assert r.json()["dose_default"] == "1수분"
+    assert c.get(f"/api/vaccines/{v['ilt']}/info", headers=h).json()["bansuk"]["usage"] == "전용 희석액 30 mL"
+    chk = c.post("/api/programs/check", headers=h, json={"items": [{"age_days": 60, "vaccine_id": v["oil"]}]}).json()
+    assert "timing_eds" in {w["code"] for w in chk["validation"]}

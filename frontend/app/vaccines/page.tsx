@@ -14,6 +14,7 @@ import AdviceWorkbench from "@/components/vx/AdviceWorkbench";
 import Lineage from "@/components/vx/Lineage";
 import ProgramWorkbench from "@/components/vx/ProgramWorkbench";
 import Signals from "@/components/vx/Signals";
+import VaccineInfoCard, { clearVaccineInfoCache, useVaccineInfo } from "@/components/vx/VaccineInfo";
 import { fmtDate } from "@/components/vx/parts";
 import { KINDS, ROUTES, SCHEDULE_STATUS, ageWeeks, diseasesText } from "@/lib/vaccines";
 import "../cases.css";
@@ -148,12 +149,20 @@ function VaccineEditor({ token, vaccine, suppliers, onSaved, onClose }: { token:
   const [note, setNote] = useState(vaccine?.note ?? "");
   const [active, setActive] = useState(vaccine?.active ?? true);
   const [offers, setOffers] = useState<VaccineOffer[]>(vaccine?.offers ?? []);
+  const [dose, setDose] = useState(vaccine?.dose_default ?? "");
+  const [usage, setUsage] = useState(vaccine?.usage_note ?? "");
+  const [traits, setTraits] = useState(vaccine?.traits_note ?? "");
   const [error, setError] = useState<string | null>(null);
+  const info = useVaccineInfo(token, vaccine?.id ?? null);
   const save = async () => {
     setError(null);
-    const body = { name, maker: maker || null, kind, route, components: comps.filter((c) => c.disease).map((c) => ({ disease: c.disease, strain: c.strain || null })), note: note || null, active };
+    const body = {
+      name, maker: maker || null, kind, route, components: comps.filter((c) => c.disease).map((c) => ({ disease: c.disease, strain: c.strain || null })), note: note || null, active,
+      dose_default: dose || null, usage_note: usage || null, traits_note: traits || null,
+    };
     try {
       const saved = vaccine ? await vaccinesApi.updateVaccine(token, vaccine.id, body) : await vaccinesApi.createVaccine(token, body);
+      clearVaccineInfoCache();
       await vaccinesApi.setOffers(token, saved.id, offers.filter((o) => o.supplier_id));
       onSaved(t("백신을 저장했습니다"));
     } catch (e) {
@@ -162,7 +171,9 @@ function VaccineEditor({ token, vaccine, suppliers, onSaved, onClose }: { token:
   };
   return (
     <div className="fl-sheet-bg" onClick={onClose}>
-      <div className="fl-sheet" onClick={(e) => e.stopPropagation()}>
+      <div className={`fl-sheet${vaccine ? " vx-vsheet" : ""}`} onClick={(e) => e.stopPropagation()}>
+        <div className="vx-vsheet-grid">
+        <div>
         <h2>{vaccine ? t("백신 고치기") : t("백신 등록")}</h2>
         <label>
           {t("제품명")}
@@ -220,6 +231,21 @@ function VaccineEditor({ token, vaccine, suppliers, onSaved, onClose }: { token:
           <input value={note} onChange={(e) => setNote(e.target.value)} />
         </label>
         <fieldset>
+          <legend>{t("반석 메모 (편집기 백신 정보에 먼저 보임)")}</legend>
+          <label>
+            {t("기본 용량 (항목에 자동 입력)")}
+            <input value={dose} onChange={(e) => setDose(e.target.value)} placeholder={t("예: 0.5 mL, 1수분")} />
+          </label>
+          <label>
+            {t("용법 (희석·투여 방법)")}
+            <textarea rows={2} value={usage} onChange={(e) => setUsage(e.target.value)} placeholder={t("예: 전용 희석액 30 mL에 녹여 1,000수 점안")} />
+          </label>
+          <label>
+            {t("특성 (균주·면역·주의)")}
+            <textarea rows={2} value={traits} onChange={(e) => setTraits(e.target.value)} />
+          </label>
+        </fieldset>
+        <fieldset>
           <legend>{t("판매처·단가")}</legend>
           {!suppliers.length && <p className="cs-muted">{t("먼저 오른쪽 '판매처'에서 판매처를 등록하세요.")}</p>}
           {offers.map((o, i) => (
@@ -262,6 +288,14 @@ function VaccineEditor({ token, vaccine, suppliers, onSaved, onClose }: { token:
           <button type="button" className="cs-primary" onClick={save} disabled={!name.trim()}>
             {t("저장")}
           </button>
+        </div>
+        </div>
+        {vaccine && (
+          <aside className="vx-vsheet-info">
+            <h3>{t("알려진 용법·특성")}</h3>
+            <VaccineInfoCard info={info} />
+          </aside>
+        )}
         </div>
       </div>
     </div>
