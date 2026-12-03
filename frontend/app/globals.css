@@ -1263,3 +1263,32 @@ main:has(.auth) { max-width: none; }
 .cb-edit small { flex-basis: 100%; color: var(--ink-2, #6b746f); font-size: 12.5px; }
 .entered-by { font-size: 12.5px; color: var(--ink-2, #6b746f); padding: 8px 4px; list-style: none; }
 .house.is-off { opacity: 0.55; cursor: default; }
+
+/* ---------- v3.1 휴대폰 화면: 회색 바탕 위에 흰 묶음 목록 ---------- */
+body:not(.bs-on):has(.home) { background: #f3f4f1; }
+.home .date-step { background: #fff; border: 1px solid var(--line); border-radius: 12px; margin: 4px 0 12px; }
+.home .date-step button { font-size: 26px; }
+.home .tabs { background: #e6eae4; border-radius: 12px; padding: 3px; gap: 2px; }
+.home .tabs button, .home .tabs .tab-link { border-radius: 9px; font-size: 16px; }
+.home .tabs button[aria-selected="true"] { box-shadow: 0 1px 2px rgba(15, 30, 24, 0.1), 0 0 0 1px rgba(15, 30, 24, 0.05); }
+.home .progress { margin: 6px 2px 12px; }
+.home .progress-bar { height: 6px; background: #e1e5df; }
+.home .houses { border: 1px solid var(--line); border-radius: 14px; background: #fff; overflow: hidden; }
+.home .houses li:last-child .house { border-bottom: 0; }
+.home .house { min-height: 70px; padding: 12px 16px; border-bottom-color: #edf0eb; }
+.home .house-name { font-size: 19px; }
+.home .house-meta { font-size: 13.5px; color: var(--ink-3); margin-top: 1px; }
+.home .house:not(.is-done):not(.is-off):not(.is-queued) .house-status {
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: #e5efe9;
+  color: #17614a;
+  font-size: 15px;
+}
+.home .house.is-done .house-status b { font-size: 18px; font-weight: 700; }
+.home .house-status i { width: 24px; height: 24px; font-size: 13px; background: #17614a; }
+.home .house.is-off { background: #fafbf9; }
+.home .house.is-off .house-name { color: var(--ink-3); }
+.home .home-cta { background: linear-gradient(to top, #f3f4f1 70%, rgba(243, 244, 241, 0)); }
+.home .home-cta .btn-primary { border-radius: 12px; min-height: 58px; }
+.home .view-switch { border-radius: 8px; }

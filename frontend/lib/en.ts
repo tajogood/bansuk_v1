@@ -2031,4 +2031,9 @@ export const EN: Record<string, string> = {
   "살충제": "Insecticide",
   "영양제": "Supplement",
   "수당": "Per bird",
+  "모바일 화면으로 보기": "Switch to mobile view",
+  "최근 7일 요약": "Last 7 days summary",
+  "아래 추이 그래프로 보기": "Show in the trend chart",
+  "선이나 이름에 마우스를 올리면 그 동만 강조됩니다": "Hover a line or name to highlight that house",
+  "요약 기준 {a} ~ {b}": "Summary {a} – {b}",
 };

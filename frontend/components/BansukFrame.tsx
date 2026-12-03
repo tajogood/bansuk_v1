@@ -241,6 +241,12 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
             </div>
           ))}
         </nav>
+        {farmPc && (
+          <button type="button" className="bs-viewbtn" onClick={() => setViewMode("mobile")}>
+            <Icon name="phone" />
+            {t("모바일 화면으로 보기")}
+          </button>
+        )}
         <div className="bs-user">
           <span className="bs-avatar" aria-hidden>{s.user.name.slice(0, 1)}</span>
           <div className="bs-user-id">
@@ -278,14 +284,6 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
         </div>
       </aside>
       <div className="bs-main">
-        {farmPc && (
-          <div className="fv-bar">
-            <button type="button" className="view-switch" onClick={() => setViewMode("mobile")}>
-              <Icon name="phone" />
-              {t("모바일 화면")}
-            </button>
-          </div>
-        )}
         {children}
       </div>
       {pal && <Palette items={items} farms={s.farms} onClose={() => setPal(false)} />}

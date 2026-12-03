@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Dashboard from "./Dashboard";
 import HomeCases from "./HomeCases";
 import UpcomingVaccinations from "./UpcomingVaccinations";
-import LineChart from "./viz/LineChart";
+import LineChart, { Sparkline } from "./viz/LineChart";
 import ScopeSwitch from "./ScopeSwitch";
 import { BriefingPanel, FeedStockPanel, MoneyPanel, useBriefing } from "./FarmBriefing";
 import { api, loadSession } from "@/lib/api";
@@ -71,6 +71,22 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
   const pw = useMemo(() => (recs && last ? aggregate(between(recs, p0!, shiftISO(w0!, -1)).filter((r) => layIds.has(r.house_id))) : null), [recs, last, day]); // eslint-disable-line react-hooks/exhaustive-deps
   const allWk = useMemo(() => (recs && last ? aggregate(between(recs, w0!, last)) : null), [recs, last]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 요약 띠의 작은 추이선: 최근 28일, 날마다 농장 전체 값
+  const daily = useMemo(() => {
+    if (!recs || !last) return null;
+    const by = new Map<string, Rec[]>();
+    for (const r of recs) (by.get(r.date) ?? by.set(r.date, []).get(r.date)!).push(r);
+    // 일부 동만 입력된 날은 값이 튀므로 뺀다
+    const full = Math.max(0, ...Array.from(by.values(), (v) => v.length));
+    return Array.from({ length: 28 }, (_, i) => {
+      const d = shiftISO(last, i - 27);
+      const got = by.get(d) ?? [];
+      const rs = got.length >= full ? got : [];
+      return { all: rs.length ? aggregate(rs) : null, lay: rs.some((r) => layIds.has(r.house_id)) ? aggregate(rs.filter((r) => layIds.has(r.house_id))) : null };
+    });
+  }, [recs, last, day]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sp = (f: (d: NonNullable<typeof daily>[number]) => number | null | undefined) => (daily ? daily.map((d) => f(d) ?? null) : []);
+
   const name = farms.find((f) => f.id === farmId)?.name ?? day?.farm.name ?? "";
   const entered = day?.houses.filter((h) => h.record).length ?? 0;
   const metricLabel: Record<MetricKey, string> = {
@@ -88,15 +104,15 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
 
   if (err) return <div className="bh"><p className="bh-err">{err}</p></div>;
 
-  const stats: { k: string; label: string; value: string; unit?: string; sub?: React.ReactNode }[] = [
-    { k: "birds", label: t("현재 수수"), value: int(allWk?.birds), unit: t("수"), sub: <em>{t("산란계 {a} · 육성 {b}", { a: int(wk?.birds), b: int((allWk?.birds ?? 0) - (wk?.birds ?? 0)) })}</em> },
-    { k: "lay", label: t("산란율"), value: fmt(wk?.lay), unit: "%", sub: delta(wk?.lay, pw?.lay, 1, true, "%p") },
-    { k: "eggs", label: t("하루 산란수"), value: wk && wk.days ? int(wk.eggs / wk.days) : "–", unit: t("개"), sub: <em>{t("{n}판", { n: wk && wk.days ? int(wk.eggs / wk.days / 30) : "–" })}</em> },
-    { k: "mort", label: t("폐사"), value: int(allWk?.deaths), unit: t("수"), sub: <em>{t("수수 대비 {p}%", { p: fmt(allWk?.deathPct, 2) })}</em> },
-    { k: "feed", label: t("수당 사료"), value: fmt(wk?.feedG), unit: "g", sub: delta(wk?.feedG, pw?.feedG, 1, false, "g") },
-    { k: "fcr", label: t("사료요구율"), value: fmt(wk?.fcr, 2), sub: delta(wk?.fcr, pw?.fcr, 2, false) ?? <em>{t("사료 kg ÷ 계란 kg")}</em> },
-    { k: "eggw", label: t("평균 난중"), value: fmt(wk?.eggW, 1), unit: "g", sub: <em>{t("산란 중량 {g}g/수", { g: fmt(wk?.massG) })}</em> },
-    { k: "wf", label: t("수사비"), value: fmt(wk?.wf, 2), sub: <em>{t("수당 급수 {ml}ml", { ml: int(wk?.waterMl) })}</em> },
+  const stats: { k: string; label: string; value: string; unit?: string; sub?: React.ReactNode; metric?: MetricKey; spark?: (number | null)[]; down?: boolean }[] = [
+    { k: "birds", spark: sp((d) => d.all?.birds), label: t("현재 수수"), value: int(allWk?.birds), unit: t("수"), sub: <em>{t("산란계 {a} · 육성 {b}", { a: int(wk?.birds), b: int((allWk?.birds ?? 0) - (wk?.birds ?? 0)) })}</em> },
+    { k: "lay", metric: "lay", spark: sp((d) => d.lay?.lay), label: t("산란율"), value: fmt(wk?.lay), unit: "%", sub: delta(wk?.lay, pw?.lay, 1, true, "%p") },
+    { k: "eggs", spark: sp((d) => (d.lay ? d.lay.eggs : null)), label: t("하루 산란수"), value: wk && wk.days ? int(wk.eggs / wk.days) : "–", unit: t("개"), sub: <em>{t("{n}판", { n: wk && wk.days ? int(wk.eggs / wk.days / 30) : "–" })}</em> },
+    { k: "mort", metric: "mort", down: true, spark: sp((d) => (d.all ? d.all.deaths : null)), label: t("폐사"), value: int(allWk?.deaths), unit: t("수"), sub: <em>{t("수수 대비 {p}%", { p: fmt(allWk?.deathPct, 2) })}</em> },
+    { k: "feed", metric: "feed", spark: sp((d) => d.lay?.feedG), label: t("수당 사료"), value: fmt(wk?.feedG), unit: "g", sub: delta(wk?.feedG, pw?.feedG, 1, false, "g") },
+    { k: "fcr", metric: "fcr", down: true, spark: sp((d) => d.lay?.fcr), label: t("사료요구율"), value: fmt(wk?.fcr, 2), sub: delta(wk?.fcr, pw?.fcr, 2, false) ?? <em>{t("사료 kg ÷ 계란 kg")}</em> },
+    { k: "eggw", metric: "eggw", spark: sp((d) => d.lay?.eggW), label: t("평균 난중"), value: fmt(wk?.eggW, 1), unit: "g", sub: <em>{t("산란 중량 {g}g/수", { g: fmt(wk?.massG) })}</em> },
+    { k: "wf", metric: "wf", spark: sp((d) => d.lay?.wf), label: t("수사비"), value: fmt(wk?.wf, 2), sub: <em>{t("수당 급수 {ml}ml", { ml: int(wk?.waterMl) })}</em> },
   ];
 
   return (
@@ -107,10 +123,14 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
             <h1>{name}</h1>
             {who === "bansuk" && <ScopeSwitch farms={farms} current={farmId} />}
           </div>
-          <p className="bh-date">
-            {t("계사 {n}동", { n: allHouses.length })}, {t("오늘 입력 {a}/{b}", { a: entered, b: allHouses.length })}
-            {last && <> · {t("요약은 최근 7일 ({a} ~ {b}) 기준", { a: w0!.slice(5).replace("-", "/"), b: last.slice(5).replace("-", "/") })}</>}
-          </p>
+          <div className="ph-meta">
+            <span>{t("계사 {n}동", { n: allHouses.length })}</span>
+            <span className="ph-progress" title={t("오늘 입력 {a}/{b}", { a: entered, b: allHouses.length })}>
+              {t("오늘 입력")} <b>{entered}/{allHouses.length}</b>
+              <i><i style={{ width: `${allHouses.length ? (entered / allHouses.length) * 100 : 0}%` }} /></i>
+            </span>
+            {last && <span>{t("요약 기준 {a} ~ {b}", { a: w0!.slice(5).replace("-", "/"), b: last.slice(5).replace("-", "/") })}</span>}
+          </div>
         </div>
         <div className="bh-head-actions">
           {who === "farm" ? (
@@ -131,25 +151,34 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
 
       <BriefingPanel brief={brief} farmId={farmId} />
 
-      <section className="bh-stats bf-stats bf-stats8">
-        {stats.map((s) => (
-          <div key={s.k}>
-            <span>{s.label}</span>
-            <strong>{recs ? s.value : "–"}{s.unit && <small>{s.unit}</small>}</strong>
-            {s.sub}
-          </div>
-        ))}
+      <section className="bh-stats bf-stats bf-stats8 kpi" aria-label={t("최근 7일 요약")}>
+        {stats.map((s) => {
+          const body = (
+            <>
+              <span className="kpi-label">{s.label}</span>
+              <span className="kpi-row">
+                <strong>{recs ? s.value : "–"}{s.unit && <small>{s.unit}</small>}</strong>
+                {s.spark && <Sparkline values={s.spark} w={88} h={30} color={metric === s.metric ? "var(--bs-yolk)" : "var(--bs-spark)"} />}
+              </span>
+              {s.sub}
+            </>
+          );
+          return s.metric ? (
+            <button key={s.k} type="button" className={`kpi-cell${metric === s.metric ? " is-on" : ""}`} aria-pressed={metric === s.metric} onClick={() => setMetric(s.metric!)} title={t("아래 추이 그래프로 보기")}>
+              {body}
+            </button>
+          ) : (
+            <div key={s.k} className="kpi-cell">{body}</div>
+          );
+        })}
       </section>
 
       <div className="bh-top">
         <section className="panel bh-chart">
           <div className="panel-head">
-            <div className="seg seg-wrap" role="group" aria-label={t("지표")}>
-              {(Object.keys(metricLabel) as MetricKey[]).map((k) => (
-                <button key={k} type="button" aria-pressed={metric === k} onClick={() => setMetric(k)}>
-                  {metricLabel[k]}
-                </button>
-              ))}
+            <div>
+              <h2>{t("동별 {m} 추이", { m: metricLabel[metric] })}</h2>
+              <p className="muted-s">{t("선이나 이름에 마우스를 올리면 그 동만 강조됩니다")}</p>
             </div>
             <div className="seg" role="group" aria-label={t("기간")}>
               {[30, 90, 180, 365].map((n) => (
@@ -158,6 +187,13 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
                 </button>
               ))}
             </div>
+          </div>
+          <div className="tabs-line" role="group" aria-label={t("지표")}>
+            {(Object.keys(metricLabel) as MetricKey[]).map((k) => (
+              <button key={k} type="button" aria-pressed={metric === k} onClick={() => setMetric(k)}>
+                {metricLabel[k]}
+              </button>
+            ))}
           </div>
           {recs ? (
             <LineChart dates={dates} series={series} highlight={hi} onHighlight={setHi} height={400} unit={unit[metric]} label={t("동별 {m} 추이", { m: metricLabel[metric] })} />
