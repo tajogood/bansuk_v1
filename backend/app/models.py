@@ -952,3 +952,51 @@ class Medicine(Base):
     withdrawal_days: Mapped[int | None] = mapped_column(Integer)  # 계란 휴약일수
     unit: Mapped[str | None] = mapped_column(String(20))
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class MedicationLog(Base):
+    """투약 기록: 어느 동에 어떤 약을 언제부터 언제까지. 휴약 종료일은 마지막 투약일 + 휴약일수."""
+
+    __tablename__ = "medication_log"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farm.id"), index=True)
+    medicine_id: Mapped[int | None] = mapped_column(ForeignKey("medicine.id"))
+    medicine_name: Mapped[str] = mapped_column(String(100))
+    house_ids: Mapped[list] = mapped_column(JSON, default=list)
+    start_date: Mapped[dt.date] = mapped_column(Date, index=True)
+    end_date: Mapped[dt.date] = mapped_column(Date, index=True)
+    dose: Mapped[str | None] = mapped_column(String(100))  # 예: 물 1톤당 500g
+    route: Mapped[str] = mapped_column(String(20), default="water")  # water | feed | injection | spray | other
+    reason: Mapped[str | None] = mapped_column(String(200))
+    prescriber: Mapped[str | None] = mapped_column(String(60))  # 처방 수의사
+    withdrawal_days: Mapped[int] = mapped_column(Integer, default=0)
+    note: Mapped[str | None] = mapped_column(String(300))
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class BiosecurityLog(Base):
+    """방역 기록부: 소독 실시, 출입자, 출입 차량."""
+
+    __tablename__ = "biosecurity_log"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farm.id"), index=True)
+    date: Mapped[dt.date] = mapped_column(Date, index=True)
+    time: Mapped[str | None] = mapped_column(String(5))  # HH:MM
+    kind: Mapped[str] = mapped_column(String(20))  # disinfect | visitor | vehicle
+    area: Mapped[str | None] = mapped_column(String(60))  # 소독 구역 (농장 입구, 계사 내부, 집란실…)
+    house_ids: Mapped[list] = mapped_column(JSON, default=list)
+    medicine_id: Mapped[int | None] = mapped_column(ForeignKey("medicine.id"))
+    product: Mapped[str | None] = mapped_column(String(100))  # 소독제 이름
+    dilution: Mapped[str | None] = mapped_column(String(40))  # 희석배수 예: 1:500
+    person: Mapped[str | None] = mapped_column(String(60))  # 소독 실시자 또는 방문자 이름
+    org: Mapped[str | None] = mapped_column(String(100))  # 소속
+    phone: Mapped[str | None] = mapped_column(String(30))
+    purpose: Mapped[str | None] = mapped_column(String(100))  # 방문 목적 (사료 배송, 계란 수거…)
+    vehicle_no: Mapped[str | None] = mapped_column(String(20))
+    disinfected: Mapped[bool] = mapped_column(Boolean, default=True)  # 출입 시 소독 여부
+    note: Mapped[str | None] = mapped_column(String(300))
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())

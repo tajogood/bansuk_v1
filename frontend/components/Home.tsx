@@ -236,6 +236,12 @@ function InputList(p: Props) {
           </li>
         ))}
       </ul>
+      {!p.isBansuk && (
+        <a className="report-link rc-link" href={`/records/?farm=${p.farmId}`}>
+          {t("방역·투약 기록")}
+          <small>{t("소독·출입·투약을 남겨 두세요")}</small>
+        </a>
+      )}
       {houses.length === 0 && all.length > 0 && !p.loading && (
         <p className="muted center">{t("이 계정으로 입력할 동이 없습니다. 농장주에게 담당 동을 요청하세요.")}</p>
       )}

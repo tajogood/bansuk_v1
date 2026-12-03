@@ -33,7 +33,7 @@ export function BriefingPanel({ brief, farmId, compact = false }: { brief: Brief
   if (!brief) return <section className={`panel fb-brief${compact ? " is-compact" : ""}`}><div className="bh-skeleton" style={{ height: compact ? 90 : 150 }} /></section>;
   const shown = compact ? brief.alerts.slice(0, 4) : brief.alerts;
   const todoHref = (k: string, id?: number) =>
-    k === "input" ? `/?farm=${farmId}&mode=input` : k === "case" ? `/cases/?id=${id}` : k === "vaccine" ? `/?farm=${farmId}` : "#";
+    k === "input" ? `/?farm=${farmId}&mode=input` : k === "case" ? `/cases/?id=${id}` : k === "vaccine" ? `/?farm=${farmId}` : k === "disinfect" ? `/records/?farm=${farmId}&tab=disinfect` : "#";
   return (
     <section className={`panel fb-brief${compact ? " is-compact" : ""}`}>
       <div className="fb-col">

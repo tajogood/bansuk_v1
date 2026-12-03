@@ -572,7 +572,7 @@ export type Economics = {
 export type Briefing = {
   as_of: string | null; alerts: BriefAlert[]; todo: BriefTodo[]; houses: BriefHouse[]; feed: FeedStock[];
   money: { farm: BriefMoney | null; houses: (BriefMoney & { house_id: number; house: string; cull: BriefCull })[] } | null;
-  economics: Economics | null; breed_label: string;
+  economics: Economics | null; breed_label: string; withdrawals?: Withdrawal[];
 };
 export type EggShip = { id: number; date: string; buyer: string; grade: string; grade_label: string; trays: number; price: number | null; amount: number | null; note: string | null };
 export type BirdShip = { id: number; date: string; house: string | null; flock: string | null; flock_id: number | null; count: number; buyer: string | null; price: number | null; avg_weight: number | null; amount: number | null; full: boolean; note: string | null };
@@ -581,7 +581,7 @@ export type Shipments = {
   egg_stock: { since: string | null; grades: { grade: string; label: string; produced: number; shipped: number; stock: number }[] };
   targets: { house_id: number; house: string; flock_id: number; flock: string | null; age_weeks: number; birds: number | null }[];
   egg_prices: Record<string, number>; grade_labels: Record<string, string>;
-  prices_visible?: boolean; can_edit?: boolean;
+  prices_visible?: boolean; can_edit?: boolean; withdrawals?: Withdrawal[];
 };
 
 export const opsApi = {
@@ -625,4 +625,25 @@ export const setupApi = {
   resetStaff: (t: string, f: number, id: number) => request<{ temp_pin: string }>(`/api/farms/${f}/staff/${id}/reset-pin`, { method: "POST" }, t),
   addMaster: (t: string, f: number, kind: "partners" | "feeds" | "medicines", b: J) => request<J>(`/api/farms/${f}/masters/${kind}`, sPost(b), t),
   putMaster: (t: string, f: number, kind: "partners" | "feeds" | "medicines", id: number, b: J) => request<J>(`/api/farms/${f}/masters/${kind}/${id}`, sPut(b), t),
+};
+
+// ---------- 방역·투약 기록부 ----------
+export type Withdrawal = { id: number; medicine: string; house_ids: number[]; houses: string[]; end_date: string; until: string; dosing: boolean; days_left: number };
+export type MedLog = {
+  id: number; medicine_id: number | null; medicine: string; house_ids: number[]; houses: string[]; start_date: string; end_date: string;
+  dose: string | null; route: string; reason: string | null; prescriber: string | null; withdrawal_days: number; until: string; active: boolean; note: string | null;
+};
+export type BioLog = {
+  id: number; date: string; time: string | null; kind: "disinfect" | "visitor" | "vehicle"; area: string | null; house_ids: number[]; houses: string[];
+  medicine_id: number | null; product: string | null; dilution: string | null; person: string | null; org: string | null; phone: string | null;
+  purpose: string | null; vehicle_no: string | null; disinfected: boolean; note: string | null;
+};
+export const recordsApi = {
+  meds: (t: string, f: number) => request<{ items: MedLog[]; active: Withdrawal[]; can_edit: boolean }>(`/api/farms/${f}/medications`, {}, t),
+  addMed: (t: string, f: number, b: J) => request<MedLog>(`/api/farms/${f}/medications`, sPost(b), t),
+  putMed: (t: string, f: number, id: number, b: J) => request<MedLog>(`/api/farms/${f}/medications/${id}`, sPut(b), t),
+  delMed: (t: string, f: number, id: number) => request<{ ok: boolean }>(`/api/farms/${f}/medications/${id}`, { method: "DELETE" }, t),
+  bio: (t: string, f: number, days = 90) => request<{ items: BioLog[]; last_disinfect: string | null; can_edit: boolean }>(`/api/farms/${f}/biosecurity?days=${days}`, {}, t),
+  addBio: (t: string, f: number, b: J) => request<BioLog>(`/api/farms/${f}/biosecurity`, sPost(b), t),
+  delBio: (t: string, f: number, id: number) => request<{ ok: boolean }>(`/api/farms/${f}/biosecurity/${id}`, { method: "DELETE" }, t),
 };

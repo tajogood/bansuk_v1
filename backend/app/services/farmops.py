@@ -222,6 +222,16 @@ def briefing(db: Session, farm: Farm, today: dt.date) -> dict:
         if feed_g and feed_prev and (feed_g - feed_prev) / feed_prev * 100 <= -8:
             alert("warn", h.name, "feed_intake", f"사료 섭취 {(feed_g - feed_prev) / feed_prev * 100:.0f}%",
                   f"수당 {feed_g:.0f}g (평균 {feed_prev:.0f}g)")
+        # 계란 품질: 파란·오란(깨진 알) 비율
+        def _crack(r: DailyRecord) -> float | None:
+            tot = sum(_eggs(r).values()) + (r.egg_crack or 0) + (r.egg_broken or 0)
+            bad = (r.egg_crack or 0) + (r.egg_broken or 0)
+            return bad / tot * 100 if tot and (r.egg_crack is not None or r.egg_broken is not None) else None
+        crack = _crack(last) if laying else None
+        crack_prev = _avg([_crack(r) for r in prev]) if laying else None
+        if crack is not None and crack >= 2 and (crack >= 5 or (crack_prev is not None and crack - crack_prev >= 1.5)):
+            alert("danger" if crack >= 5 else "warn", h.name, "quality", f"파란·오란 {crack:.1f}%",
+                  f"지난 7일 평균 {crack_prev or 0:.1f}%. 난각 품질(칼슘·주령)과 집란 장비를 확인하세요")
         if last.temp_max is not None and last.temp_max >= 28:
             alert("warn", h.name, "temp", f"계사 최고 {last.temp_max:.1f}℃", "고온 스트레스 주의")
         if last.temp_min is not None and last.temp_min <= 12:
@@ -271,6 +281,7 @@ def briefing(db: Session, farm: Farm, today: dt.date) -> dict:
             "birds": birds, "lay": lay, "std_lay": std_lay, "lay_prev": lay_prev,
             "egg_weight": eggw, "std_egg_weight": std_eggw, "feed_g": feed_g, "std_feed_g": std_feed,
             "mortality": last.mortality, "water_l": last.water_l, "water_prev": water_prev,
+            "crack_rate": round(crack, 2) if crack is not None else None,
             "money": money, "cull": cull,
         })
 
@@ -289,6 +300,24 @@ def briefing(db: Session, farm: Farm, today: dt.date) -> dict:
     for c in cases:
         todo.append({"kind": "case", "case_id": c.id,
                      "title": "부검 결과 확인" if c.status == "shared" else "부검 건 답변 필요", "detail": f"#{c.id}"})
+    # 휴약 중인 동: 계란 출고 금지
+    from .records import active_withdrawals, house_withdrawals
+    wds = active_withdrawals(db, farm.id, today)
+    for w in wds:
+        alert("danger", ", ".join(w["houses"]), "withdrawal",
+              f"{w['medicine']} {'투약 중' if w['dosing'] else '휴약 중'}",
+              f"{w['until'][5:].replace('-', '/')}까지 이 동의 계란은 출고하지 마세요")
+    hw = house_withdrawals(wds)
+    for r in rows:
+        if r.get("house_id") in hw:
+            r["withdrawal_until"] = hw[r["house_id"]]
+    # 소독 기록이 3일 넘게 없으면 할 일로
+    from ..models import BiosecurityLog
+    last_dis = (db.query(BiosecurityLog.date).filter(BiosecurityLog.farm_id == farm.id, BiosecurityLog.kind == "disinfect")
+                .order_by(BiosecurityLog.date.desc()).first())
+    if not last_dis or (today - last_dis[0]).days >= 3:
+        todo.append({"kind": "disinfect", "title": "소독 기록",
+                     "detail": f"마지막 {last_dis[0].strftime('%m/%d')}" if last_dis else "기록 없음"})
     entered = db.query(DailyRecord.house_id).filter(DailyRecord.farm_id == farm.id, DailyRecord.date == today).count()
     if entered < len([r for r in rows if not r.get("empty")]):
         todo.append({"kind": "input", "title": "오늘 기록 입력", "detail": f"{entered}/{len([r for r in rows if not r.get('empty')])}동 입력"})
@@ -299,6 +328,7 @@ def briefing(db: Session, farm: Farm, today: dt.date) -> dict:
     if money_rows:
         farm_money = {k: sum(m[k] for m in money_rows) for k in ("revenue", "feed_cost", "other_cost", "profit")}
     return {"as_of": as_of.isoformat() if as_of else None, "alerts": alerts, "todo": todo, "houses": rows,
+            "withdrawals": wds,
             "feed": feeds, "money": {"farm": farm_money, "houses": money_rows}, "economics": ed,
             "breed_label": BREEDS.get(e.breed, BREEDS["hyline_brown"])["label"]}
 

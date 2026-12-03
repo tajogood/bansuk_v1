@@ -33,6 +33,7 @@ const ICONS: Record<string, string> = {
   gear: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z",
   truck: "M3 6h11v10H3zM14 10h4l3 3v3h-7M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
   upload: "M12 16V4M7 9l5-5 5 5M4 20h16",
+  shield: "M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3zM9 12l2 2 4-4",
   phone: "M8 2h8a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM11 18h2",
 };
 
@@ -181,6 +182,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
     { href: "/cases/", label: t("폐사·부검"), group: t("우리 농장"), icon: "case" },
     ...(role !== "farm_worker" ? [{ href: `/shipping/?farm=${fid}`, label: t("출하"), group: t("우리 농장"), icon: "truck" }] : []),
     ...(manage ? [{ href: "/upload/", label: t("엑셀 올리기"), group: t("기록"), icon: "upload" }] : []),
+    { href: `/records/?farm=${fid}`, label: t("방역·투약 기록"), group: t("기록"), icon: "shield" },
     { href: `/flocks/?farm=${fid}`, label: t("계군 관리"), group: t("기록"), icon: "farm" },
     { href: "/lab/", label: t("질병 검사 결과"), group: t("기록"), icon: "lab" },
     { href: `/settings/?farm=${fid}`, label: t("농장 설정"), group: t("설정"), icon: "gear" },

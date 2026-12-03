@@ -23,6 +23,7 @@ def require_sales(db: Session, user: User, farm_id: int) -> None:
     if user.role not in ("farm_owner", "farm_manager"):
         raise HTTPException(403, "출하 기록은 농장주나 관리인만 할 수 있습니다")
 from ..services import farmops
+from ..services.records import active_withdrawals
 from ..services.flocks import age_days, current_location, flock_location_at, last_bird_count, relink_records
 
 router = APIRouter(prefix="/api", tags=["farmops"])
@@ -156,7 +157,8 @@ def list_shipments(farm_id: int, days: int = 90, user: User = Depends(current_us
     return {"eggs": egg_rows, "birds": bird_rows, "buyers": buyers, "prices_visible": show,
             "can_edit": user.role in ("farm_owner", "farm_manager"),
             "egg_stock": farmops.egg_stock(db, farm_id, today), "targets": targets,
-            "egg_prices": farmops.econ_dict(e)["egg_prices"] if show else {}, "grade_labels": farmops.GRADE_LABEL}
+            "egg_prices": farmops.econ_dict(e)["egg_prices"] if show else {}, "grade_labels": farmops.GRADE_LABEL,
+            "withdrawals": active_withdrawals(db, farm_id, today)}
 
 
 @router.post("/farms/{farm_id}/egg-shipments")

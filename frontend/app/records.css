@@ -1,0 +1,53 @@
+/* 방역·투약 기록부 (출하 화면 부품 위에 얹는다) */
+.rc .sh-head .rc-print { margin-left: auto; min-height: 38px; padding: 0 14px; font-size: 14px; }
+.rc .sh-form .sh-seg { grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); }
+.rc-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: var(--bs-ink-2, #3f4943); }
+.rc-houses { display: flex; flex-wrap: wrap; gap: 6px; }
+.rc-houses button { font: inherit; font-size: 14px; font-weight: 500; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--bs-line, #d6ddd8); background: var(--bs-surface-solid, #fff); color: inherit; cursor: pointer; }
+.rc-houses button[aria-pressed="true"] { background: var(--bs-barn, #17614a); border-color: var(--bs-barn, #17614a); color: #fff; }
+html[data-theme="dark"] .rc-houses button[aria-pressed="true"] { color: #08130e; }
+.rc-until { margin: 2px 0 0; padding: 10px 12px; border-radius: 8px; background: var(--bs-line-2, #eef1ec); font-size: 13.5px; color: var(--bs-ink-2, #48554e); }
+.rc-until strong { font-size: 17px; color: var(--bs-bad, #b42318); margin: 0 4px; }
+.rc-until small { color: var(--bs-ink-3, #7b8780); }
+.rc-check { flex-direction: row !important; align-items: center; gap: 8px !important; }
+.rc-check input { width: 18px !important; height: 18px; }
+.rc-wide { grid-column: 1 / -1; }
+.rc-table td { vertical-align: top; }
+.rc-table td:nth-child(3), .rc-table th:nth-child(3), .rc-table td:nth-child(4), .rc-table th:nth-child(4) { text-align: left; white-space: normal; }
+.rc-sub { display: block; font-size: 12.5px; color: var(--bs-ink-3, #7b8780); font-weight: 400; }
+.rc-act { width: 1%; }
+.rc-act .link { padding: 0; font-size: 13px; color: var(--bs-ink-3, #7b8780); }
+.rc-act .link:hover { color: var(--bs-bad, #b42318); }
+.rc-pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 600; background: var(--bs-line-2, #eef1ec); color: var(--bs-ink-3, #7b8780); }
+.rc-pill.is-bad { background: var(--bs-bad-soft, #fcebe9); color: var(--bs-bad, #b42318); }
+.rc-pill.is-ok { background: var(--bs-barn-soft, #e5efe9); color: var(--bs-ok, #1f7a4d); }
+.rc-last { margin: -4px 0 10px; font-size: 13px; color: var(--bs-ink-3, #7b8780); }
+.rc-last.is-late { color: var(--bs-warn, #9a5b06); font-weight: 600; }
+
+/* 휴약 중: 출고 금지 띠 */
+.rc-wd, .sh-wd { margin: 0 0 14px; padding: 12px 16px; border: 1px solid #f1c7c2; border-left: 3px solid var(--bs-bad, #b42318); border-radius: 10px; background: var(--bs-bad-soft, #fcebe9); }
+html[data-theme="dark"] .rc-wd, html[data-theme="dark"] .sh-wd { border-color: rgba(236, 138, 105, 0.35); background: rgba(236, 138, 105, 0.08); }
+.rc-wd h2, .sh-wd h2 { margin: 0 0 6px; font-size: 14px; color: var(--bs-bad, #b42318); }
+.rc-wd ul, .sh-wd ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.rc-wd li, .sh-wd li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 14px; }
+.rc-wd small, .sh-wd small { color: var(--bs-ink-3, #7b8780); }
+
+@media print {
+  .bs-side, .rc-print, .sh-back, .sh-tabs, .sh-form, .rc-act, .bs-viewbtn { display: none !important; }
+  .bs-app { display: block !important; }
+  .sh-grid { display: block; }
+  .sh-card { border: 0; padding: 0; }
+  body { background: #fff !important; }
+}
+@media (max-width: 640px) {
+  .rc .rc-print { display: none; }
+  .rc-table thead { display: none; }
+  .rc-table, .rc-table tbody { display: block; }
+  .rc-table tr { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 10px 0; border-bottom: 1px solid var(--bs-line-2, #f0f2f1); }
+  .rc-table td { display: block; padding: 0; border: 0; text-align: left !important; white-space: normal; }
+  .rc-table td:nth-child(1) { grid-column: 1; font-size: 13px; color: var(--bs-ink-3, #7b8780); }
+  .rc-table td:nth-child(5) { grid-column: 2; grid-row: 1; text-align: right !important; }
+  .rc-table td:nth-child(2), .rc-table td:nth-child(3), .rc-table td:nth-child(4) { grid-column: 1 / -1; }
+  .rc-table td.rc-act { grid-column: 2; grid-row: 2; width: auto; text-align: right !important; }
+  .rc-table td:nth-child(2) { font-weight: 600; }
+}

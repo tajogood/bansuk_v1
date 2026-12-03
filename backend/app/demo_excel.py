@@ -97,6 +97,7 @@ def main() -> None:
     a = ap.parse_args()
     if a.masters or not a.xlsx:
         print("기준 정보 (데모):", seed_masters(a.farm))
+        print("방역·투약 (데모):", seed_records(a.farm))
         return
     print(rebuild(a.xlsx, a.farm))
     closed = close_stopped(a.farm)
@@ -219,6 +220,51 @@ def seed_masters(farm_name: str = "데모농장") -> str:
             db.add(FeedProduct(farm_id=farm.id, partner_id=p.id, name=t, stage=stage, price_per_kg=600))
     db.commit()
     return f"사료 회사 {len(brands[:4])}곳"
+
+
+def seed_records(farm_name: str = "데모농장") -> str:
+    """데모용 약품·소독제와 방역·투약 기록 몇 건. 이미 기록이 있으면 건드리지 않는다."""
+    from .models import BiosecurityLog, MedicationLog, Medicine
+
+    db = SessionLocal()
+    farm = db.query(Farm).filter_by(name=farm_name).one_or_none()
+    if farm is None or db.query(MedicationLog.id).filter_by(farm_id=farm.id).first() \
+            or db.query(BiosecurityLog.id).filter_by(farm_id=farm.id).first():
+        return "건너뜀"
+    meds = {m.name: m for m in db.query(Medicine).filter_by(farm_id=farm.id)}
+    for kind, name, ing, wd in [("drug", "아목시실린 수용산", "아목시실린", 7), ("supplement", "비타민·전해질제", None, 0),
+                                ("disinfectant", "버콘 (데모)", "과산화황산칼륨", None), ("disinfectant", "생석회", "산화칼슘", None)]:
+        if name not in meds:
+            meds[name] = Medicine(farm_id=farm.id, kind=kind, name=name, ingredient=ing, withdrawal_days=wd)
+            db.add(meds[name])
+    db.flush()
+    today = dt.date.today()
+    houses = {h.name: h.id for h in farm.houses}
+    hid = lambda *ns: [houses[n] for n in ns if n in houses]  # noqa: E731
+    amox, vit = meds["아목시실린 수용산"], meds["비타민·전해질제"]
+    db.add_all([
+        MedicationLog(farm_id=farm.id, medicine_id=amox.id, medicine_name=amox.name, house_ids=hid("5동"),
+                      start_date=today - dt.timedelta(days=4), end_date=today - dt.timedelta(days=1), dose="물 1톤당 500g",
+                      route="water", reason="대장균증 치료", prescriber="반석 수의사 (데모)", withdrawal_days=7),
+        MedicationLog(farm_id=farm.id, medicine_id=vit.id, medicine_name=vit.name, house_ids=hid("1동", "2동", "3동"),
+                      start_date=today - dt.timedelta(days=20), end_date=today - dt.timedelta(days=18), dose="물 1톤당 1L",
+                      route="water", reason="고온기 스트레스 완화", withdrawal_days=0),
+    ])
+    dis = meds["버콘 (데모)"]
+    for i in range(0, 8, 2):
+        d = today - dt.timedelta(days=i + 1)
+        db.add(BiosecurityLog(farm_id=farm.id, date=d, time="08:30", kind="disinfect", area="농장 입구", medicine_id=dis.id,
+                              product=dis.name, dilution="1:200", person="관리인 (데모)"))
+    db.add_all([
+        BiosecurityLog(farm_id=farm.id, date=today - dt.timedelta(days=1), time="10:15", kind="vehicle", vehicle_no="80바 1234",
+                       person="사료 기사", org="사료회사 (데모)", purpose="사료 배송", disinfected=True),
+        BiosecurityLog(farm_id=farm.id, date=today - dt.timedelta(days=2), time="14:00", kind="vehicle", vehicle_no="91사 5678",
+                       person="수거 기사", org="한빛유통", purpose="계란 수거", disinfected=True),
+        BiosecurityLog(farm_id=farm.id, date=today - dt.timedelta(days=3), time="11:00", kind="visitor", person="반석 수의사 (데모)",
+                       org="반석", purpose="수의사 방문", disinfected=True),
+    ])
+    db.commit()
+    return "약품 4종, 투약 2건, 방역 7건"
 
 
 if __name__ == "__main__":

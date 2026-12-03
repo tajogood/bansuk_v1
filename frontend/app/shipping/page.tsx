@@ -8,6 +8,7 @@ import { todayISO } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
 import "../shipping.css";
+import "../records.css";
 
 const EGG_GRADES = ["jumbo", "xl", "l", "m", "s", "double", "mudae", "muzung", "crack", "mixed"];
 const n0 = (v: number | null | undefined) => (v == null ? "–" : Math.round(v).toLocaleString());
@@ -77,6 +78,22 @@ export default function ShippingPage() {
         <div><span>{t("계란 재고 (추정)")}</span><strong>{data?.egg_stock.since ? n0(stockTrays) : "–"}<small>{t("판")}</small></strong></div>
         <div><span>{t("노계 출하")}</span><strong>{data?.birds.length ?? "–"}<small>{t("건")}</small></strong></div>
       </section>
+
+      {data?.withdrawals && data.withdrawals.length > 0 && (
+        <section className="sh-wd" role="alert">
+          <h2>{t("휴약 중인 동이 있습니다. 이 동의 계란은 출고하지 마세요.")}</h2>
+          <ul>
+            {data.withdrawals.map((w) => (
+              <li key={w.id}>
+                <strong>{w.houses.join(", ")}</strong>
+                <span>{w.medicine}</span>
+                <span>{t("{d}까지", { d: w.until.slice(5).replace("-", "/") })}</span>
+                <a href={`/records/?farm=${farmId}`}>{t("투약 기록 보기")}</a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <div className="sh-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === "egg"} onClick={() => setTab("egg")}>{t("계란 출고")}</button>
