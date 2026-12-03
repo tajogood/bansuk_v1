@@ -78,7 +78,7 @@ def _farm_targets(db: Session, c: NecropsyCase) -> list[int]:
         u.id
         for u in db.query(User)
         .join(UserFarm, UserFarm.user_id == User.id)
-        .filter(UserFarm.farm_id == c.farm_id, User.active.is_(True), User.role == "farm_owner")
+        .filter(UserFarm.farm_id == c.farm_id, User.active.is_(True), User.role.in_(("farm_owner", "farm_manager")))
     ]
 
 

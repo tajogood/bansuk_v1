@@ -19,7 +19,7 @@ from ..audit import audit
 from ..db import get_db
 from ..importers import LABELS
 from ..models import Farm, ImportBatch, User
-from ..security import current_user, require_farm
+from ..security import current_user, require_farm, require_manage
 from ..services import imports as svc
 from ..storage import storage
 
@@ -51,7 +51,7 @@ def _batch(db: Session, user: User, batch_id: int) -> ImportBatch:
     b = db.get(ImportBatch, batch_id)
     if not b:
         raise HTTPException(404, "업로드 기록을 찾을 수 없습니다")
-    require_farm(db, user, b.farm_id)
+    require_manage(db, user, b.farm_id)
     return b
 
 
@@ -74,7 +74,7 @@ async def upload(
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    require_farm(db, user, farm_id)
+    require_manage(db, user, farm_id)
     farm = db.get(Farm, farm_id)
     if not farm:
         raise HTTPException(404, "농장을 찾을 수 없습니다")

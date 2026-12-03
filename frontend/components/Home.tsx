@@ -150,9 +150,12 @@ export default function Home(p: Props) {
 
 function InputList(p: Props) {
   const t = useT();
-  const houses = p.day?.houses ?? [];
+  const all = p.day?.houses ?? [];
+  // 입력 대상: 계군이 있고 이 계정이 입력할 수 있는 동 (비어 있는 동, 담당이 아닌 동은 목록에만 흐리게)
+  const houses = all.filter((h) => !h.empty && h.editable !== false);
   const firstTodo = houses.find((h) => !h.record && !p.queued.has(h.house.id));
   const done = houses.filter((h) => h.record || p.queued.has(h.house.id)).length;
+  const others = all.filter((h) => !houses.includes(h));
   return (
     <>
       {p.error && (
@@ -217,7 +220,25 @@ function InputList(p: Props) {
             </li>
           );
         })}
+        {others.map((h) => (
+          <li key={h.house.id}>
+            <div className="house is-off">
+              <span className="house-name">{h.house.name}</span>
+              <span className="house-meta">
+                {h.empty ? t("비어 있음") : h.flock ? t("{n}주령", { n: h.flock.age_weeks }) : ""}
+              </span>
+              <span className="house-status">
+                {h.empty ? "" : h.record ? (
+                  <b>{h.record.metrics.lay_rate != null ? `${(h.record.metrics.lay_rate as number).toFixed(1)}%` : t("입력됨")}</b>
+                ) : t("담당 아님")}
+              </span>
+            </div>
+          </li>
+        ))}
       </ul>
+      {houses.length === 0 && all.length > 0 && !p.loading && (
+        <p className="muted center">{t("이 계정으로 입력할 동이 없습니다. 농장주에게 담당 동을 요청하세요.")}</p>
+      )}
 
       {p.loading && <p className="muted center">{t("불러오는 중")}</p>}
 

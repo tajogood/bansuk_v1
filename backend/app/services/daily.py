@@ -28,6 +28,7 @@ EDITABLE_FIELDS = [
     "temp_min",
     "temp_max",
     "humidity",
+    "shipped",
     "out_temp_min",
     "out_temp_max",
     "uniformity",
@@ -73,7 +74,7 @@ def _auto_count(db: Session, rec: DailyRecord) -> int | None:
         if not loc:
             return None
         base = starting_count(db, loc)
-    return base - (rec.mortality or 0) - (rec.cull or 0)
+    return base - (rec.mortality or 0) - (rec.cull or 0) - (rec.shipped or 0)
 
 
 def recompute_forward(db: Session, house_id: int, from_day: dt.date) -> None:
@@ -99,7 +100,7 @@ def recompute_forward(db: Session, house_id: int, from_day: dt.date) -> None:
             if base is None:
                 loc = flock_location_at(db, house_id, r.date)
                 base = starting_count(db, loc) if loc else None
-            r.bird_count = None if base is None else base - (r.mortality or 0) - (r.cull or 0)
+            r.bird_count = None if base is None else base - (r.mortality or 0) - (r.cull or 0) - (r.shipped or 0)
         prev[key] = r.bird_count
     db.flush()
 
@@ -123,7 +124,12 @@ def upsert(
         if f in values:
             setattr(rec, f, values[f])
 
-    if values.get("bird_count") is not None:
+    if values.get("bird_count_auto"):
+        # 실사 값을 지우고 자동 계산으로 되돌린다
+        rec.bird_count_manual = False
+        db.flush()
+        rec.bird_count = _auto_count(db, rec)
+    elif values.get("bird_count") is not None:
         rec.bird_count = int(values["bird_count"])
         rec.bird_count_manual = True
     elif not rec.bird_count_manual:

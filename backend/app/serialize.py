@@ -17,6 +17,8 @@ def record_dict(r: DailyRecord | None) -> dict | None:
             "bird_count": r.bird_count,
             "bird_count_manual": r.bird_count_manual,
             "source": r.source,
+            "entered_by": _user_name(r),
+            "updated_at": r.updated_at.isoformat() if r.updated_at else None,
             "metrics": compute(r),
         }
     )
@@ -37,3 +39,23 @@ def config_dict(farm: Farm) -> dict:
         "show_egg_weight": c.show_egg_weight if c else False,
         "show_cull": c.show_cull if c else False,
     }
+
+
+_names: dict[int, str] = {}
+
+
+def _user_name(r: DailyRecord) -> str | None:
+    """마지막으로 입력·수정한 사람 이름 (엑셀 올리기는 올린 사람)."""
+    if not r.entered_by:
+        return None
+    if r.entered_by not in _names:
+        from sqlalchemy.orm import object_session
+
+        from .models import User
+
+        sess = object_session(r)
+        u = sess.get(User, r.entered_by) if sess else None
+        if not u:
+            return None
+        _names[r.entered_by] = u.name
+    return _names[r.entered_by]

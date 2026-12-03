@@ -392,7 +392,7 @@ def _notify(db: Session, s: LabSubmission, kind: str, actor: User) -> None:
     owners = (
         db.query(User.id)
         .join(UserFarm, UserFarm.user_id == User.id)
-        .filter(UserFarm.farm_id == s.farm_id, User.active.is_(True), User.role == "farm_owner")
+        .filter(UserFarm.farm_id == s.farm_id, User.active.is_(True), User.role.in_(("farm_owner", "farm_manager")))
         .all()
     )
     data = {"farm": farm.name if farm else "", "house": house.name if house else "", "lab_id": s.id,

@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from ..audit import audit
 from ..db import get_db
 from ..models import BirdShipment, EggShipment, Farm, FeedStockCheck, Flock, House, User
-from ..security import current_user, require_farm
+from ..security import current_user, require_farm, require_manage, require_owner, sees_prices
 from ..services import farmops
 from ..services.flocks import age_days, current_location, flock_location_at, last_bird_count, relink_records
 
@@ -34,6 +34,14 @@ def get_briefing(farm_id: int, user: User = Depends(current_user), db: Session =
     farm = _farm(db, user, farm_id)
     out = farmops.briefing(db, farm, dt.date.today())
     db.commit()  # 단가 기본값을 처음 만들었을 수 있다
+    if user.role != "farm_owner":
+        # 단가·수익은 농장주만 (반석과 직원에게는 보내지 않는다)
+        out["money"] = None
+        out["economics"] = None
+        out["alerts"] = [a for a in out["alerts"] if a["kind"] != "cull"]
+        for h in out["houses"]:
+            h.pop("money", None)
+            h.pop("cull", None)
     return out
 
 
@@ -47,7 +55,7 @@ class EconIn(BaseModel):
 
 @router.get("/farms/{farm_id}/economics")
 def get_econ(farm_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    _farm(db, user, farm_id)
+    require_owner(db, user, farm_id)
     e = farmops.economics(db, farm_id)
     db.commit()
     return farmops.econ_dict(e)
@@ -55,7 +63,7 @@ def get_econ(farm_id: int, user: User = Depends(current_user), db: Session = Dep
 
 @router.put("/farms/{farm_id}/economics")
 def put_econ(farm_id: int, body: EconIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    _farm(db, user, farm_id)
+    require_owner(db, user, farm_id)
     e = farmops.economics(db, farm_id)
     e.egg_prices = {g: float(v) for g, v in body.egg_prices.items() if g in farmops.GRADES and 0 <= v < 100000}
     e.feed_price, e.other_cost, e.feed_alert_days = body.feed_price, body.other_cost, body.feed_alert_days
@@ -73,7 +81,7 @@ class StockIn(BaseModel):
 
 @router.post("/farms/{farm_id}/feed-stock")
 def add_stock(farm_id: int, body: StockIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    _farm(db, user, farm_id)
+    require_manage(db, user, farm_id)
     h = db.get(House, body.house_id)
     if not h or h.farm_id != farm_id:
         raise HTTPException(404, "계사가 없습니다")
@@ -132,14 +140,21 @@ def list_shipments(farm_id: int, days: int = 90, user: User = Depends(current_us
                         "age_weeks": age_days(f, today) // 7, "birds": last_bird_count(db, f.id, today + dt.timedelta(days=1))})
     e = farmops.economics(db, farm_id)
     db.commit()
-    return {"eggs": [_egg_dict(s) for s in eggs], "birds": [_bird_dict(db, s) for s in birds], "buyers": buyers,
+    show = sees_prices(user)
+    egg_rows = [_egg_dict(s) for s in eggs]
+    bird_rows = [_bird_dict(db, s) for s in birds]
+    if not show:
+        for r in egg_rows + bird_rows:
+            r["price"] = r["amount"] = None
+    return {"eggs": egg_rows, "birds": bird_rows, "buyers": buyers, "prices_visible": show,
+            "can_edit": user.role in ("farm_owner", "farm_manager") or user.role in ("admin", "bansuk_staff", "bansuk_vet"),
             "egg_stock": farmops.egg_stock(db, farm_id, today), "targets": targets,
-            "egg_prices": farmops.econ_dict(e)["egg_prices"], "grade_labels": farmops.GRADE_LABEL}
+            "egg_prices": farmops.econ_dict(e)["egg_prices"] if show else {}, "grade_labels": farmops.GRADE_LABEL}
 
 
 @router.post("/farms/{farm_id}/egg-shipments")
 def add_egg(farm_id: int, body: EggIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    _farm(db, user, farm_id)
+    require_manage(db, user, farm_id)
     if body.grade not in farmops.GRADE_LABEL:
         raise HTTPException(400, "규격을 고르세요")
     if body.date > dt.date.today():
@@ -157,7 +172,7 @@ def del_egg(sid: int, user: User = Depends(current_user), db: Session = Depends(
     s = db.get(EggShipment, sid)
     if not s:
         raise HTTPException(404, "기록이 없습니다")
-    _farm(db, user, s.farm_id)
+    require_manage(db, user, s.farm_id)
     db.delete(s)
     db.commit()
     return {"ok": True}
@@ -179,7 +194,7 @@ class BirdIn(BaseModel):
 
 @router.post("/farms/{farm_id}/bird-shipments")
 def add_bird(farm_id: int, body: BirdIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    _farm(db, user, farm_id)
+    require_manage(db, user, farm_id)
     f = db.get(Flock, body.flock_id)
     if not f or f.farm_id != farm_id:
         raise HTTPException(404, "계군이 없습니다")
@@ -195,6 +210,16 @@ def add_bird(farm_id: int, body: BirdIn, user: User = Depends(current_user), db:
                      avg_weight=body.avg_weight, full=body.full, note=(body.note or "").strip() or None,
                      created_by=user.id)
     db.add(s)
+    if not body.full and cur:
+        # 일부 출하: 그날 기록의 '출하' 수수에 더해 자동 수수에서 뺀다
+        from ..models import House as _H
+        from ..services import daily as daily_svc
+
+        house = db.get(_H, cur.house_id)
+        rec = daily_svc.get_record(db, house.id, body.date)
+        prev = (rec.shipped or 0) if rec else 0
+        db.flush()
+        daily_svc.upsert(db, house, body.date, {"shipped": prev + body.count}, user.id)
     if body.full:
         # 전량 출하: 계군 종료, 그날 이후 계사가 비어 다음 입추를 받을 수 있다
         if cur:

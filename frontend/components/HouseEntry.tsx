@@ -32,6 +32,9 @@ export default function HouseEntry({ view, config, position, saving, onBack, onS
   const [memo, setMemo] = useState<string>((view.record?.memo as string) ?? "");
   const [memoOpen, setMemoOpen] = useState(false);
   const [confirmMissing, setConfirmMissing] = useState<string[] | null>(null);
+  // 수수 실사: null = 자동 계산, 문자열 = 직접 센 값. revert = 저장된 실사 값을 지우고 자동으로
+  const [census, setCensus] = useState<string | null>(null);
+  const [revert, setRevert] = useState(false);
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   useEffect(() => {
@@ -39,6 +42,8 @@ export default function HouseEntry({ view, config, position, saving, onBack, onS
     setActive(0);
     setFresh(true);
     setMemo((view.record?.memo as string) ?? "");
+    setCensus(null);
+    setRevert(false);
   }, [initial, view.record]);
 
   useEffect(() => {
@@ -94,6 +99,8 @@ export default function HouseEntry({ view, config, position, saving, onBack, onS
     const body: Record<string, number | string | null> = {};
     for (const f of fields) body[f.key] = toApi(f, values[f.key]);
     body.memo = memo.trim() === "" ? null : memo.trim();
+    if (census !== null && census !== "") body.bird_count = Math.round(Number(census));
+    else if (revert) body.bird_count_auto = 1;
     onSave(body);
   };
 
@@ -107,12 +114,16 @@ export default function HouseEntry({ view, config, position, saving, onBack, onS
     const anyEgg = eggFields.some((f) => values[f.key] !== "");
     const intOf = (k: string) => (values[k] ? Math.round(Number(values[k])) : 0);
     const start = view.expected_start_count;
-    const birds = start !== null ? start - intOf("mortality") - intOf("cull") : null;
+    const shipped = typeof view.record?.shipped === "number" ? (view.record.shipped as number) : 0;
+    const auto = start !== null ? start - intOf("mortality") - intOf("cull") - shipped : null;
+    const manual = view.record?.bird_count_manual && !revert ? (view.record.bird_count as number) : null;
+    const birds = census !== null && census !== "" ? Math.round(Number(census)) : manual ?? auto;
     const rate = allEggs && birds ? (eggs / birds) * 100 : null;
     const feed = values.feed_kg ? Number(values.feed_kg) : null;
     const feedPerBird = feed !== null && birds ? (feed * 1000) / birds : null;
-    return { eggs: anyEgg ? eggs : null, birds, rate, allEggs, hasEggs: eggFields.length > 0, feedPerBird };
-  }, [fields, values, view.expected_start_count]);
+    return { eggs: anyEgg ? eggs : null, birds, auto, shipped, manual, rate, allEggs, hasEggs: eggFields.length > 0, feedPerBird,
+      mort: intOf("mortality"), cull: intOf("cull") };
+  }, [fields, values, view.expected_start_count, view.record, census, revert]);
 
   const prevRate = view.previous?.metrics.lay_rate ?? null;
   const liveWarnings: Warning[] = [];
@@ -139,6 +150,42 @@ export default function HouseEntry({ view, config, position, saving, onBack, onS
           {position.index + 1}/{position.total}
         </span>
       </header>
+
+      <section className="count-bar" aria-label={t("수수")}>
+        <div className="cb-row">
+          <span><small>{t("어제 끝")}</small>{view.expected_start_count !== null ? num(view.expected_start_count) : "–"}</span>
+          <i>−</i>
+          <span><small>{t("폐사")}</small>{num(live.mort)}</span>
+          <i>−</i>
+          <span><small>{t("도태")}</small>{num(live.cull)}</span>
+          {live.shipped > 0 && (<><i>−</i><span><small>{t("출하")}</small>{num(live.shipped)}</span></>)}
+          <i>=</i>
+          <span className="cb-end">
+            <small>{census !== null || live.manual !== null ? t("오늘 끝 (실사)") : t("오늘 끝")}</small>
+            {live.birds !== null ? num(live.birds) : "–"}
+          </span>
+        </div>
+        {census === null ? (
+          <div className="cb-actions">
+            <button type="button" className="link" onClick={() => setCensus(String(live.birds ?? ""))}>{t("실사로 고치기")}</button>
+            {live.manual !== null && (
+              <button type="button" className="link" onClick={() => setRevert(true)}>{t("자동 계산으로 되돌리기")}</button>
+            )}
+            {live.manual !== null && live.auto !== null && (
+              <small className="cb-diff">{t("자동 계산과 {n}수 차이", { n: num(live.manual - live.auto) })}</small>
+            )}
+          </div>
+        ) : (
+          <div className="cb-edit">
+            <label>
+              {t("오늘 끝 실제 수수")}
+              <input type="number" inputMode="numeric" value={census} autoFocus onChange={(e) => setCensus(e.target.value)} />
+            </label>
+            <button type="button" className="link" onClick={() => setCensus(null)}>{t("취소")}</button>
+            <small>{t("저장하면 이 값부터 다음 날 수수를 이어서 계산합니다.")}</small>
+          </div>
+        )}
+      </section>
 
       <ol className="fields">
         {fields.map((f, i) => {
@@ -183,6 +230,12 @@ export default function HouseEntry({ view, config, position, saving, onBack, onS
             </button>
           )}
         </li>
+        {typeof view.record?.entered_by === "string" && (
+          <li className="entered-by">
+            {t("마지막 입력: {who}", { who: view.record.entered_by as string })}
+            {typeof view.record.updated_at === "string" && ` · ${(view.record.updated_at as string).slice(5, 16).replace("T", " ").replace("-", "/")}`}
+          </li>
+        )}
       </ol>
 
       <section className="summary" aria-live="polite">

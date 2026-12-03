@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from ..audit import audit
 from ..db import get_db
 from ..models import DailyRecord, Flock, FlockLocation, House, User
-from ..security import current_user, require_farm
+from ..security import current_user, require_farm, require_manage
 from ..services.flocks import (
     age_days,
     current_location,
@@ -41,7 +41,7 @@ def _flock(db: Session, user: User, flock_id: int) -> Flock:
     f = db.get(Flock, flock_id)
     if not f:
         raise HTTPException(404, "계군을 찾을 수 없습니다")
-    require_farm(db, user, f.farm_id)
+    require_manage(db, user, f.farm_id)
     return f
 
 
@@ -84,6 +84,10 @@ def _flock_dict(db: Session, f: Flock, today: dt.date, counts: dict[int, int] | 
         "placed_count": f.placed_count,
         "breed": f.breed,
         "hatchery": f.hatchery,
+        "placed_age_days": f.placed_age_days,
+        "source": f.source,
+        "unit_price": f.unit_price,
+        "extra_count": f.extra_count,
         "status": f.status,
         "closed_on": f.closed_on.isoformat() if f.closed_on else None,
         "close_reason": f.close_reason,
@@ -144,12 +148,16 @@ class PlaceIn(BaseModel):
     breed: str | None = Field(default=None, max_length=50)
     hatchery: str | None = Field(default=None, max_length=100)
     name: str | None = Field(default=None, max_length=100)
+    placed_age_days: int | None = Field(default=None, ge=0, le=700)
+    source: Literal["chick", "pullet", "own"] | None = None
+    unit_price: float | None = Field(default=None, ge=0, lt=1_000_000)
+    extra_count: int | None = Field(default=None, ge=0, le=200_000)
 
 
 @router.post("/farms/{farm_id}/flocks")
 def place_flock(farm_id: int, body: PlaceIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """입추: 새 계군을 계사에 넣는다."""
-    require_farm(db, user, farm_id)
+    require_manage(db, user, farm_id)
     house = _house(db, farm_id, body.house_id)
     if body.placed_on > _today() + dt.timedelta(days=60):
         raise HTTPException(400, "입추일을 확인해 주세요")
@@ -163,6 +171,10 @@ def place_flock(farm_id: int, body: PlaceIn, user: User = Depends(current_user),
         placed_count=body.placed_count,
         breed=(body.breed or "").strip() or None,
         hatchery=(body.hatchery or "").strip() or None,
+        placed_age_days=body.placed_age_days,
+        source=body.source,
+        unit_price=body.unit_price,
+        extra_count=body.extra_count,
         status="rearing" if house.kind == "rearing" else "laying",
     )
     db.add(f)
@@ -181,6 +193,10 @@ class FlockPatch(BaseModel):
     placed_count: int | None = Field(default=None, ge=1, le=2_000_000)
     breed: str | None = Field(default=None, max_length=50)
     hatchery: str | None = Field(default=None, max_length=100)
+    placed_age_days: int | None = Field(default=None, ge=0, le=700)
+    source: Literal["chick", "pullet", "own"] | None = None
+    unit_price: float | None = Field(default=None, ge=0, lt=1_000_000)
+    extra_count: int | None = Field(default=None, ge=0, le=200_000)
 
 
 @router.patch("/flocks/{flock_id}")
@@ -192,6 +208,9 @@ def edit_flock(flock_id: int, body: FlockPatch, user: User = Depends(current_use
         v = getattr(body, k)
         if v is not None:
             setattr(f, k, v.strip() or None)
+    for k in ("placed_age_days", "source", "unit_price", "extra_count"):
+        if k in body.model_fields_set:
+            setattr(f, k, getattr(body, k))
     houses: set[int] = set()
     since = None
     if body.placed_count is not None and body.placed_count != f.placed_count:

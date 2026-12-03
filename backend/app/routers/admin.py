@@ -29,7 +29,7 @@ from ..importers import FORMATS, LABELS
 from ..settings import EGG_GRADES
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
-Role = Literal["admin", "bansuk_vet", "bansuk_staff", "farm_owner"]
+Role = Literal["admin", "bansuk_vet", "bansuk_staff", "farm_owner", "farm_manager", "farm_worker", "farm_viewer"]
 
 
 # ---------- 계정 ----------

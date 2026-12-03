@@ -1246,3 +1246,19 @@ main:has(.auth) { max-width: none; }
   font-size: 17px; font-weight: 600; color: var(--ink-2); text-decoration: none;
 }
 .tabs .tab-link:hover { background: var(--paper); }
+
+/* 입력 화면 수수 줄 */
+.count-bar { margin: 4px 0 12px; padding: 12px 14px; border-radius: 14px; background: var(--pad, #f1f4f2); }
+.cb-row { display: flex; align-items: flex-end; gap: 6px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.cb-row span { display: flex; flex-direction: column; font-size: 16px; font-weight: 600; }
+.cb-row small { font-size: 11.5px; font-weight: 500; color: var(--ink-2, #6b746f); }
+.cb-row i { font-style: normal; color: var(--ink-2, #8a938e); padding-bottom: 1px; }
+.cb-row .cb-end { margin-left: auto; text-align: right; font-size: 20px; color: #1f6b4f; }
+.cb-actions, .cb-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 8px; font-size: 14px; }
+.cb-actions .link, .cb-edit .link { border: 0; background: none; padding: 0; color: #1f6b4f; font: inherit; font-weight: 600; cursor: pointer; }
+.cb-diff { color: #a9700c; }
+.cb-edit label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; flex: 1 1 160px; }
+.cb-edit input { font: inherit; font-size: 20px; padding: 8px 10px; border-radius: 10px; border: 2px solid #1f6b4f; }
+.cb-edit small { flex-basis: 100%; color: var(--ink-2, #6b746f); font-size: 12.5px; }
+.entered-by { font-size: 12.5px; color: var(--ink-2, #6b746f); padding: 8px 4px; list-style: none; }
+.house.is-off { opacity: 0.55; cursor: default; }

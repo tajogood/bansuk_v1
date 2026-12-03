@@ -52,6 +52,9 @@ if [[ -f backend/data/demo_farm.xlsx && backend/data/demo_farm.xlsx -nt backend/
   ( set -a; . backend/.env; set +a; cd backend && .venv/bin/python -m app.demo_excel data/demo_farm.xlsx ) && touch backend/data/demo_farm.done || echo "  데모농장 엑셀 반영 실패 (계속 진행)"
 fi
 
+# 데모농장 기준 정보(거래처·사료·계사 사양): 비어 있을 때만 채운다
+( set -a; . backend/.env; set +a; cd backend && .venv/bin/python -m app.demo_excel --masters >/dev/null 2>&1 ) || true
+
 open "http://localhost:$(grep -E '^PORT=' backend/.env | cut -d= -f2 || echo 8000)"
 say "끝났습니다. 위의 암호화 키는 꼭 따로 보관하세요. 이 창은 닫아도 서버는 계속 돕니다"
 read -r -p "엔터를 누르면 창이 닫힙니다 " _

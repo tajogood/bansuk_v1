@@ -3,7 +3,7 @@
 /* 출하: 계란 출고(거래처·규격·판수·단가)와 노계 출하(전량이면 계군 종료).
    농장주 PC·모바일, 반석 모두 쓴다. 반석은 ?farm=ID 로 농장을 고른다. */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { loadSession, opsApi, type Shipments } from "@/lib/api";
+import { loadSession, opsApi, setupApi, type SetupPartner, type Shipments } from "@/lib/api";
 import { todayISO } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
@@ -22,6 +22,7 @@ export default function ShippingPage() {
   const [err, setErr] = useState<string | null>(null);
   const [tab, setTab] = useState<"egg" | "bird">("egg");
   const [msg, setMsg] = useState<string | null>(null);
+  const [partners, setPartners] = useState<SetupPartner[]>([]);
 
   useEffect(() => {
     const s = loadSession();
@@ -35,6 +36,7 @@ export default function ShippingPage() {
   const load = useCallback(() => {
     if (!session || !farmId) return;
     opsApi.shipments(session.token, farmId).then(setData, (e) => setErr((e as Error).message));
+    setupApi.get(session.token, farmId).then((d) => setPartners(d.partners.filter((p) => p.active)), () => setPartners([]));
   }, [session, farmId]);
   useEffect(load, [load]);
 
@@ -69,7 +71,9 @@ export default function ShippingPage() {
 
       <section className="sh-sum">
         <div><span>{t("최근 30일 계란 출고")}</span><strong>{n0(monthEggs.reduce((a, e) => a + e.trays, 0))}<small>{t("판")}</small></strong></div>
-        <div><span>{t("최근 30일 출고 금액")}</span><strong>{n0(monthEggs.reduce((a, e) => a + (e.amount ?? 0), 0))}<small>{t("원")}</small></strong></div>
+        {data?.prices_visible !== false && (
+          <div><span>{t("최근 30일 출고 금액")}</span><strong>{n0(monthEggs.reduce((a, e) => a + (e.amount ?? 0), 0))}<small>{t("원")}</small></strong></div>
+        )}
         <div><span>{t("계란 재고 (추정)")}</span><strong>{data?.egg_stock.since ? n0(stockTrays) : "–"}<small>{t("판")}</small></strong></div>
         <div><span>{t("노계 출하")}</span><strong>{data?.birds.length ?? "–"}<small>{t("건")}</small></strong></div>
       </section>
@@ -84,21 +88,28 @@ export default function ShippingPage() {
       {!data ? (
         <div className="bh-skeleton" style={{ height: 240 }} />
       ) : tab === "egg" ? (
-        <EggTab token={session.token} farmId={farmId} data={data} onSaved={(m) => { setMsg(m); load(); }} />
+        <EggTab token={session.token} farmId={farmId} data={data} partners={partners.filter((p) => p.kind === "egg")} onSaved={(m) => { setMsg(m); load(); }} />
       ) : (
-        <BirdTab token={session.token} farmId={farmId} data={data} onSaved={(m) => { setMsg(m); load(); }} />
+        <BirdTab token={session.token} farmId={farmId} data={data} partners={partners.filter((p) => p.kind === "bird")} onSaved={(m) => { setMsg(m); load(); }} />
       )}
     </main>
   );
 }
 
-function EggTab({ token, farmId, data, onSaved }: { token: string; farmId: number; data: Shipments; onSaved: (m: string) => void }) {
+function EggTab({ token, farmId, data, partners, onSaved }: { token: string; farmId: number; data: Shipments; partners: SetupPartner[]; onSaved: (m: string) => void }) {
   const t = useT();
+  const showPrice = data.prices_visible !== false;
+  const canEdit = data.can_edit !== false;
   const [date, setDate] = useState(todayISO());
-  const [buyer, setBuyer] = useState(data.buyers[0] ?? "");
+  const [buyer, setBuyer] = useState(partners[0]?.name ?? data.buyers[0] ?? "");
   const [grade, setGrade] = useState("xl");
   const [trays, setTrays] = useState("");
-  const [price, setPrice] = useState(String(data.egg_prices.xl ?? ""));
+  const priceFor = (b: string, g: string) => {
+    const p = partners.find((x) => x.name === b);
+    const v = p?.prices?.[g] ?? data.egg_prices[g];
+    return v != null ? String(v) : "";
+  };
+  const [price, setPrice] = useState(priceFor(partners[0]?.name ?? data.buyers[0] ?? "", "xl"));
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -108,7 +119,7 @@ function EggTab({ token, farmId, data, onSaved }: { token: string; farmId: numbe
     setBusy(true);
     setErr(null);
     try {
-      await opsApi.addEgg(token, farmId, { date, buyer, grade, trays: Number(trays), price: price === "" ? null : Number(price), note });
+      await opsApi.addEgg(token, farmId, { date, buyer, grade, trays: Number(trays), price: !showPrice || price === "" ? null : Number(price), note });
       onSaved(t("{b}에 {g} {n}판 출고를 기록했습니다", { b: buyer, g: t(data.grade_labels[grade]), n: trays }));
       setTrays("");
       setNote("");
@@ -136,30 +147,41 @@ function EggTab({ token, farmId, data, onSaved }: { token: string; farmId: numbe
 
   return (
     <div className="sh-grid">
-      <section className="sh-card sh-form">
+      {canEdit && <section className="sh-card sh-form">
         <h2>{t("출고 기록")}</h2>
         <label>{t("날짜")}<input type="date" value={date} max={todayISO()} onChange={(e) => setDate(e.target.value)} /></label>
         <label>
           {t("거래처")}
-          <input list="sh-buyers" value={buyer} onChange={(e) => setBuyer(e.target.value)} placeholder={t("예: 한빛유통")} />
-          <datalist id="sh-buyers">{data.buyers.map((b) => <option key={b} value={b} />)}</datalist>
+          {partners.length > 0 ? (
+            <select value={partners.some((p) => p.name === buyer) ? buyer : "__other"} onChange={(e) => { const b = e.target.value === "__other" ? "" : e.target.value; setBuyer(b); if (b) setPrice(priceFor(b, grade)); }}>
+              {partners.map((p) => <option key={p.id} value={p.name}>{p.name}</option>)}
+              <option value="__other">{t("목록에 없음 (직접 입력)")}</option>
+            </select>
+          ) : null}
+          {(partners.length === 0 || !partners.some((p) => p.name === buyer)) && (
+            <>
+              <input list="sh-buyers" value={buyer} onChange={(e) => setBuyer(e.target.value)} placeholder={t("예: 한빛유통")} />
+              <datalist id="sh-buyers">{data.buyers.map((b) => <option key={b} value={b} />)}</datalist>
+            </>
+          )}
+          <small><a href={`/settings/?farm=${farmId}&tab=partners`}>{t("거래처 관리")}</a>{partners.length === 0 ? ` · ${t("거래처를 등록하면 고르기만 하면 되고 단가도 채워집니다")}` : ""}</small>
         </label>
         <div className="sh-grades" role="radiogroup" aria-label={t("규격")}>
           {EGG_GRADES.map((g) => (
-            <button key={g} type="button" role="radio" aria-checked={grade === g} onClick={() => { setGrade(g); if (data.egg_prices[g] != null) setPrice(String(data.egg_prices[g])); }}>
+            <button key={g} type="button" role="radio" aria-checked={grade === g} onClick={() => { setGrade(g); setPrice(priceFor(buyer, g)); }}>
               {t(data.grade_labels[g] ?? g)}
             </button>
           ))}
         </div>
         <div className="sh-row">
           <label>{t("판수 (30구)")}<input type="number" inputMode="decimal" value={trays} onChange={(e) => setTrays(e.target.value)} /></label>
-          <label>{t("단가 (원/판)")}<input type="number" inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value)} /></label>
+          {showPrice && <label>{t("단가 (원/판)")}<input type="number" inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value)} /></label>}
         </div>
         <label>{t("메모")}<input value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} /></label>
-        <p className="sh-amount">{t("금액 (판수 × 단가)")} <strong>{n0(amount)}{t("원")}</strong></p>
+        {showPrice && <p className="sh-amount">{t("금액 (판수 × 단가)")} <strong>{n0(amount)}{t("원")}</strong></p>}
         {err && <p className="warn warn-error">{err}</p>}
         <button type="button" className="btn-primary sh-save" disabled={busy || !buyer.trim() || !(Number(trays) > 0)} onClick={save}>{t("출고 저장")}</button>
-      </section>
+      </section>}
 
       <section className="sh-card">
         <h2>{t("계란 재고")} {data.egg_stock.since && <small>{t("{d}부터 생산 − 출고", { d: data.egg_stock.since.slice(5).replace("-", "/") })}</small>}</h2>
@@ -182,7 +204,7 @@ function EggTab({ token, farmId, data, onSaved }: { token: string; farmId: numbe
           <>
             <h3>{t("거래처별 (최근 90일)")}</h3>
             <ul className="sh-buyers">
-              {byBuyer.map(([b, v]) => <li key={b}><span>{b}</span><span>{n0(v.trays)}{t("판")} · {n0(v.amount)}{t("원")}</span></li>)}
+              {byBuyer.map(([b, v]) => <li key={b}><span>{b}</span><span>{n0(v.trays)}{t("판")}{showPrice ? ` · ${n0(v.amount)}${t("원")}` : ""}</span></li>)}
             </ul>
           </>
         )}
@@ -195,14 +217,14 @@ function EggTab({ token, farmId, data, onSaved }: { token: string; farmId: numbe
         ) : (
           <div className="sh-scroll">
             <table className="sh-table">
-              <thead><tr><th>{t("날짜")}</th><th>{t("거래처")}</th><th>{t("규격")}</th><th>{t("판수 (30구)")}</th><th>{t("단가 (원/판)")}</th><th>{t("금액 (자동 계산)")}</th><th className="sh-memo">{t("메모")}</th><th /></tr></thead>
+              <thead><tr><th>{t("날짜")}</th><th>{t("거래처")}</th><th>{t("규격")}</th><th>{t("판수 (30구)")}</th>{showPrice && <><th>{t("단가 (원/판)")}</th><th>{t("금액 (자동 계산)")}</th></>}<th className="sh-memo">{t("메모")}</th><th /></tr></thead>
               <tbody>
                 {data.eggs.map((e) => (
                   <tr key={e.id}>
                     <td>{e.date.slice(5).replace("-", "/")}</td><td>{e.buyer}</td><td>{t(e.grade_label)}</td>
-                    <td>{n1(e.trays)}</td><td>{n0(e.price)}</td><td className="strong">{n0(e.amount)}</td>
+                    <td>{n1(e.trays)}</td>{showPrice && <><td>{n0(e.price)}</td><td className="strong">{n0(e.amount)}</td></>}
                     <td className="sh-memo">{e.note ?? ""}</td>
-                    <td><button type="button" className="sh-del" onClick={() => del(e.id)} aria-label={t("지우기")}>×</button></td>
+                    <td>{canEdit && <button type="button" className="sh-del" onClick={() => del(e.id)} aria-label={t("지우기")}>×</button>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -214,8 +236,10 @@ function EggTab({ token, farmId, data, onSaved }: { token: string; farmId: numbe
   );
 }
 
-function BirdTab({ token, farmId, data, onSaved }: { token: string; farmId: number; data: Shipments; onSaved: (m: string) => void }) {
+function BirdTab({ token, farmId, data, partners, onSaved }: { token: string; farmId: number; data: Shipments; partners: SetupPartner[]; onSaved: (m: string) => void }) {
   const t = useT();
+  const showPrice = data.prices_visible !== false;
+  const canEdit = data.can_edit !== false;
   const laying = data.targets;
   const [flockId, setFlockId] = useState<number>(laying[0]?.flock_id ?? 0);
   const target = laying.find((x) => x.flock_id === flockId);
@@ -252,7 +276,7 @@ function BirdTab({ token, farmId, data, onSaved }: { token: string; farmId: numb
 
   return (
     <div className="sh-grid">
-      <section className="sh-card sh-form">
+      {canEdit && <section className="sh-card sh-form">
         <h2>{t("노계 출하 기록")}</h2>
         {laying.length === 0 ? (
           <p className="sh-empty">{t("출하할 계군이 없습니다")}</p>
@@ -274,9 +298,13 @@ function BirdTab({ token, farmId, data, onSaved }: { token: string; farmId: numb
               <label>{t("날짜")}<input type="date" value={date} max={todayISO()} onChange={(e) => setDate(e.target.value)} /></label>
               <label>{t("수수")}<input type="number" inputMode="numeric" value={count} onChange={(e) => setCount(e.target.value)} /></label>
             </div>
-            <label>{t("거래처")}<input list="sh-bbuyers" value={buyer} onChange={(e) => setBuyer(e.target.value)} /><datalist id="sh-bbuyers">{data.buyers.map((b) => <option key={b} value={b} />)}</datalist></label>
+            <label>{t("거래처")}
+              <input list="sh-bbuyers" value={buyer} onChange={(e) => { setBuyer(e.target.value); const p = partners.find((x) => x.name === e.target.value); if (p?.prices?.bird != null) setPrice(String(p.prices.bird)); }} />
+              <datalist id="sh-bbuyers">{[...new Set([...partners.map((p) => p.name), ...data.buyers])].map((b) => <option key={b} value={b} />)}</datalist>
+              <small><a href={`/settings/?farm=${farmId}&tab=partners`}>{t("거래처 관리")}</a></small>
+            </label>
             <div className="sh-row">
-              <label>{t("단가 (원/수)")}<input type="number" inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value)} /></label>
+              {showPrice && <label>{t("단가 (원/수)")}<input type="number" inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value)} /></label>}
               <label>{t("평균 체중 (kg)")}<input type="number" inputMode="decimal" step="0.01" value={weight} onChange={(e) => setWeight(e.target.value)} /></label>
             </div>
             <label>{t("메모")}<input value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} /></label>
@@ -284,12 +312,12 @@ function BirdTab({ token, farmId, data, onSaved }: { token: string; farmId: numb
               <input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} />
               <span>{t("전량 출하 (계군 종료)")}<small>{t("일부만 냈으면 해제하세요. 종료는 계군 관리에서 되돌릴 수 있습니다.")}</small></span>
             </label>
-            <p className="sh-amount">{t("금액 (수수 × 단가)")} <strong>{n0(Number(count) * Number(price) || 0)}{t("원")}</strong></p>
+            {showPrice && <p className="sh-amount">{t("금액 (수수 × 단가)")} <strong>{n0(Number(count) * Number(price) || 0)}{t("원")}</strong></p>}
             {err && <p className="warn warn-error">{err}</p>}
             <button type="button" className="btn-primary sh-save" disabled={busy || !(Number(count) > 0)} onClick={save}>{full ? t("출하 저장 · 계군 종료") : t("출하 저장")}</button>
           </>
         )}
-      </section>
+      </section>}
 
       <section className="sh-card sh-wide2">
         <h2>{t("노계 출하 내역")}</h2>
@@ -298,12 +326,12 @@ function BirdTab({ token, farmId, data, onSaved }: { token: string; farmId: numb
         ) : (
           <div className="sh-scroll">
             <table className="sh-table">
-              <thead><tr><th>{t("날짜")}</th><th>{t("계사")}</th><th>{t("수수")}</th><th>{t("거래처")}</th><th>{t("단가 (원/수)")}</th><th>{t("평균 체중 (kg)")}</th><th>{t("금액 (자동 계산)")}</th><th>{t("구분")}</th><th className="sh-memo">{t("메모")}</th></tr></thead>
+              <thead><tr><th>{t("날짜")}</th><th>{t("계사")}</th><th>{t("수수")}</th><th>{t("거래처")}</th>{showPrice && <th>{t("단가 (원/수)")}</th>}<th>{t("평균 체중 (kg)")}</th>{showPrice && <th>{t("금액 (자동 계산)")}</th>}<th>{t("구분")}</th><th className="sh-memo">{t("메모")}</th></tr></thead>
               <tbody>
                 {data.birds.map((b) => (
                   <tr key={b.id}>
                     <td>{b.date.slice(5).replace("-", "/")}</td><td>{b.house}</td><td>{n0(b.count)}</td><td>{b.buyer ?? "–"}</td>
-                    <td>{n0(b.price)}</td><td>{b.avg_weight ?? "–"}</td><td className="strong">{n0(b.amount)}</td>
+                    {showPrice && <td>{n0(b.price)}</td>}<td>{b.avg_weight ?? "–"}</td>{showPrice && <td className="strong">{n0(b.amount)}</td>}
                     <td>{b.full ? <span className="sh-tag">{t("계군 종료")}</span> : <span className="sh-tag is-soft">{t("일부")}</span>}</td>
                     <td className="sh-memo">{b.note ?? ""}</td>
                   </tr>

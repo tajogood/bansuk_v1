@@ -16,7 +16,7 @@ import os
 import re
 import secrets
 
-from fastapi import Depends, Header, HTTPException
+from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from .crypto import blind_index
@@ -24,16 +24,22 @@ from .db import get_db
 from .models import AuthToken, User, UserFarm
 
 BANSUK_ROLES = {"bansuk_vet", "bansuk_staff", "admin"}
+# 농장 쪽 역할: 농장주(전부) · 관리인(단가·수익·직원 관리 빼고 전부) · 동 담당(맡은 동 입력) · 열람(보기만)
+FARM_ROLES = {"farm_owner", "farm_manager", "farm_worker", "farm_viewer"}
+FARM_STAFF_ROLES = {"farm_manager", "farm_worker", "farm_viewer"}
 ROLE_LABELS = {
     "admin": "반석 관리자",
     "bansuk_vet": "수의사·연구원",
     "bansuk_staff": "반석 직원",
-    "farm_owner": "농장",
+    "farm_owner": "농장주",
+    "farm_manager": "관리인",
+    "farm_worker": "동 담당",
+    "farm_viewer": "열람",
 }
 MAX_FAILS = 5
 LOCK_MINUTES = 10
 TEMP_PIN_DAYS = 7
-TOKEN_DAYS = {"farm_owner": 180}  # 농장 휴대폰은 오래 유지
+TOKEN_DAYS = {r: 180 for r in FARM_ROLES}  # 농장 휴대폰은 오래 유지
 TOKEN_DAYS_DEFAULT = 30
 
 _N, _R, _P = 2**14, 8, 1
@@ -169,10 +175,16 @@ def session_user(authorization: str | None = Header(default=None), db: Session =
     return user
 
 
-def current_user(user: User = Depends(session_user)) -> User:
-    """일반 화면용: 임시 비밀번호 상태면 막는다."""
+VIEWER_WRITE_OK = ("/api/auth/", "/api/notifications")
+
+
+def current_user(request: Request, user: User = Depends(session_user)) -> User:
+    """일반 화면용: 임시 비밀번호 상태면 막는다. 열람 계정은 바꾸는 요청을 모두 막는다."""
     if user.must_change_pin:
         raise HTTPException(403, detail={"code": "pin_change_required", "message": "새 비밀번호를 정해야 합니다"})
+    if (user.role == "farm_viewer" and request.method not in ("GET", "HEAD", "OPTIONS")
+            and not request.url.path.startswith(VIEWER_WRITE_OK)):
+        raise HTTPException(403, "열람 계정은 볼 수만 있습니다")
     return user
 
 
@@ -195,3 +207,38 @@ def require_farm(db: Session, user: User, farm_id: int) -> None:
     ids = accessible_farm_ids(db, user)
     if ids is not None and farm_id not in ids:
         raise HTTPException(403, "이 농장에 대한 권한이 없습니다")
+
+
+def require_manage(db: Session, user: User, farm_id: int) -> None:
+    """계군·출하·기준 정보처럼 농장 운영을 바꾸는 일: 반석, 농장주, 관리인."""
+    require_farm(db, user, farm_id)
+    if user.role not in BANSUK_ROLES and user.role not in ("farm_owner", "farm_manager"):
+        raise HTTPException(403, "농장주나 관리인만 할 수 있습니다")
+
+
+def require_owner(db: Session, user: User, farm_id: int) -> None:
+    """단가·수익·직원 관리: 농장주만 (반석도 볼 수 없다)."""
+    require_farm(db, user, farm_id)
+    if user.role != "farm_owner":
+        raise HTTPException(403, "농장주만 볼 수 있습니다")
+
+
+def sees_prices(user: User) -> bool:
+    """출하 단가·금액: 농장주와 관리인. 반석과 다른 직원에게는 숨긴다."""
+    return user.role in ("farm_owner", "farm_manager")
+
+
+def worker_houses(db: Session, user: User) -> set[int] | None:
+    """동 담당이면 맡은 계사 id, 아니면 None(제한 없음)."""
+    if user.role != "farm_worker":
+        return None
+    from .models import UserHouse
+
+    return {r.house_id for r in db.query(UserHouse).filter(UserHouse.user_id == user.id)}
+
+
+def require_house_write(db: Session, user: User, farm_id: int, house_id: int) -> None:
+    require_farm(db, user, farm_id)
+    allowed = worker_houses(db, user)
+    if allowed is not None and house_id not in allowed:
+        raise HTTPException(403, "맡은 계사만 입력할 수 있습니다")

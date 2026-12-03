@@ -43,6 +43,14 @@ class Farm(Base):
     # 지도 표시용 위치 (관리 화면에서 지도를 눌러 정한다). 없으면 도 중심 근처에 대략 표시한다.
     lat: Mapped[float | None] = mapped_column(Float)
     lng: Mapped[float | None] = mapped_column(Float)
+    # 농장주가 설정 화면에서 넣는 정보
+    farm_no: Mapped[str | None] = mapped_column(String(30))  # 농장식별번호 (가금 이력)
+    egg_code: Mapped[str | None] = mapped_column(String(10))  # 난각 생산자 고유번호 (5자리)
+    housing_env: Mapped[int | None] = mapped_column(Integer)  # 사육환경번호 1 방사 2 평사 3 개선케이지 4 기존케이지
+    licensed_birds: Mapped[int | None] = mapped_column(Integer)  # 허가(등록) 사육 두수
+    address: Mapped[str | None] = mapped_column(String(200))
+    owner_name: Mapped[str | None] = mapped_column(String(50))
+    phone: Mapped[str | None] = mapped_column(String(30))
 
     houses: Mapped[list[House]] = relationship(back_populates="farm", order_by="House.sort_order")
     config: Mapped[FarmInputConfig | None] = relationship(back_populates="farm", uselist=False)
@@ -62,7 +70,7 @@ class FarmInputConfig(Base):
     show_temp: Mapped[bool] = mapped_column(Boolean, default=True)
     show_humidity: Mapped[bool] = mapped_column(Boolean, default=True)
     show_egg_weight: Mapped[bool] = mapped_column(Boolean, default=False)
-    show_cull: Mapped[bool] = mapped_column(Boolean, default=False)  # 도태: 거의 안 쓰는 농장이 많음
+    show_cull: Mapped[bool] = mapped_column(Boolean, default=True)  # 도태
 
     farm: Mapped[Farm] = relationship(back_populates="config")
 
@@ -76,6 +84,12 @@ class House(Base):
     kind: Mapped[str] = mapped_column(String(20), default="laying")  # laying | rearing
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    capacity: Mapped[int | None] = mapped_column(Integer)  # 수용 두수
+    area_m2: Mapped[float | None] = mapped_column(Float)  # 사육 면적 ㎡
+    housing: Mapped[str | None] = mapped_column(String(20))  # cage | aviary | floor | free
+    tiers: Mapped[int | None] = mapped_column(Integer)  # 케이지 단수
+    silo_count: Mapped[int | None] = mapped_column(Integer)
+    silo_t: Mapped[float | None] = mapped_column(Float)  # 사일로 전체 용량 t
 
     farm: Mapped[Farm] = relationship(back_populates="houses")
 
@@ -92,6 +106,10 @@ class Flock(Base):
     placed_count: Mapped[int] = mapped_column(Integer)
     breed: Mapped[str | None] = mapped_column(String(50))  # 예: 갈색, 백색, Hy-Line Brown
     hatchery: Mapped[str | None] = mapped_column(String(100))
+    placed_age_days: Mapped[int | None] = mapped_column(Integer)  # 입추 때 일령 (중추 구입이면 100일 넘게)
+    source: Mapped[str | None] = mapped_column(String(20))  # chick(병아리) | pullet(중추 구입) | own(자체 육성)
+    unit_price: Mapped[float | None] = mapped_column(Float)  # 마리당 구입 단가
+    extra_count: Mapped[int | None] = mapped_column(Integer)  # 덤 수수 (입추 수수에 포함)
     status: Mapped[str] = mapped_column(String(20), default="laying")  # rearing | laying | closed
     closed_on: Mapped[dt.date | None] = mapped_column(Date)
     close_reason: Mapped[str | None] = mapped_column(String(20))  # shipped(출하) | culled(도태) | other
@@ -164,6 +182,15 @@ class UserFarm(Base):
 
     user_id: Mapped[int] = mapped_column(ForeignKey("app_user.id"), primary_key=True)
     farm_id: Mapped[int] = mapped_column(ForeignKey("farm.id"), primary_key=True)
+
+
+class UserHouse(Base):
+    """동 담당 직원이 입력할 수 있는 계사."""
+
+    __tablename__ = "user_house"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("app_user.id"), primary_key=True)
+    house_id: Mapped[int] = mapped_column(ForeignKey("house.id"), primary_key=True)
 
 
 class AuthToken(Base):
@@ -241,6 +268,7 @@ class DailyRecord(Base):
     bird_count_manual: Mapped[bool] = mapped_column(Boolean, default=False)
     mortality: Mapped[int | None] = mapped_column(Integer)
     cull: Mapped[int | None] = mapped_column(Integer)
+    shipped: Mapped[int | None] = mapped_column(Integer)  # 일부 출하·전출 (전량 출하는 계군 종료)
 
     # 규격별 산란수 (개 단위로 저장. 화면에서는 판 단위로 입력 가능)
     egg_jumbo: Mapped[int | None] = mapped_column(Integer)
@@ -877,3 +905,50 @@ class BirdShipment(Base):
     note: Mapped[str | None] = mapped_column(String(300))
     created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class Partner(Base):
+    """농장 거래처: 계란 거래처, 노계 상인, 사료 회사, 약품·병아리 공급처."""
+
+    __tablename__ = "partner"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farm.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))  # egg | bird | feed | medicine | chick | other
+    name: Mapped[str] = mapped_column(String(100))
+    biz_no: Mapped[str | None] = mapped_column(String(20))
+    contact: Mapped[str | None] = mapped_column(String(50))
+    phone: Mapped[str | None] = mapped_column(String(30))
+    prices: Mapped[dict] = mapped_column(JSON, default=dict)  # 계란 규격별 기본 단가(원/판) 또는 노계 원/수
+    note: Mapped[str | None] = mapped_column(String(300))
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class FeedProduct(Base):
+    """농장이 쓰는 사료 (회사·종류·단가)."""
+
+    __tablename__ = "feed_product"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farm.id"), index=True)
+    partner_id: Mapped[int | None] = mapped_column(ForeignKey("partner.id"))
+    name: Mapped[str] = mapped_column(String(60))  # 예: 산란중기
+    stage: Mapped[str | None] = mapped_column(String(20))  # chick | grower | prelay | peak | mid | late
+    price_per_kg: Mapped[float | None] = mapped_column(Float)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class Medicine(Base):
+    """농장 보유 약품·소독제·살충제. 투약 기록과 휴약기간 계산의 기준."""
+
+    __tablename__ = "medicine"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farm.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20), default="drug")  # drug | disinfectant | insecticide | supplement
+    name: Mapped[str] = mapped_column(String(100))
+    ingredient: Mapped[str | None] = mapped_column(String(100))
+    withdrawal_days: Mapped[int | None] = mapped_column(Integer)  # 계란 휴약일수
+    unit: Mapped[str | None] = mapped_column(String(20))
+    active: Mapped[bool] = mapped_column(Boolean, default=True)

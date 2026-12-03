@@ -82,7 +82,8 @@ export function BriefingPanel({ brief, farmId, compact = false }: { brief: Brief
 export function MoneyPanel({ brief, token, farmId, onChanged, compact = false }: { brief: Briefing | null; token: string; farmId: number; onChanged: () => void; compact?: boolean }) {
   const t = useT();
   const [open, setOpen] = useState(false);
-  if (!brief) return null;
+  // 단가·수익은 농장주에게만 온다 (반석·직원은 money가 비어 있음)
+  if (!brief || !brief.money || !brief.economics) return null;
   const f = brief.money.farm;
   const head = (
     <div className="panel-head">

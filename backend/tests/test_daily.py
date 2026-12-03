@@ -71,7 +71,8 @@ def test_day_view_shows_flock_age_and_progress(client):
     h = login(client)
     r = client.get(f"/api/farms/{client.ids['farm']}/day", params={"date": TODAY.isoformat()}, headers=h)
     body = r.json()
-    assert body["progress"] == {"done": 0, "total": 2}
+    assert body["progress"] == {"done": 0, "total": 1}  # 계군이 없는(비어 있는) 계사는 입력 대상에서 뺀다
+    assert body["houses"][1]["empty"] is True
     first = body["houses"][0]
     assert first["flock"]["age_days"] == 200  # 입추일 = 1일령 (기본 설정)
     assert first["flock"]["age_weeks"] == 28

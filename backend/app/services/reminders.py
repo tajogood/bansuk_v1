@@ -50,7 +50,7 @@ def run(db: Session, today: dt.date | None = None) -> int:
     for uid, fid in (
         db.query(UserFarm.user_id, UserFarm.farm_id)
         .join(User, User.id == UserFarm.user_id)
-        .filter(User.role == "farm_owner", User.active.is_(True))
+        .filter(User.role.in_(("farm_owner", "farm_manager")), User.active.is_(True))
     ):
         owners.setdefault(fid, []).append(uid)
     farms = {f.id: f for f in db.query(Farm)}

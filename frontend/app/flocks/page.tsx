@@ -39,6 +39,17 @@ function FlockSheet({ sheet, board, token, farmId, onDone, onClose }: { sheet: S
   const [breed, setBreed] = useState(f?.breed ?? "");
   const [hatchery, setHatchery] = useState(f?.hatchery ?? "");
   const [name, setName] = useState(f?.name ?? "");
+  const fx = f as unknown as { placed_age_days?: number | null; source?: string | null; unit_price?: number | null; extra_count?: number | null } | null;
+  const [src, setSrc] = useState<string>(fx?.source ?? "");
+  const [ageIn, setAgeIn] = useState(fx?.placed_age_days ? String(fx.placed_age_days) : "");
+  const [price, setPrice] = useState(fx?.unit_price != null ? String(fx.unit_price) : "");
+  const [extra, setExtra] = useState(fx?.extra_count != null ? String(fx.extra_count) : "");
+  const extraBody = {
+    source: src || null,
+    placed_age_days: ageIn ? Number(ageIn) : null,
+    unit_price: price ? Number(price) : null,
+    extra_count: extra ? Number(extra) : null,
+  };
   const empty = board.houses.filter((h) => !h.flock && h.id !== f?.current_house?.id);
   const [toHouse, setToHouse] = useState<number | "">(empty.find((h) => h.kind === "laying")?.id ?? empty[0]?.id ?? "");
   const [reason, setReason] = useState("shipped");
@@ -55,7 +66,7 @@ function FlockSheet({ sheet, board, token, farmId, onDone, onClose }: { sheet: S
       const n = count ? Number(count) : null;
       let r;
       if (sheet.kind === "place") {
-        r = await flocksApi.place(token, farmId, { house_id: sheet.houseId, placed_on: date, placed_count: n ?? 0, breed: breed || null, hatchery: hatchery || null, name: name || null });
+        r = await flocksApi.place(token, farmId, { house_id: sheet.houseId, placed_on: date, placed_count: n ?? 0, breed: breed || null, hatchery: hatchery || null, name: name || null, ...extraBody });
         onDone(r.linked_records ? t("입추를 등록했습니다. 기존 기록 {n}건을 이 계군에 연결했습니다.", { n: r.linked_records }) : t("입추를 등록했습니다"));
       } else if (sheet.kind === "move") {
         r = await flocksApi.move(token, f!.id, { to_house_id: Number(toHouse), date, count: n });
@@ -64,7 +75,7 @@ function FlockSheet({ sheet, board, token, farmId, onDone, onClose }: { sheet: S
         r = await flocksApi.close(token, f!.id, { date, reason, note: note || null });
         onDone(t("계군을 종료했습니다"));
       } else {
-        r = await flocksApi.edit(token, f!.id, { placed_on: date, placed_count: n ?? undefined, breed, hatchery, name });
+        r = await flocksApi.edit(token, f!.id, { placed_on: date, placed_count: n ?? undefined, breed, hatchery, name, ...extraBody });
         onDone(t("계군 정보를 고쳤습니다"));
       }
       void r;
@@ -137,8 +148,34 @@ function FlockSheet({ sheet, board, token, farmId, onDone, onClose }: { sheet: S
               </div>
               <input placeholder={t("직접 입력 (예: Hy-Line Brown)")} value={BREEDS.includes(breed) ? "" : breed} onChange={(e) => setBreed(e.target.value)} />
             </fieldset>
+            <fieldset>
+              <legend>{t("들여온 닭")}</legend>
+              <div className="cs-chips">
+                {([["chick", "병아리"], ["pullet", "중추 구입"], ["own", "자체 육성"]] as [string, string][]).map(([k, l]) => (
+                  <button key={k} type="button" aria-pressed={src === k} onClick={() => { setSrc(src === k ? "" : k); if (k === "chick" && !ageIn) setAgeIn(""); }}>
+                    {t(l)}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+            <div className="fl-row">
+              <label>
+                {t("입추 때 일령")}
+                <input inputMode="numeric" value={ageIn} onChange={(e) => setAgeIn(e.target.value.replace(/\D/g, ""))} placeholder={src === "pullet" ? "112" : "1"} />
+                <small className="cs-muted">{ageIn ? t("{w}주령으로 들어옴", { w: Math.floor(Number(ageIn) / 7) }) : t("병아리면 비워 두세요 (1일령)")}</small>
+              </label>
+              <label>
+                {t("마리당 단가 (원)")}
+                <input inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value.replace(/\D/g, ""))} />
+              </label>
+              <label>
+                {t("덤 수수")}
+                <input inputMode="numeric" value={extra} onChange={(e) => setExtra(e.target.value.replace(/\D/g, ""))} />
+                <small className="cs-muted">{t("입추 수수에 포함된 덤")}</small>
+              </label>
+            </div>
             <label>
-              {t("부화장 (선택)")}
+              {t("부화장·공급처 (선택)")}
               <input value={hatchery} onChange={(e) => setHatchery(e.target.value)} />
             </label>
             <label>

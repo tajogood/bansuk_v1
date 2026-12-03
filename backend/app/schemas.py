@@ -11,9 +11,11 @@ class LoginIn(BaseModel):
 class DailyIn(BaseModel):
     """일일 입력. 산란수는 개 단위 (화면에서 판 → 개 변환 후 전송)."""
 
-    bird_count: int | None = Field(default=None, ge=0, description="직접 고칠 때만")
+    bird_count: int | None = Field(default=None, ge=0, description="실사로 직접 고칠 때만")
+    bird_count_auto: bool | None = Field(default=None, description="실사 값을 지우고 자동 계산으로")
     mortality: int | None = Field(default=None, ge=0)
     cull: int | None = Field(default=None, ge=0)
+    shipped: int | None = Field(default=None, ge=0)
     egg_jumbo: int | None = Field(default=None, ge=0)
     egg_xl: int | None = Field(default=None, ge=0)
     egg_l: int | None = Field(default=None, ge=0)

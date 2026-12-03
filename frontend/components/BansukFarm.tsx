@@ -12,7 +12,7 @@ import UpcomingVaccinations from "./UpcomingVaccinations";
 import LineChart from "./viz/LineChart";
 import ScopeSwitch from "./ScopeSwitch";
 import { BriefingPanel, FeedStockPanel, MoneyPanel, useBriefing } from "./FarmBriefing";
-import { api } from "@/lib/api";
+import { api, loadSession } from "@/lib/api";
 import { useLang, useT } from "@/lib/i18n";
 import { usePref } from "@/lib/usePref";
 import { shiftISO, todayISO } from "@/lib/format";
@@ -34,6 +34,7 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
   const [sel, setSel] = useState<number | "all">("all");
   const detailRef = useRef<HTMLElement>(null);
   const { brief, reload } = useBriefing(token, farmId);
+  const myRole = typeof window !== "undefined" ? loadSession()?.user.role ?? "" : "";
   const std = new Map((brief?.houses ?? []).map((b) => [b.house_id, b]));
 
   useEffect(() => {
@@ -114,10 +115,10 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
         <div className="bh-head-actions">
           {who === "farm" ? (
             <>
-              <a className="btn-ghost" href={`/cases/?new=1&farm=${farmId}`}>{t("폐사 신고")}</a>
-              <a className="btn-ghost" href={`/shipping/?farm=${farmId}`}>{t("출하")}</a>
-              <a className="btn-ghost" href="/upload/">{t("엑셀 올리기")}</a>
-              <a className="btn-primary" href={`/?farm=${farmId}&mode=input`}>{t("오늘 기록 입력")}</a>
+              {myRole !== "farm_viewer" && <a className="btn-ghost" href={`/cases/?new=1&farm=${farmId}`}>{t("폐사 신고")}</a>}
+              {myRole !== "farm_worker" && <a className="btn-ghost" href={`/shipping/?farm=${farmId}`}>{t("출하")}</a>}
+              {(myRole === "farm_owner" || myRole === "farm_manager") && <a className="btn-ghost" href="/upload/">{t("엑셀 올리기")}</a>}
+              {myRole !== "farm_viewer" && <a className="btn-primary" href={`/?farm=${farmId}&mode=input`}>{t("오늘 기록 입력")}</a>}
             </>
           ) : (
             <>

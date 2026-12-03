@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import DailyRecord, Farm, Flock, House, User
 from ..schemas import DailyIn
-from ..security import current_user, require_farm
+from ..security import current_user, require_farm, require_house_write, worker_houses
 from ..serialize import config_dict, record_dict
 from ..services import daily as daily_svc
 from ..services.flocks import age_label, flock_location_at, starting_count
@@ -38,7 +38,7 @@ def _house_view(db: Session, house: House, day: dt.date) -> dict:
     lay7 = [compute(h)["lay_rate"] for h in hist[-7:]]
     lay7 = [x for x in lay7 if x is not None and x <= 100]
     expected_count = None
-    if prev and prev.bird_count is not None:
+    if loc and prev and prev.bird_count is not None and prev.flock_id == loc.flock_id:
         expected_count = prev.bird_count
     elif loc:
         expected_count = starting_count(db, loc)
@@ -49,6 +49,7 @@ def _house_view(db: Session, house: House, day: dt.date) -> dict:
             if flock
             else None
         ),
+        "empty": flock is None and rec is None,
         "record": record_dict(rec),
         "previous": record_dict(prev),
         "expected_start_count": expected_count,
@@ -68,13 +69,17 @@ def day_view(
     day = date or dt.date.today()
     houses = [h for h in farm.houses if h.active]
     views = [_house_view(db, h, day) for h in houses]
-    done = sum(1 for v in views if v["record"])
+    mine = worker_houses(db, user)
+    for v in views:
+        v["editable"] = user.role != "farm_viewer" and (mine is None or v["house"]["id"] in mine)
+    targets = [v for v in views if not v["empty"] and v["editable"]]
+    done = sum(1 for v in targets if v["record"])
     return {
         "farm": {"id": farm.id, "name": farm.name},
         "date": day.isoformat(),
         "config": config_dict(farm),
         "houses": views,
-        "progress": {"done": done, "total": len(views)},
+        "progress": {"done": done, "total": len(targets)},
     }
 
 
@@ -91,6 +96,7 @@ def save_daily(
     house = db.get(House, house_id)
     if not house or house.farm_id != farm_id:
         raise HTTPException(404, "계사를 찾을 수 없습니다")
+    require_house_write(db, user, farm_id, house_id)
     if date > dt.date.today() + dt.timedelta(days=1):
         raise HTTPException(400, "미래 날짜는 입력할 수 없습니다")
     values = body.model_dump(exclude_unset=True)

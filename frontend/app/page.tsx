@@ -139,7 +139,7 @@ export default function Page() {
     const i = hs.findIndex((h) => h.house.id === afterId);
     for (let k = 1; k <= hs.length; k++) {
       const h = hs[(i + k) % hs.length];
-      if (!h.record && !q.has(h.house.id) && h.house.id !== afterId) return h.house.id;
+      if (!h.empty && h.editable !== false && !h.record && !q.has(h.house.id) && h.house.id !== afterId) return h.house.id;
     }
     return null;
   };
@@ -246,7 +246,10 @@ export default function Page() {
           key={`${current.house.id}-${day.date}`}
           view={current}
           config={day.config}
-          position={{ index: houseIdx, total: day.houses.length }}
+          position={{
+            index: Math.max(0, day.houses.filter((h) => !h.empty && h.editable !== false).findIndex((h) => h.house.id === houseId)),
+            total: day.houses.filter((h) => !h.empty && h.editable !== false).length,
+          }}
           saving={saving}
           onBack={close}
           onSave={save}

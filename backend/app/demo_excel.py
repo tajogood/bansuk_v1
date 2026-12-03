@@ -91,14 +91,19 @@ def rebuild(path: str, farm_name: str = "데모농장") -> str:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("xlsx")
+    ap.add_argument("xlsx", nargs="?")
     ap.add_argument("--farm", default="데모농장")
+    ap.add_argument("--masters", action="store_true", help="기준 정보(거래처·사료·계사 사양)만 채운다")
     a = ap.parse_args()
+    if a.masters or not a.xlsx:
+        print("기준 정보 (데모):", seed_masters(a.farm))
+        return
     print(rebuild(a.xlsx, a.farm))
     closed = close_stopped(a.farm)
     if closed:
         print("출하 처리:", ", ".join(closed))
     print("계란 출고 (데모):", seed_shipments(a.farm), "건")
+    print("기준 정보 (데모):", seed_masters(a.farm))
 
 
 
@@ -169,6 +174,51 @@ def seed_shipments(farm_name: str = "데모농장", days: int = 21) -> int:
                 n += 1
     db.commit()
     return n
+
+
+
+def seed_masters(farm_name: str = "데모농장") -> str:
+    """데모용 기준 정보: 농장 정보, 계사 사양, 거래처, 사료. 이미 거래처가 있으면 건드리지 않는다."""
+    from .models import FeedProduct, Partner
+
+    db = SessionLocal()
+    farm = db.query(Farm).filter_by(name=farm_name).one_or_none()
+    if farm is None or db.query(Partner.id).filter_by(farm_id=farm.id).first():
+        return "건너뜀"
+    farm.farm_no = farm.farm_no or "DEMO-0431"
+    farm.egg_code = farm.egg_code or "H7K2M"
+    farm.housing_env = farm.housing_env or 4
+    farm.licensed_birds = farm.licensed_birds or 700000
+    farm.address = farm.address or "충북 음성군 (데모)"
+    for h in farm.houses:
+        if h.capacity:
+            continue
+        if h.kind == "rearing":
+            h.capacity, h.area_m2, h.housing, h.tiers, h.silo_count, h.silo_t = 110000, 4400, "cage", 4, 2, 20
+        else:
+            h.capacity, h.area_m2, h.housing, h.tiers, h.silo_count, h.silo_t = 105000, 5250, "cage", 8, 2, 30
+    egg = {"jumbo": 6000, "xl": 5500, "l": 5000, "m": 4500, "s": 3800}
+    db.add_all([
+        Partner(farm_id=farm.id, kind="egg", name="한빛유통", contact="김영수", phone="010-1234-5678", prices=egg),
+        Partner(farm_id=farm.id, kind="egg", name="대성마트", contact="박지은", prices=egg),
+        Partner(farm_id=farm.id, kind="egg", name="그린에그", contact="이수진", prices={k: v + 100 for k, v in egg.items()}),
+        Partner(farm_id=farm.id, kind="bird", name="노계 유통 (데모)", prices={"bird": 1200}),
+    ])
+    db.flush()
+    brands = [b for (b,) in db.query(DailyRecord.feed_brand).filter(DailyRecord.farm_id == farm.id, DailyRecord.feed_brand.isnot(None)).distinct()]
+    stage_of = [("육추", "chick"), ("육성", "grower"), ("전기", "prelay"), ("피크", "peak"), ("중기", "mid"), ("후기", "late")]
+    for b in brands[:4]:
+        p = Partner(farm_id=farm.id, kind="feed", name=b)
+        db.add(p)
+        db.flush()
+        types = [t for (t,) in db.query(DailyRecord.feed_type).filter(DailyRecord.farm_id == farm.id, DailyRecord.feed_brand == b,
+                                                                     DailyRecord.feed_type.isnot(None),
+                                                                     DailyRecord.date >= dt.date.today() - dt.timedelta(days=400)).distinct()]
+        for t in types[:6]:
+            stage = next((v for k, v in stage_of if k in t), None)
+            db.add(FeedProduct(farm_id=farm.id, partner_id=p.id, name=t, stage=stage, price_per_kg=600))
+    db.commit()
+    return f"사료 회사 {len(brands[:4])}곳"
 
 
 if __name__ == "__main__":

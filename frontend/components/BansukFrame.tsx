@@ -30,6 +30,7 @@ const ICONS: Record<string, string> = {
   users: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M17 11a3 3 0 1 0 0-6M22 21a6 6 0 0 0-4-5.6",
   farm: "M3 21V10l6-4 6 4v11M15 21V13l3-2 3 2v8M7 21v-5h4v5M2 21h20",
   pencil: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4",
+  gear: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z",
   truck: "M3 6h11v10H3zM14 10h4l3 3v3h-7M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
   upload: "M12 16V4M7 9l5-5 5 5M4 20h16",
   phone: "M8 2h8a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM11 18h2",
@@ -172,16 +173,19 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
   if (!on || !s) return <>{children}</>;
 
   const fid = s.farms[0]?.id;
+  const role = s.user.role;
+  const manage = role === "farm_owner" || role === "farm_manager";
   const farmItems: Item[] = [
     { href: "/", label: t("농장 대시보드"), group: t("우리 농장"), icon: "home" },
-    { href: `/?farm=${fid}&mode=input`, label: t("일일 기록 입력"), group: t("우리 농장"), icon: "pencil" },
+    ...(role !== "farm_viewer" ? [{ href: `/?farm=${fid}&mode=input`, label: t("일일 기록 입력"), group: t("우리 농장"), icon: "pencil" }] : []),
     { href: "/cases/", label: t("폐사·부검"), group: t("우리 농장"), icon: "case" },
-    { href: `/shipping/?farm=${fid}`, label: t("출하"), group: t("우리 농장"), icon: "truck" },
-    { href: "/upload/", label: t("엑셀 올리기"), group: t("기록"), icon: "upload" },
+    ...(role !== "farm_worker" ? [{ href: `/shipping/?farm=${fid}`, label: t("출하"), group: t("우리 농장"), icon: "truck" }] : []),
+    ...(manage ? [{ href: "/upload/", label: t("엑셀 올리기"), group: t("기록"), icon: "upload" }] : []),
     { href: `/flocks/?farm=${fid}`, label: t("계군 관리"), group: t("기록"), icon: "farm" },
     { href: "/lab/", label: t("질병 검사 결과"), group: t("기록"), icon: "lab" },
-    { href: "/help/", label: t("사용법 전체 보기"), group: t("도움말"), icon: "report" },
-  ];
+    { href: `/settings/?farm=${fid}`, label: t("농장 설정"), group: t("설정"), icon: "gear" },
+  ] as Item[];
+
   const items: Item[] = !isBansuk ? farmItems : [
     { href: "/", label: t("전체 농장 현황"), group: t("현황"), icon: "home" },
     { href: "/cases/", label: t("폐사·부검"), group: t("현황"), icon: "case" },
@@ -241,7 +245,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
           <span className="bs-avatar" aria-hidden>{s.user.name.slice(0, 1)}</span>
           <div className="bs-user-id">
             <strong>{s.user.name}</strong>
-            <small>{t(ROLE[s.user.role] ?? "농장주")}</small>
+            <small>{t(ROLE[s.user.role] ?? ({ farm_owner: "농장주", farm_manager: "관리인", farm_worker: "동 담당", farm_viewer: "열람" } as Record<string, string>)[s.user.role] ?? "농장주")}</small>
           </div>
           <NotificationBell token={s.token} />
         </div>

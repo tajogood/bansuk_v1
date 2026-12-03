@@ -36,6 +36,8 @@ export type HouseView = {
   expected_start_count: number | null;
   lay_rate_7d_avg: number | null;
   warnings: Warning[];
+  empty?: boolean; // 계군이 없는 계사 (출하 뒤 비어 있음)
+  editable?: boolean; // 이 계정이 입력할 수 있는지 (동 담당은 맡은 동만, 열람은 없음)
 };
 
 export type DayView = {

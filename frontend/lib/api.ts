@@ -260,9 +260,9 @@ export const notificationsApi = {
 type FlockRes = { flock: ManagedFlock; linked_records: number };
 export const flocksApi = {
   board: (t: string, farmId: number) => request<FlockBoard>(`/api/farms/${farmId}/flock-board`, {}, t),
-  place: (t: string, farmId: number, b: { house_id: number; placed_on: string; placed_count: number; breed?: string | null; hatchery?: string | null; name?: string | null }) =>
+  place: (t: string, farmId: number, b: { house_id: number; placed_on: string; placed_count: number; breed?: string | null; hatchery?: string | null; name?: string | null; placed_age_days?: number | null; source?: string | null; unit_price?: number | null; extra_count?: number | null }) =>
     request<FlockRes>(`/api/farms/${farmId}/flocks`, { method: "POST", body: JSON.stringify(b) }, t),
-  edit: (t: string, id: number, b: Partial<{ name: string; placed_on: string; placed_count: number; breed: string; hatchery: string }>) =>
+  edit: (t: string, id: number, b: Partial<{ name: string; placed_on: string; placed_count: number; breed: string; hatchery: string; placed_age_days: number | null; source: string | null; unit_price: number | null; extra_count: number | null }>) =>
     request<FlockRes>(`/api/flocks/${id}`, { method: "PATCH", body: JSON.stringify(b) }, t),
   move: (t: string, id: number, b: { to_house_id: number; date: string; count?: number | null }) =>
     request<FlockRes>(`/api/flocks/${id}/move`, { method: "POST", body: JSON.stringify(b) }, t),
@@ -571,8 +571,8 @@ export type Economics = {
 };
 export type Briefing = {
   as_of: string | null; alerts: BriefAlert[]; todo: BriefTodo[]; houses: BriefHouse[]; feed: FeedStock[];
-  money: { farm: BriefMoney | null; houses: (BriefMoney & { house_id: number; house: string; cull: BriefCull })[] };
-  economics: Economics; breed_label: string;
+  money: { farm: BriefMoney | null; houses: (BriefMoney & { house_id: number; house: string; cull: BriefCull })[] } | null;
+  economics: Economics | null; breed_label: string;
 };
 export type EggShip = { id: number; date: string; buyer: string; grade: string; grade_label: string; trays: number; price: number | null; amount: number | null; note: string | null };
 export type BirdShip = { id: number; date: string; house: string | null; flock: string | null; flock_id: number | null; count: number; buyer: string | null; price: number | null; avg_weight: number | null; amount: number | null; full: boolean; note: string | null };
@@ -581,6 +581,7 @@ export type Shipments = {
   egg_stock: { since: string | null; grades: { grade: string; label: string; produced: number; shipped: number; stock: number }[] };
   targets: { house_id: number; house: string; flock_id: number; flock: string | null; age_weeks: number; birds: number | null }[];
   egg_prices: Record<string, number>; grade_labels: Record<string, string>;
+  prices_visible?: boolean; can_edit?: boolean;
 };
 
 export const opsApi = {
@@ -596,4 +597,32 @@ export const opsApi = {
   delEgg: (t: string, id: number) => request<{ ok: boolean }>(`/api/egg-shipments/${id}`, { method: "DELETE" }, t),
   addBird: (t: string, farmId: number, body: { flock_id: number; date: string; count: number; buyer?: string; price?: number | null; avg_weight?: number | null; full: boolean; reason: "shipped" | "culled"; note?: string }) =>
     request<BirdShip>(`/api/farms/${farmId}/bird-shipments`, { method: "POST", body: JSON.stringify(body) }, t),
+};
+
+/* ---------- 농장 설정: 농장 정보·계사·직원·거래처·사료·약품 ---------- */
+export type SetupHouse = { id: number; name: string; kind: string; sort_order: number; active: boolean; capacity: number | null; area_m2: number | null; housing: string | null; tiers: number | null; silo_count: number | null; silo_t: number | null; has_records: boolean };
+export type SetupStaff = { id: number; name: string; role: string; role_label: string; phone: string | null; active: boolean; house_ids: number[]; must_change_pin: boolean };
+export type SetupPartner = { id: number; kind: string; name: string; biz_no: string | null; contact: string | null; phone: string | null; prices: Record<string, number>; note: string | null; active: boolean };
+export type SetupFeed = { id: number; name: string; partner_id: number | null; stage: string | null; price_per_kg: number | null; active: boolean };
+export type SetupMed = { id: number; kind: string; name: string; ingredient: string | null; withdrawal_days: number | null; unit: string | null; active: boolean };
+export type FarmSetup = {
+  farm: { id: number; name: string; region: string | null; farm_no: string | null; egg_code: string | null; housing_env: number | null; licensed_birds: number | null; address: string | null; owner_name: string | null; phone: string | null };
+  houses: SetupHouse[]; partners: SetupPartner[]; feeds: SetupFeed[]; medicines: SetupMed[]; staff?: SetupStaff[];
+  labels: { housing: Record<string, string>; partner_kinds: Record<string, string>; feed_stages: Record<string, string>; med_kinds: Record<string, string>; staff_roles: Record<string, string> };
+  me: { role: string; can_manage: boolean; is_owner: boolean };
+};
+type J = Record<string, unknown>;
+const sPut = (body: unknown) => ({ method: "PUT", body: JSON.stringify(body) });
+const sPost = (body: unknown) => ({ method: "POST", body: JSON.stringify(body) });
+export const setupApi = {
+  get: (t: string, f: number) => request<FarmSetup>(`/api/farms/${f}/setup`, {}, t),
+  info: (t: string, f: number, b: J) => request<{ ok: boolean }>(`/api/farms/${f}/info`, sPut(b), t),
+  addHouse: (t: string, f: number, b: J) => request<SetupHouse>(`/api/farms/${f}/houses`, sPost(b), t),
+  putHouse: (t: string, f: number, id: number, b: J) => request<SetupHouse>(`/api/farms/${f}/houses/${id}`, sPut(b), t),
+  order: (t: string, f: number, ids: number[]) => request<{ ok: boolean }>(`/api/farms/${f}/house-order`, sPut({ house_ids: ids }), t),
+  addStaff: (t: string, f: number, b: J) => request<{ staff: SetupStaff; temp_pin: string }>(`/api/farms/${f}/staff`, sPost(b), t),
+  editStaff: (t: string, f: number, id: number, b: J) => request<{ staff: SetupStaff }>(`/api/farms/${f}/staff/${id}`, { method: "PATCH", body: JSON.stringify(b) }, t),
+  resetStaff: (t: string, f: number, id: number) => request<{ temp_pin: string }>(`/api/farms/${f}/staff/${id}/reset-pin`, { method: "POST" }, t),
+  addMaster: (t: string, f: number, kind: "partners" | "feeds" | "medicines", b: J) => request<J>(`/api/farms/${f}/masters/${kind}`, sPost(b), t),
+  putMaster: (t: string, f: number, kind: "partners" | "feeds" | "medicines", id: number, b: J) => request<J>(`/api/farms/${f}/masters/${kind}/${id}`, sPut(b), t),
 };

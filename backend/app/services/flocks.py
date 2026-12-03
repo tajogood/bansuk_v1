@@ -23,7 +23,9 @@ def flock_location_at(db: Session, house_id: int, day: dt.date) -> FlockLocation
 
 
 def age_days(flock: Flock, day: dt.date) -> int:
-    return (day - flock.placed_on).days + AGE_DAY_BASE
+    """일령. 중추를 사 온 계군은 입추 때 일령(placed_age_days)부터 센다."""
+    base = flock.placed_age_days if flock.placed_age_days else AGE_DAY_BASE
+    return (day - flock.placed_on).days + base
 
 
 def age_label(flock: Flock, day: dt.date) -> dict:
