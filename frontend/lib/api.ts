@@ -647,3 +647,22 @@ export const recordsApi = {
   addBio: (t: string, f: number, b: J) => request<BioLog>(`/api/farms/${f}/biosecurity`, sPost(b), t),
   delBio: (t: string, f: number, id: number) => request<{ ok: boolean }>(`/api/farms/${f}/biosecurity/${id}`, { method: "DELETE" }, t),
 };
+
+// ---------- 계군 성적표 ----------
+export type CardWeek = {
+  week: number; days: number; birds: number | null; lay: number | null; std_lay: number | null; egg_weight: number | null; std_egg_weight: number | null;
+  feed_g: number | null; std_feed_g: number | null; mort_week: number; mort_cum_pct: number | null; std_mort_cum: number | null;
+  hh_eggs: number | null; std_hh_eggs: number | null; hh_mass_kg: number | null;
+};
+export type FlockCard = {
+  flock: { id: number; name: string | null; placed_on: string; status: string; closed_on: string | null };
+  breed: string; breed_label: string;
+  summary: {
+    age_weeks: number; from_week: number; placed: number; base_birds: number; birds: number | null; hh_eggs: number | null; std_hh_eggs: number | null;
+    mort_cum_pct: number | null; std_mort_cum: number | null; livability: number | null; peak_lay: number | null; peak_week: number | null;
+    weeks_over_90: number; hh_mass_kg: number | null; fcr: number | null;
+  } | null;
+  weeks: CardWeek[];
+  peers: { id: number; name: string; placed_on: string; weeks: Record<string, { lay: number | null; hh_eggs: number | null; mort_cum_pct: number | null }>; at_same_week: { hh_eggs: number | null; mort_cum_pct: number | null; lay: number | null } | null }[];
+};
+export const cardApi = { get: (t: string, flockId: number) => request<FlockCard>(`/api/flocks/${flockId}/card`, {}, t) };

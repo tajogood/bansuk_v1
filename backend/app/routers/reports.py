@@ -85,6 +85,17 @@ def _build(db: Session, flock: Flock, age_from, age_to, baseline) -> dict:
     return rep
 
 
+@router.get("/flocks/{flock_id}/card")
+def flock_card(flock_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """계군 성적표: 주령별 누적 성적과 품종 표준."""
+    from ..services.flockcard import flock_card as build
+
+    flock = _flock_checked(db, user, flock_id)
+    out = build(db, flock)
+    db.commit()  # 품종 기본값을 처음 만들었을 수 있다
+    return out
+
+
 @router.get("/reports/flocks/{flock_id}")
 def preview(
     flock_id: int,

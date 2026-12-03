@@ -1,0 +1,113 @@
+"""계군 성적표: 주령별 누적 성적(입추수 기준)을 품종 표준과 나란히."""
+from __future__ import annotations
+
+from collections import defaultdict
+
+from sqlalchemy.orm import Session
+
+from ..models import DailyRecord, Flock
+from .farmops import BREEDS, GRADES, economics, standard
+from .flocks import age_days
+
+
+def _eggs(r: DailyRecord) -> int:
+    return sum(getattr(r, f"egg_{g}", None) or 0 for g in GRADES)
+
+
+def flock_card(db: Session, flock: Flock, compare: bool = True) -> dict:
+    breed = economics(db, flock.farm_id).breed
+    recs = (db.query(DailyRecord).filter(DailyRecord.flock_id == flock.id).order_by(DailyRecord.date).all())
+    placed = (flock.placed_count or 0) + (flock.extra_count or 0)
+    by_week: dict[int, list[DailyRecord]] = defaultdict(list)
+    for r in recs:
+        by_week[age_days(flock, r.date) // 7].append(r)
+
+    # 누적 기준: 산란계 관례대로 18주령(산란사 입식) 수수. 기록이 그 뒤부터면 첫 기록 수수.
+    START = 18
+    base_week = next((w for w in sorted(by_week) if w >= START), None)
+    base = None
+    if base_week is not None:
+        first = by_week[base_week][0]
+        base = (first.bird_count or 0) + (first.mortality or 0) + (first.cull or 0) or None
+    base = base or placed
+
+    weeks = []
+    cum_eggs = cum_mass = cum_loss = cum_feed = 0.0
+    std_cum = 0.0
+    std_from = None
+    for w in sorted(by_week):
+        rs = by_week[w]
+        eggs = sum(_eggs(r) for r in rs)
+        loss = sum((r.mortality or 0) + (r.cull or 0) for r in rs)
+        feed = sum(r.feed_kg or 0 for r in rs)
+        birds = [r.bird_count for r in rs if r.bird_count]
+        avg_birds = sum(birds) / len(birds) if birds else None
+        ew = [r.egg_weight for r in rs if r.egg_weight]
+        eggw = sum(ew) / len(ew) if ew else None
+        n = len(rs)
+        counting = base_week is not None and w >= base_week
+        if not counting:
+            weeks.append({"week": w, "days": n, "birds": round(avg_birds) if avg_birds else None,
+                          "lay": None, "std_lay": None, "egg_weight": None, "std_egg_weight": None,
+                          "feed_g": round(feed * 1000 / (avg_birds * n), 1) if avg_birds and n and feed else None, "std_feed_g": None,
+                          "mort_week": loss, "mort_cum_pct": None, "std_mort_cum": None, "hh_eggs": None, "std_hh_eggs": None,
+                          "hh_mass_kg": None, "rearing": True})
+            continue
+        cum_eggs += eggs
+        cum_loss += loss
+        cum_feed += feed
+        if eggw:
+            cum_mass += eggs * eggw / 1000
+        lay = eggs / (avg_birds * n) * 100 if avg_birds and n and eggs else None
+        feed_g = feed * 1000 / (avg_birds * n) if avg_birds and n and feed else None
+        s_lay = standard(breed, "lay", w + 0.5)
+        if s_lay is not None:
+            std_from = w if std_from is None else std_from
+            s_liv = 1 - (standard(breed, "mort_cum", w + 0.5) or 0) / 100
+            std_cum += 7 * s_lay / 100 * s_liv
+        weeks.append({
+            "week": w, "days": n, "birds": round(avg_birds) if avg_birds else None,
+            "lay": round(lay, 1) if lay else None, "std_lay": s_lay,
+            "egg_weight": round(eggw, 1) if eggw else None, "std_egg_weight": standard(breed, "egg_weight", w + 0.5),
+            "feed_g": round(feed_g, 1) if feed_g else None, "std_feed_g": standard(breed, "feed_g", w + 0.5),
+            "mort_week": loss, "mort_cum_pct": round(cum_loss / base * 100, 2) if base else None,
+            "std_mort_cum": standard(breed, "mort_cum", w + 0.5),
+            "hh_eggs": round(cum_eggs / base, 1) if base else None, "std_hh_eggs": round(std_cum, 1) if std_from is not None else None,
+            "hh_mass_kg": round(cum_mass / base, 2) if base and cum_mass else None,
+        })
+    laying = [x for x in weeks if x["lay"]]
+    peak = max(laying, key=lambda x: x["lay"], default=None)
+    last = weeks[-1] if weeks and base_week is not None else None
+    fcr = (cum_feed / cum_mass) if cum_mass else None
+    summary = None
+    if last:
+        summary = {
+            "age_weeks": last["week"], "from_week": base_week, "placed": placed, "base_birds": base, "birds": last["birds"],
+            "hh_eggs": last["hh_eggs"], "std_hh_eggs": last["std_hh_eggs"],
+            "mort_cum_pct": last["mort_cum_pct"], "std_mort_cum": last["std_mort_cum"],
+            "livability": round(100 - last["mort_cum_pct"], 2) if last["mort_cum_pct"] is not None else None,
+            "peak_lay": peak["lay"] if peak else None, "peak_week": peak["week"] if peak else None,
+            "weeks_over_90": sum(1 for x in laying if x["lay"] >= 90),
+            "hh_mass_kg": last["hh_mass_kg"], "fcr": round(fcr, 2) if fcr else None,
+        }
+    # 같은 농장의 다른 계군: 같은 주령끼리 비교 (최근 입추 5개)
+    peers = []
+    if compare:
+        others = (db.query(Flock).filter(Flock.farm_id == flock.farm_id, Flock.id != flock.id)
+                  .order_by(Flock.placed_on.desc()).limit(12).all())
+        for f in others:
+            c = flock_card(db, f, compare=False)
+            if len([x for x in c["weeks"] if x["lay"]]) < 4:
+                continue
+            same = next((x for x in c["weeks"] if last and x["week"] == last["week"]), None)
+            peers.append({"id": f.id, "name": f.name or f.placed_on.isoformat(), "placed_on": f.placed_on.isoformat(),
+                          "weeks": {x["week"]: {"lay": x["lay"], "hh_eggs": x["hh_eggs"], "mort_cum_pct": x["mort_cum_pct"]}
+                                    for x in c["weeks"]},
+                          "at_same_week": same and {"hh_eggs": same["hh_eggs"], "mort_cum_pct": same["mort_cum_pct"], "lay": same["lay"]}})
+    # 같은 주령까지 간 계군을 먼저, 그다음 최근 입추 순으로 5개
+    peers.sort(key=lambda p: (p["at_same_week"] is None, p["placed_on"] and -int(p["placed_on"].replace("-", ""))))
+    peers = peers[:5]
+    return {"peers": peers, "flock": {"id": flock.id, "name": flock.name, "placed_on": flock.placed_on.isoformat(), "status": flock.status,
+                      "closed_on": flock.closed_on.isoformat() if flock.closed_on else None},
+            "breed": breed, "breed_label": BREEDS.get(breed, BREEDS["hyline_brown"])["label"],
+            "summary": summary, "weeks": weeks}

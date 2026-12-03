@@ -338,6 +338,9 @@ export default function FlocksPage() {
                           <button type="button" onClick={() => setSheet({ kind: "edit", flock: h.flock! })}>
                             {t("고치기")}
                           </button>
+                          <a className="fl-vx" href={`/flock-card/?farm=${farmId}&flock=${h.flock.id}`}>
+                            {t("성적표")}
+                          </a>
                           <a className="fl-vx" href={`/vaccination/?flock=${h.flock.id}`}>
                             {t("백신 접종")}
                           </a>
@@ -379,6 +382,9 @@ export default function FlocksPage() {
                         <span className="cs-muted">{t("기록 {n}건", { n: f.records })}</span>
                       </div>
                       <div className="fl-closed-actions">
+                        <a className="link-btn" href={`/flock-card/?farm=${farmId}&flock=${f.id}`}>
+                          {t("성적표")}
+                        </a>
                         <a className="link-btn" href={`/report/?farm=${farmId}&flock=${f.id}`}>
                           {t("보고서")}
                         </a>

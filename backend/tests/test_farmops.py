@@ -83,3 +83,19 @@ def test_farm_ops_flow(client):
     again = client.post(f"/api/farms/{fid}/bird-shipments", headers=h,
                         json={"flock_id": t["flock_id"], "date": today, "count": 10})
     assert again.status_code == 400
+
+
+def test_flock_card(client):
+    h = {"Authorization": "Bearer " + client.post("/api/auth/login", json={"phone": "01000000000", "pin": "1234"}).json()["token"]}
+    fid = client.ids["farm"]
+    flock_id = client.get(f"/api/farms/{fid}/flocks", headers=h).json()["flocks"][0]["id"]
+    r = client.get(f"/api/flocks/{flock_id}/card", headers=h)
+    assert r.status_code == 200, r.text
+    c = r.json()
+    s = c["summary"]
+    # 18주령 이후 첫 기록 수수(19,000 + 그날 폐사 3)를 기준으로 누적: 14일 × 16,000개
+    assert s["base_birds"] == 19003
+    assert abs(s["hh_eggs"] - 14 * 16000 / 19003) < 0.06 and s["std_hh_eggs"] > 0
+    assert abs(s["mort_cum_pct"] - 14 * 3 / 19003 * 100) < 0.01
+    assert c["weeks"][-1]["std_lay"] and c["weeks"][-1]["lay"] > 80
+    assert s["fcr"] and 2 < s["fcr"] < 3
