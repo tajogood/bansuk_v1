@@ -62,3 +62,5 @@ html[data-theme="dark"] .sh-tag { color: #7fe0b0; }
   .sh-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .sh-table td.sh-memo, .sh-table th.sh-memo { text-align: left; white-space: normal; min-width: 120px; color: var(--bs-ink-3, #6b746f); }
+.sh-form select { font: inherit; font-size: 16px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--bs-line, #d6ddd8); background: var(--bs-surface-solid, #fff); color: inherit; width: 100%; }
+.sh-form label small a { color: #1f6b4f; font-weight: 600; }

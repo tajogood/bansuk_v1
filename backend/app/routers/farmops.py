@@ -15,6 +15,13 @@ from ..audit import audit
 from ..db import get_db
 from ..models import BirdShipment, EggShipment, Farm, FeedStockCheck, Flock, House, User
 from ..security import current_user, require_farm, require_manage, require_owner, sees_prices
+
+
+def require_sales(db: Session, user: User, farm_id: int) -> None:
+    """출하(판매) 기록은 농장주·관리인만. 반석은 볼 수만 있고 단가도 숨긴다."""
+    require_farm(db, user, farm_id)
+    if user.role not in ("farm_owner", "farm_manager"):
+        raise HTTPException(403, "출하 기록은 농장주나 관리인만 할 수 있습니다")
 from ..services import farmops
 from ..services.flocks import age_days, current_location, flock_location_at, last_bird_count, relink_records
 
@@ -147,14 +154,14 @@ def list_shipments(farm_id: int, days: int = 90, user: User = Depends(current_us
         for r in egg_rows + bird_rows:
             r["price"] = r["amount"] = None
     return {"eggs": egg_rows, "birds": bird_rows, "buyers": buyers, "prices_visible": show,
-            "can_edit": user.role in ("farm_owner", "farm_manager") or user.role in ("admin", "bansuk_staff", "bansuk_vet"),
+            "can_edit": user.role in ("farm_owner", "farm_manager"),
             "egg_stock": farmops.egg_stock(db, farm_id, today), "targets": targets,
             "egg_prices": farmops.econ_dict(e)["egg_prices"] if show else {}, "grade_labels": farmops.GRADE_LABEL}
 
 
 @router.post("/farms/{farm_id}/egg-shipments")
 def add_egg(farm_id: int, body: EggIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    require_manage(db, user, farm_id)
+    require_sales(db, user, farm_id)
     if body.grade not in farmops.GRADE_LABEL:
         raise HTTPException(400, "규격을 고르세요")
     if body.date > dt.date.today():
@@ -172,7 +179,7 @@ def del_egg(sid: int, user: User = Depends(current_user), db: Session = Depends(
     s = db.get(EggShipment, sid)
     if not s:
         raise HTTPException(404, "기록이 없습니다")
-    require_manage(db, user, s.farm_id)
+    require_sales(db, user, s.farm_id)
     db.delete(s)
     db.commit()
     return {"ok": True}
@@ -194,7 +201,7 @@ class BirdIn(BaseModel):
 
 @router.post("/farms/{farm_id}/bird-shipments")
 def add_bird(farm_id: int, body: BirdIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    require_manage(db, user, farm_id)
+    require_sales(db, user, farm_id)
     f = db.get(Flock, body.flock_id)
     if not f or f.farm_id != farm_id:
         raise HTTPException(404, "계군이 없습니다")
