@@ -30,6 +30,7 @@ const ICONS: Record<string, string> = {
   users: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M17 11a3 3 0 1 0 0-6M22 21a6 6 0 0 0-4-5.6",
   farm: "M3 21V10l6-4 6 4v11M15 21V13l3-2 3 2v8M7 21v-5h4v5M2 21h20",
   pencil: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4",
+  truck: "M3 6h11v10H3zM14 10h4l3 3v3h-7M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
   upload: "M12 16V4M7 9l5-5 5 5M4 20h16",
   phone: "M8 2h8a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM11 18h2",
 };
@@ -175,6 +176,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
     { href: "/", label: t("농장 대시보드"), group: t("우리 농장"), icon: "home" },
     { href: `/?farm=${fid}&mode=input`, label: t("일일 기록 입력"), group: t("우리 농장"), icon: "pencil" },
     { href: "/cases/", label: t("폐사·부검"), group: t("우리 농장"), icon: "case" },
+    { href: `/shipping/?farm=${fid}`, label: t("출하"), group: t("우리 농장"), icon: "truck" },
     { href: "/upload/", label: t("엑셀 올리기"), group: t("기록"), icon: "upload" },
     { href: `/flocks/?farm=${fid}`, label: t("계군 관리"), group: t("기록"), icon: "farm" },
     { href: "/lab/", label: t("질병 검사 결과"), group: t("기록"), icon: "lab" },

@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useState } from "react";
 import LineChart from "./viz/LineChart";
 import { GradeBar } from "./BansukFarm";
+import { BriefingPanel, FeedStockPanel, MoneyPanel, useBriefing } from "./FarmBriefing";
 import { api } from "@/lib/api";
 import { useLang, useT } from "@/lib/i18n";
 import { shiftISO, todayISO } from "@/lib/format";
@@ -22,6 +23,7 @@ export default function MobileDash({ token, farmId }: { token: string; farmId: n
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState<number | null>(null);
   const [metric, setMetric] = useState<MetricKey>("lay");
+  const { brief, reload } = useBriefing(token, farmId);
 
   useEffect(() => {
     setRecs(null);
@@ -64,6 +66,11 @@ export default function MobileDash({ token, farmId }: { token: string; farmId: n
 
   return (
     <div className="md">
+      <BriefingPanel brief={brief} farmId={farmId} compact />
+      <a className="md-ship" href={`/shipping/?farm=${farmId}`}>
+        <strong>{t("출하")}</strong>
+        <span>{t("계란 출고·노계 출하 기록")}</span>
+      </a>
       <p className="md-when">{t("최근 7일 ({a} ~ {b})", { a: w0.slice(5).replace("-", "/"), b: last.slice(5).replace("-", "/") })}</p>
       <section className="md-sum">
         <div className="md-hero">
@@ -100,6 +107,9 @@ export default function MobileDash({ token, farmId }: { token: string; farmId: n
           ))}
         </div>
       </section>
+
+      <MoneyPanel brief={brief} token={token} farmId={farmId} onChanged={reload} compact />
+      <FeedStockPanel brief={brief} token={token} farmId={farmId} onChanged={reload} compact />
 
       <h2 className="md-h">{t("동별 현황")}</h2>
       <ul className="md-houses">

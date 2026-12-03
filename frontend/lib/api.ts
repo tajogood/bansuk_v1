@@ -547,3 +547,53 @@ export type Overview = {
   };
 };
 export const overviewApi = { get: (t: string, days = 90) => request<Overview>(`/api/bansuk/overview?days=${days}`, {}, t) };
+
+/* ---------- 농장 운영: 브리핑·단가·사료 실측·출하 ---------- */
+export type BriefAlert = { level: "danger" | "warn" | "info"; house: string | null; kind: string; title: string; detail: string };
+export type BriefTodo = { kind: string; title: string; detail?: string; date?: string; case_id?: number };
+export type BriefMoney = { revenue: number; feed_cost: number; other_cost: number; profit: number; feed_cost_per_tray?: number | null; breakeven_lay?: number | null };
+export type BriefCull = { days: number; date: string; slope_week: number } | null;
+export type BriefHouse = {
+  house_id: number; house: string; kind: string; empty: boolean; missing?: boolean; stopped?: boolean;
+  flock_id?: number; age_weeks?: number; age_days?: number; date?: string; birds?: number;
+  lay?: number | null; std_lay?: number | null; lay_prev?: number | null;
+  egg_weight?: number | null; std_egg_weight?: number | null; feed_g?: number | null; std_feed_g?: number | null;
+  mortality?: number | null; water_l?: number | null; water_prev?: number | null;
+  money?: BriefMoney | null; cull?: BriefCull;
+};
+export type FeedStock = {
+  house_id: number; house: string; stock_kg: number; daily_use_kg: number; days_left: number | null;
+  basis: "measured" | "estimated"; checked_on: string | null; last_in: { date: string; kg: number } | null; alert: boolean;
+};
+export type Economics = {
+  egg_prices: Record<string, number>; feed_price: number; other_cost: number; feed_alert_days: number; breed: string;
+  breeds: { key: string; label: string }[]; grade_labels: Record<string, string>;
+};
+export type Briefing = {
+  as_of: string | null; alerts: BriefAlert[]; todo: BriefTodo[]; houses: BriefHouse[]; feed: FeedStock[];
+  money: { farm: BriefMoney | null; houses: (BriefMoney & { house_id: number; house: string; cull: BriefCull })[] };
+  economics: Economics; breed_label: string;
+};
+export type EggShip = { id: number; date: string; buyer: string; grade: string; grade_label: string; trays: number; price: number | null; amount: number | null; note: string | null };
+export type BirdShip = { id: number; date: string; house: string | null; flock: string | null; flock_id: number | null; count: number; buyer: string | null; price: number | null; avg_weight: number | null; amount: number | null; full: boolean; note: string | null };
+export type Shipments = {
+  eggs: EggShip[]; birds: BirdShip[]; buyers: string[];
+  egg_stock: { since: string | null; grades: { grade: string; label: string; produced: number; shipped: number; stock: number }[] };
+  targets: { house_id: number; house: string; flock_id: number; flock: string | null; age_weeks: number; birds: number | null }[];
+  egg_prices: Record<string, number>; grade_labels: Record<string, string>;
+};
+
+export const opsApi = {
+  briefing: (t: string, farmId: number) => request<Briefing>(`/api/farms/${farmId}/briefing`, {}, t),
+  econ: (t: string, farmId: number) => request<Economics>(`/api/farms/${farmId}/economics`, {}, t),
+  saveEcon: (t: string, farmId: number, body: Pick<Economics, "egg_prices" | "feed_price" | "other_cost" | "feed_alert_days" | "breed">) =>
+    request<Economics>(`/api/farms/${farmId}/economics`, { method: "PUT", body: JSON.stringify(body) }, t),
+  feedStock: (t: string, farmId: number, body: { house_id: number; date: string; kg: number }) =>
+    request<{ ok: boolean }>(`/api/farms/${farmId}/feed-stock`, { method: "POST", body: JSON.stringify(body) }, t),
+  shipments: (t: string, farmId: number, days = 90) => request<Shipments>(`/api/farms/${farmId}/shipments?days=${days}`, {}, t),
+  addEgg: (t: string, farmId: number, body: { date: string; buyer: string; grade: string; trays: number; price: number | null; note?: string }) =>
+    request<EggShip>(`/api/farms/${farmId}/egg-shipments`, { method: "POST", body: JSON.stringify(body) }, t),
+  delEgg: (t: string, id: number) => request<{ ok: boolean }>(`/api/egg-shipments/${id}`, { method: "DELETE" }, t),
+  addBird: (t: string, farmId: number, body: { flock_id: number; date: string; count: number; buyer?: string; price?: number | null; avg_weight?: number | null; full: boolean; reason: "shipped" | "culled"; note?: string }) =>
+    request<BirdShip>(`/api/farms/${farmId}/bird-shipments`, { method: "POST", body: JSON.stringify(body) }, t),
+};

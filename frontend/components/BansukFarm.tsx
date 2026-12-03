@@ -11,6 +11,7 @@ import HomeCases from "./HomeCases";
 import UpcomingVaccinations from "./UpcomingVaccinations";
 import LineChart from "./viz/LineChart";
 import ScopeSwitch from "./ScopeSwitch";
+import { BriefingPanel, FeedStockPanel, MoneyPanel, useBriefing } from "./FarmBriefing";
 import { api } from "@/lib/api";
 import { useLang, useT } from "@/lib/i18n";
 import { usePref } from "@/lib/usePref";
@@ -32,6 +33,8 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
   const [err, setErr] = useState<string | null>(null);
   const [sel, setSel] = useState<number | "all">("all");
   const detailRef = useRef<HTMLElement>(null);
+  const { brief, reload } = useBriefing(token, farmId);
+  const std = new Map((brief?.houses ?? []).map((b) => [b.house_id, b]));
 
   useEffect(() => {
     api.day(token, farmId, today).then(setDay, (e) => setErr((e as Error).message));
@@ -112,6 +115,7 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
           {who === "farm" ? (
             <>
               <a className="btn-ghost" href={`/cases/?new=1&farm=${farmId}`}>{t("폐사 신고")}</a>
+              <a className="btn-ghost" href={`/shipping/?farm=${farmId}`}>{t("출하")}</a>
               <a className="btn-ghost" href="/upload/">{t("엑셀 올리기")}</a>
               <a className="btn-primary" href={`/?farm=${farmId}&mode=input`}>{t("오늘 기록 입력")}</a>
             </>
@@ -123,6 +127,8 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
           )}
         </div>
       </header>
+
+      <BriefingPanel brief={brief} farmId={farmId} />
 
       <section className="bh-stats bf-stats bf-stats8">
         {stats.map((s) => (
@@ -186,9 +192,11 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
         </aside>
       </div>
 
+      {who === "farm" && <MoneyPanel brief={brief} token={token} farmId={farmId} onChanged={reload} />}
+
       <section className="panel bf-table-panel">
         <div className="panel-head">
-          <h2>{t("동별 현황")} <small className="muted-c">{t("최근 7일 평균, 폐사는 7일 합계")}</small></h2>
+          <h2>{t("동별 현황")} <small className="muted-c">{t("최근 7일 평균, 폐사는 7일 합계")}{brief ? ` · ${t("표준: {b}", { b: t(brief.breed_label) })}` : ""}</small></h2>
         </div>
         <div className="bf-scroll">
           <table className="dt bf-ht">
@@ -240,11 +248,12 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
                     <td className="num strong">
                       {rearing ? "–" : fmt(a?.lay)}
                       {!rearing && dl !== null && <span className={`delta ${dl <= -2 ? "bad" : dl < 0 ? "soft" : "good"}`}> {dl > 0 ? "▲" : dl < 0 ? "▼" : ""}{Math.abs(dl).toFixed(1)}</span>}
+                      {!rearing && <StdNote v={a?.lay} s={std.get(h.house.id)?.std_lay} />}
                     </td>
                     <td className="num">{int(a?.deaths)}<small className="muted-c"> {a?.deathPct != null ? `${a.deathPct.toFixed(2)}%` : ""}</small></td>
-                    <td className="num">{fmt(a?.feedG)}g</td>
+                    <td className="num">{fmt(a?.feedG)}g{!rearing && <StdNote v={a?.feedG} s={std.get(h.house.id)?.std_feed_g} up={false} />}</td>
                     <td className="num">{rearing ? "–" : fmt(a?.fcr, 2)}</td>
-                    <td className="num">{rearing ? "–" : fmt(a?.eggW)}</td>
+                    <td className="num">{rearing ? "–" : fmt(a?.eggW)}{!rearing && <StdNote v={a?.eggW} s={std.get(h.house.id)?.std_egg_weight} />}</td>
                     <td className="num">{rearing ? "–" : `${fmt(a?.massG)}g`}</td>
                     <td className="num">{fmt(a?.wf, 2)}</td>
                     <td className="num">{int(a?.waterMl)}ml</td>
@@ -282,7 +291,10 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
         </div>
       </section>
 
-      <FeedPanel recs={recs} houses={allHouses.map((h) => ({ id: h.house.id, name: h.house.name }))} last={last} />
+      <div className="bf-two">
+        <FeedStockPanel brief={brief} token={token} farmId={farmId} onChanged={reload} />
+        <FeedPanel recs={recs} houses={allHouses.map((h) => ({ id: h.house.id, name: h.house.name }))} last={last} />
+      </div>
 
       <section ref={detailRef} className="panel bf-detail">
         <DailyDetail recs={recs} houses={allHouses.map((h) => ({ id: h.house.id, name: h.house.name }))} sel={sel} onSel={setSel} farmName={name} />
@@ -293,6 +305,19 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
         <Dashboard token={token} farmId={farmId} date={today} />
       </section>
     </div>
+  );
+}
+
+/* 표준 대비 작은 글씨: 표준 88.3 (+1.2) */
+function StdNote({ v, s, up = true }: { v: number | null | undefined; s: number | null | undefined; up?: boolean }) {
+  const t = useT();
+  if (s == null) return null;
+  const d = v != null ? v - s : null;
+  const good = d == null ? true : up ? d >= -3 : d <= 15;
+  return (
+    <small className={`std-note${good ? "" : " is-off"}`}>
+      {t("표준 {s}", { s: s.toFixed(1) })}{d != null && ` (${d > 0 ? "+" : ""}${d.toFixed(1)})`}
+    </small>
   );
 }
 

@@ -813,3 +813,67 @@ class SeroResult(Base):
     n: Mapped[int] = mapped_column(Integer, default=0)
     mean: Mapped[float | None] = mapped_column(Float)  # 평균 역가군 (counts로 계산)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class FarmEconomics(Base):
+    """농장 단가 설정: 계란 규격별 판(30구) 단가, 사료 kg 단가, 기타 비용. 수익성·손익분기 계산에 쓴다."""
+
+    __tablename__ = "farm_economics"
+
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farm.id"), primary_key=True)
+    egg_prices: Mapped[dict] = mapped_column(JSON, default=dict)  # {"xl": 5500, ...} 원/판
+    feed_price: Mapped[float] = mapped_column(Float, default=600)  # 원/kg
+    other_cost: Mapped[float] = mapped_column(Float, default=45)  # 원/수/일 (인건비·전기·약품 등)
+    feed_alert_days: Mapped[float] = mapped_column(Float, default=1)  # 사료가 이 일수보다 적게 남으면 알림
+    breed: Mapped[str] = mapped_column(String(40), default="hyline_brown")  # 표준 곡선
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class FeedStockCheck(Base):
+    """사일로 사료 실측 재고. 이 값부터 입고·소비로 이어서 계산한다."""
+
+    __tablename__ = "feed_stock_check"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    house_id: Mapped[int] = mapped_column(ForeignKey("house.id"), index=True)
+    date: Mapped[dt.date] = mapped_column(Date)  # 이날 기록(입고·소비)을 반영한 뒤의 재고
+    kg: Mapped[float] = mapped_column(Float)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class EggShipment(Base):
+    """계란 출고: 거래처에 규격별로 몇 판을 얼마에 냈는지."""
+
+    __tablename__ = "egg_shipment"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farm.id"), index=True)
+    date: Mapped[dt.date] = mapped_column(Date, index=True)
+    buyer: Mapped[str] = mapped_column(String(100))
+    grade: Mapped[str] = mapped_column(String(20))  # jumbo | xl | l | m | s | double | mudae | muzung | crack | mixed
+    trays: Mapped[float] = mapped_column(Float)  # 30구 판
+    price: Mapped[float | None] = mapped_column(Float)  # 원/판
+    note: Mapped[str | None] = mapped_column(String(300))
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class BirdShipment(Base):
+    """노계 출하 (도태 포함). 전량 출하면 계군을 종료한다."""
+
+    __tablename__ = "bird_shipment"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farm.id"), index=True)
+    flock_id: Mapped[int | None] = mapped_column(ForeignKey("flock.id"), index=True)
+    house_id: Mapped[int | None] = mapped_column(ForeignKey("house.id"))
+    date: Mapped[dt.date] = mapped_column(Date, index=True)
+    count: Mapped[int] = mapped_column(Integer)
+    buyer: Mapped[str | None] = mapped_column(String(100))
+    price: Mapped[float | None] = mapped_column(Float)  # 원/수
+    avg_weight: Mapped[float | None] = mapped_column(Float)  # kg/수
+    full: Mapped[bool] = mapped_column(Boolean, default=True)  # 전량 출하 (계군 종료)
+    note: Mapped[str | None] = mapped_column(String(300))
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
