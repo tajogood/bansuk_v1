@@ -1313,3 +1313,250 @@ html[data-theme="dark"] .fs-list .link-s { color: #7fe0b0; }
 /* PC 틀 안의 입력 화면: 아래 '○동부터 입력' 버튼을 화면 가운데가 아니라 입력 칸 너비에 맞춘다 */
 body.bs-on main.fx-narrow .home-cta { position: sticky; left: auto; right: auto; max-width: none; margin: 12px 0 0; padding: 12px 0 16px; background: linear-gradient(to top, var(--bs-canvas, #eef2ef) 70%, transparent); }
 body.bs-on main.fx-narrow .home-cta .btn-primary { width: 100%; justify-content: center; padding: 14px; font-size: 16px; }
+
+/* ==========================================================================
+   디자인 v3 — 상용 제품
+   원칙: 장식(빛번짐·유리·그라데이션)을 걷어 내고 데이터가 주인공이 되게.
+   - 바탕은 차가운 돌색, 면은 흰색, 경계는 1px 선. 그림자는 떠 있는 것(창·메뉴)에만.
+   - 브랜드는 짙은 계사 초록 하나. 노른자색은 '지금 선택된 것' 표시에만 쓴다.
+   - 모서리: 조절기 8px, 패널 12px, 상태 알약만 완전히 둥글게.
+   - 숫자는 모두 고정폭 숫자(tabular)로 줄을 맞춘다.
+   ========================================================================== */
+:root {
+  --bs-canvas: #f3f4f1;
+  --bs-surface: #ffffff;
+  --bs-surface-solid: #ffffff;
+  --bs-line: #e1e5df;
+  --bs-line-2: #eef1ec;
+  --bs-hover: #f5f7f4;
+  --bs-ink: #18221d;
+  --bs-ink-2: #48554e;
+  --bs-ink-3: #7b8780;
+  --bs-barn: #17614a;
+  --bs-barn-deep: #0f2a21;
+  --bs-barn-soft: #e5efe9;
+  --bs-yolk: #e3a008;
+  --bs-yolk-soft: #fdf3d8;
+  --bs-accent: #e3a008;
+  --bs-accent-ink: #2b1d00;
+  --bs-focus: #17614a;
+  --bs-bad: #b42318;
+  --bs-bad-soft: #fcebe9;
+  --bs-warn: #9a5b06;
+  --bs-warn-soft: #fdf3dc;
+  --bs-ok: #1f7a4d;
+  --bs-shadow: none;
+  --bs-shadow-lg: 0 1px 2px rgba(15, 30, 24, 0.06), 0 12px 32px -8px rgba(15, 30, 24, 0.18);
+  --bs-r-panel: 12px;
+  --bs-r-ctl: 8px;
+  --bs-canvas-paint: #f3f4f1;
+  --bs-side-paint: #0f2a21;
+  --bs-hero-paint: #ffffff;
+  --bs-c0: #17614a; --bs-c1: #c98a06; --bs-c2: #2e6a8e; --bs-c3: #b0502f;
+  --bs-c4: #6a5aa6; --bs-c5: #5a8a2e; --bs-c6: #7d6740; --bs-c7: #1f8f87;
+  --gm-0: #17614a; --gm-1: #3c8a68; --gm-2: #8bbfa4; --gm-3: #e3a008; --gm-4: #d07a3c; --gm-5: #b9bcb4;
+  --fd-in: #a9cbb9; --fd-use: #17614a;
+}
+html[data-theme="dark"] {
+  --bs-canvas: #0d1311;
+  --bs-surface: #141c19;
+  --bs-surface-solid: #141c19;
+  --bs-line: #243029;
+  --bs-line-2: #1c2622;
+  --bs-hover: #18221e;
+  --bs-ink: #e6ece8;
+  --bs-ink-2: #a9b5ae;
+  --bs-ink-3: #75837b;
+  --bs-barn: #4fb889;
+  --bs-barn-deep: #0a1512;
+  --bs-barn-soft: rgba(79, 184, 137, 0.13);
+  --bs-yolk: #f0b429;
+  --bs-accent: #f0b429;
+  --bs-accent-ink: #231700;
+  --bs-focus: #4fb889;
+  --bs-shadow: none;
+  --bs-shadow-lg: 0 1px 2px rgba(0, 0, 0, 0.4), 0 16px 40px -10px rgba(0, 0, 0, 0.7);
+  --bs-canvas-paint: #0d1311;
+  --bs-side-paint: #0a1512;
+  --bs-hero-paint: #141c19;
+  --bs-c0: #4fb889; --bs-c1: #f0b429; --bs-c2: #6aaedb; --bs-c3: #ec8a69;
+  --bs-c4: #a795ec; --bs-c5: #a5d36a; --bs-c6: #cfa673; --bs-c7: #4fcac0;
+  --paper: #141c19;
+  --pad: #1c2622;
+  --wash: #0d1311;
+  --line: #243029;
+}
+
+/* 글꼴: 숫자는 고정폭, 제목은 단단하게 */
+body.bs-on { font-feature-settings: "tnum" 1, "ss06" 1; letter-spacing: -0.005em; }
+body.bs-on h1 { letter-spacing: -0.025em; }
+.bh-head h1, body.bs-on .cs-head h1, body.bs-on .an-head h1, body.bs-on .sh-head h1 { font-size: 26px; font-weight: 700; }
+
+/* 바탕: 평평하게 */
+body.bs-on { background: var(--bs-canvas); background-attachment: scroll; }
+
+/* 왼쪽 메뉴: 화면 끝까지 붙은 짙은 초록 띠 */
+.bs-app { grid-template-columns: 244px minmax(0, 1fr); }
+.bs-side {
+  top: 0;
+  height: 100vh;
+  margin: 0;
+  border-radius: 0;
+  border: 0;
+  border-right: 1px solid rgba(255, 255, 255, 0.04);
+  background: var(--bs-side-paint);
+  box-shadow: none;
+  padding: 18px 12px 14px;
+}
+.bs-brand strong { font-size: 16px; font-weight: 700; letter-spacing: -0.02em; }
+.bs-brand small { color: #86a596; }
+.bs-mark { width: 34px; height: 34px; border-radius: 9px; background: #e3a008; border: 0; color: #0f2a21; }
+.bs-mark svg { color: #0f2a21; }
+.bs-find { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: var(--bs-r-ctl); color: #a9c0b4; }
+.bs-find:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+.bs-group p { color: #6f8f80; font-size: 11.5px; font-weight: 600; letter-spacing: 0; margin: 0 12px 4px; }
+.bs-group a { position: relative; border-radius: var(--bs-r-ctl); padding: 8px 12px; color: #c3d4ca; font-size: 14px; }
+.bs-group a:hover { background: rgba(255, 255, 255, 0.06); color: #fff; }
+.bs-group a.is-on { background: rgba(255, 255, 255, 0.09); color: #fff; font-weight: 600; box-shadow: none; }
+.bs-group a.is-on::before { content: ""; position: absolute; left: -12px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--bs-yolk); }
+.bs-group a.is-on svg { color: var(--bs-yolk); opacity: 1; }
+.bs-user { border-top-color: rgba(255, 255, 255, 0.07); }
+.bs-avatar { background: #24463a; color: #e8f0eb; font-weight: 600; }
+.bs-theme { border-radius: var(--bs-r-ctl); background: transparent; border-color: rgba(255, 255, 255, 0.12); }
+
+/* 패널: 흰 면 + 1px 선, 그림자 없음 */
+body.bs-on .panel,
+body.bs-on .cs-sec,
+body.bs-on .an-card,
+body.bs-on .cs-card,
+body.bs-on .fl-houses li,
+body.bs-on .vx-card,
+body.bs-on .dash-card,
+body.bs-on .rp-toolbar,
+body.bs-on .sh-card,
+body.bs-on .sh-sum > div {
+  background: var(--bs-surface);
+  border: 1px solid var(--bs-line);
+  border-radius: var(--bs-r-panel);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+body.bs-on .cs-card:hover, body.bs-on .dash-card:hover { box-shadow: none; border-color: #c9d2cb; }
+.panel-head h2 { font-size: 15px; font-weight: 700; }
+
+/* 요약 띠: 한 장의 패널을 칸으로 나눔 (카드 여러 장 대신) */
+.bh-stats { gap: 0; border: 1px solid var(--bs-line); background: var(--bs-surface); border-radius: var(--bs-r-panel); overflow: hidden; }
+.bh-stats > div {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-right: 1px solid var(--bs-line-2);
+}
+.bh-stats > div:last-child { border-right: 0; }
+.bf-stats8 > div:nth-child(4n) { border-right: 0; }
+.bf-stats8 > div:nth-child(-n + 4) { border-bottom: 1px solid var(--bs-line-2); }
+.bh-stats > div:first-child { background: transparent; }
+.bh-stats > div:first-child::after { display: none; }
+.bh-stats > div:first-child span { color: var(--bs-ink-3); }
+.bh-stats > div:first-child strong { color: var(--bs-barn); }
+.bh-stats > div:first-child strong small { color: var(--bs-ink-3); }
+.bh-stats > div:first-child em.up { color: var(--bs-ok); }
+.bh-stats > div:first-child em.down { color: var(--bs-bad); }
+.bh-stats span { font-size: 12.5px; font-weight: 500; color: var(--bs-ink-3); }
+.bh-stats strong { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
+.bh-stats .is-alert { background: var(--bs-bad-soft); }
+html[data-theme="dark"] .bh-stats .is-alert { background: rgba(236, 138, 105, 0.1); }
+html[data-theme="dark"] .bh-stats > div:first-child strong { color: var(--bs-barn); }
+.meter i { background: var(--bs-barn); }
+
+/* 버튼 */
+body.bs-on .btn-primary { border-radius: var(--bs-r-ctl); background: var(--bs-barn); box-shadow: none; font-weight: 600; }
+body.bs-on .btn-primary:hover { background: #124f3c; }
+html[data-theme="dark"] body.bs-on .btn-primary { background: #2f8a63; }
+html[data-theme="dark"] body.bs-on .btn-primary:hover { background: #379b70; }
+body.bs-on .btn-primary:disabled { background: #a7b9af; }
+body.bs-on .btn-ghost,
+body.bs-on .link-btn,
+body.bs-on .cs-head a:not(.cs-back),
+body.bs-on .an-head a:not(.an-back) {
+  border-radius: var(--bs-r-ctl);
+  background: var(--bs-surface);
+  border: 1px solid var(--bs-line);
+  color: var(--bs-ink);
+  backdrop-filter: none;
+}
+body.bs-on .btn-ghost:hover, body.bs-on .link-btn:hover { border-color: #c3cdc6; background: var(--bs-hover); }
+body.bs-on :focus-visible { outline: 2px solid var(--bs-focus); outline-offset: 2px; }
+
+/* 조절기 */
+.seg { background: var(--bs-line-2); border-radius: var(--bs-r-ctl); padding: 3px; }
+.seg button { border-radius: 6px; }
+.seg button[aria-pressed="true"] { background: var(--bs-surface-solid); color: var(--bs-ink); box-shadow: 0 1px 2px rgba(15, 30, 24, 0.1), 0 0 0 1px var(--bs-line); }
+.chips button, body.bs-on .cs-chips button, body.bs-on .lb-chips button, body.bs-on .vx-days button { background: var(--bs-surface); border-color: var(--bs-line); backdrop-filter: none; }
+.chips button[aria-selected="true"],
+body.bs-on .cs-chips button[aria-pressed="true"],
+body.bs-on .lb-chips button[aria-pressed="true"],
+body.bs-on .vx-days button[aria-pressed="true"] { background: var(--bs-barn); border-color: var(--bs-barn); color: #fff; }
+html[data-theme="dark"] .chips button[aria-selected="true"],
+html[data-theme="dark"] body.bs-on .cs-chips button[aria-pressed="true"],
+html[data-theme="dark"] body.bs-on .lb-chips button[aria-pressed="true"],
+html[data-theme="dark"] body.bs-on .vx-days button[aria-pressed="true"] { background: var(--bs-barn); color: #08130e; }
+.field-search, .bh-search-btn, body.bs-on .cs-body input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), body.bs-on .cs-body select, body.bs-on .cs-body textarea, body.bs-on .an-pad input:not([type="checkbox"]):not([type="radio"]), body.bs-on .an-pad select, body.bs-on .rp-toolbar select, body.bs-on .rp-toolbar input, .crumbs select {
+  background: var(--bs-surface-solid);
+  border: 1px solid var(--bs-line);
+  border-radius: var(--bs-r-ctl);
+}
+.scope { border-radius: 10px; box-shadow: none; backdrop-filter: none; background: var(--bs-surface); padding: 3px; }
+.scope > a, .scope-farm { border-radius: 7px; }
+.scope .is-on { background: var(--bs-barn); color: #fff; box-shadow: none; }
+html[data-theme="dark"] .scope .is-on { background: var(--bs-barn); color: #08130e; }
+body.bs-on .cs-back { border-radius: var(--bs-r-ctl); backdrop-filter: none; background: var(--bs-surface); }
+
+/* 표: 머리글은 작고 차분하게, 선택 줄은 노른자 막대 */
+.dt th { font-size: 12.5px; font-weight: 600; color: var(--bs-ink-3); background: transparent; border-bottom: 1px solid var(--bs-line); }
+.dt td { border-bottom-color: var(--bs-line-2); }
+.dt tbody tr:hover, .dt tbody tr.is-hi { background: var(--bs-hover); }
+.dt tbody tr.is-hi td:first-child { box-shadow: inset 3px 0 0 var(--bs-yolk); }
+.bs-dots i.on { box-shadow: none; }
+.cmp-bar { background: var(--bs-barn); }
+.legend-item[aria-pressed="true"] { border-color: var(--bs-yolk); background: var(--bs-yolk-soft); }
+html[data-theme="dark"] .legend-item[aria-pressed="true"] { background: rgba(240, 180, 41, 0.12); }
+.lc-tip { background: #142019; backdrop-filter: none; border: 0; box-shadow: var(--bs-shadow-lg); border-radius: 8px; }
+.lc-tip-row.is-hi { color: #f6c453; }
+.osm { border-radius: 10px; }
+.osm .leaflet-tile-pane { filter: saturate(0.55) contrast(0.95) brightness(1.03); }
+
+/* 떠 있는 것만 그림자 */
+.pal, body.bs-on .bell-panel, .pd { box-shadow: var(--bs-shadow-lg); border-radius: var(--bs-r-panel); }
+
+/* 브리핑·수익성·사료: 같은 규칙 */
+.fb-alerts li { border-radius: var(--bs-r-ctl); }
+.fb-mstats > div { border-radius: var(--bs-r-ctl); background: var(--bs-hover); }
+.fb-todo a { border-radius: var(--bs-r-ctl); }
+.fb-todo a:hover { border-color: var(--bs-barn); }
+
+/* 출하·설정 화면 (휴대폰 단독 화면에서도 쓰는 공통 부품) */
+.sh-tabs { border-radius: 10px; }
+.sh-tabs button { border-radius: 7px; }
+.sh-card { border-radius: 12px; }
+.sh-grades button, .sh-houses button, .sh-seg button { border-radius: 8px; }
+.sh-grades button[aria-checked="true"], .sh-houses button[aria-checked="true"], .sh-seg button[aria-checked="true"] { background: var(--bs-barn); border-color: var(--bs-barn); }
+.sh-form input, .sh-form select, .sh-head select { border-radius: 8px; }
+.sh-save { border-radius: 10px; }
+.sh-back { border-radius: 8px; }
+
+/* 농장주 모바일 대시보드 */
+.md-sum .md-hero { background: #17614a; }
+.md-sum > div, .md-chart, .md-houses > li, .md-ship { border-radius: 12px; }
+
+@media (prefers-reduced-motion: reduce) {
+  body.bs-on *, body.bs-on *::before { transition: none !important; animation: none !important; }
+}
+.bs-group a.is-on::before { left: 0; top: 9px; bottom: 9px; border-radius: 0 3px 3px 0; }
+/* 브랜드 표시: 짙은 초록 바탕 위 달걀 하나 (메뉴·로그인 같은 모양) */
+.bs-mark { background: #17614a; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1); }
+.brand-mark { background: #17614a; border-radius: 9px; }

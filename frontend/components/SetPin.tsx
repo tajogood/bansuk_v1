@@ -50,7 +50,7 @@ export default function SetPin({
   return (
     <form className="login" onSubmit={submit}>
       <div className="brand">
-        <span className="brand-mark" aria-hidden>반석</span>
+        <span className="brand-mark" aria-hidden><svg viewBox="0 0 32 32" width="24" height="24"><ellipse cx="16" cy="17" rx="10" ry="12.5" fill="#f6f2e4" /><circle cx="16" cy="19" r="5.2" fill="#e8a900" /></svg></span>
         <span>{t("{name}님", { name: session.user.name })}</span>
         <span className="an-spacer" />
         <LangToggle />

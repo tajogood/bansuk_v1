@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import "./pretendard.css";
 import "./globals.css";
 import "./help.css";
 import BansukFrame from "@/components/BansukFrame";
