@@ -93,6 +93,11 @@ export default function Home(p: Props) {
         <button type="button" role="tab" aria-selected={p.tab === "cases"} onClick={() => p.onTab("cases")}>
           {t("폐사·부검")}
         </button>
+        {!p.isBansuk && (
+          <a role="tab" aria-selected={false} className="tab-link" href={`/shipping/?farm=${p.farmId}`}>
+            {t("출하")}
+          </a>
+        )}
       </div>
 
       {p.tab === "cases" ? (

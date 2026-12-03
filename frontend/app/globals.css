@@ -1238,3 +1238,11 @@ main:has(.auth) { max-width: none; }
   .auth-curve-line { animation: none; stroke-dashoffset: 0; }
   .auth-curve-area { animation: none; opacity: 1; }
 }
+
+/* 농장주: 입력·대시보드·폐사·부검 옆 출하 탭 (다른 화면으로 이동) */
+.tabs:has(.tab-link) { grid-template-columns: repeat(4, 1fr); }
+.tabs .tab-link {
+  display: grid; place-items: center; min-height: 46px; border-radius: 10px;
+  font-size: 17px; font-weight: 600; color: var(--ink-2); text-decoration: none;
+}
+.tabs .tab-link:hover { background: var(--paper); }

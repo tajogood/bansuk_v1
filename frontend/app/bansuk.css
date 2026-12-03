@@ -1310,3 +1310,6 @@ html[data-theme="dark"] .fs-list .link-s { color: #7fe0b0; }
 .md .md-days.fb-mtable { margin-top: 4px; }
 
 .md .fb-mtable th, .md .fb-mtable td { white-space: nowrap; }
+/* PC 틀 안의 입력 화면: 아래 '○동부터 입력' 버튼을 화면 가운데가 아니라 입력 칸 너비에 맞춘다 */
+body.bs-on main.fx-narrow .home-cta { position: sticky; left: auto; right: auto; max-width: none; margin: 12px 0 0; padding: 12px 0 16px; background: linear-gradient(to top, var(--bs-canvas, #eef2ef) 70%, transparent); }
+body.bs-on main.fx-narrow .home-cta .btn-primary { width: 100%; justify-content: center; padding: 14px; font-size: 16px; }
