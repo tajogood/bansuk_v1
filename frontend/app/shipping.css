@@ -61,3 +61,4 @@ html[data-theme="dark"] .sh-tag { color: #7fe0b0; }
   .sh-grid { grid-template-columns: 1fr; }
   .sh-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+.sh-table td.sh-memo, .sh-table th.sh-memo { text-align: left; white-space: normal; min-width: 120px; color: var(--bs-ink-3, #6b746f); }

@@ -156,7 +156,7 @@ function EggTab({ token, farmId, data, onSaved }: { token: string; farmId: numbe
           <label>{t("단가 (원/판)")}<input type="number" inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value)} /></label>
         </div>
         <label>{t("메모")}<input value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} /></label>
-        <p className="sh-amount">{t("금액")} <strong>{n0(amount)}{t("원")}</strong></p>
+        <p className="sh-amount">{t("금액 (판수 × 단가)")} <strong>{n0(amount)}{t("원")}</strong></p>
         {err && <p className="warn warn-error">{err}</p>}
         <button type="button" className="btn-primary sh-save" disabled={busy || !buyer.trim() || !(Number(trays) > 0)} onClick={save}>{t("출고 저장")}</button>
       </section>
@@ -195,12 +195,13 @@ function EggTab({ token, farmId, data, onSaved }: { token: string; farmId: numbe
         ) : (
           <div className="sh-scroll">
             <table className="sh-table">
-              <thead><tr><th>{t("날짜")}</th><th>{t("거래처")}</th><th>{t("규격")}</th><th>{t("판수")}</th><th>{t("단가")}</th><th>{t("금액")}</th><th /></tr></thead>
+              <thead><tr><th>{t("날짜")}</th><th>{t("거래처")}</th><th>{t("규격")}</th><th>{t("판수 (30구)")}</th><th>{t("단가 (원/판)")}</th><th>{t("금액 (자동 계산)")}</th><th className="sh-memo">{t("메모")}</th><th /></tr></thead>
               <tbody>
                 {data.eggs.map((e) => (
                   <tr key={e.id}>
                     <td>{e.date.slice(5).replace("-", "/")}</td><td>{e.buyer}</td><td>{t(e.grade_label)}</td>
                     <td>{n1(e.trays)}</td><td>{n0(e.price)}</td><td className="strong">{n0(e.amount)}</td>
+                    <td className="sh-memo">{e.note ?? ""}</td>
                     <td><button type="button" className="sh-del" onClick={() => del(e.id)} aria-label={t("지우기")}>×</button></td>
                   </tr>
                 ))}
@@ -225,6 +226,7 @@ function BirdTab({ token, farmId, data, onSaved }: { token: string; farmId: numb
   const [weight, setWeight] = useState("");
   const [full, setFull] = useState(true);
   const [reason, setReason] = useState<"shipped" | "culled">("shipped");
+  const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -238,7 +240,7 @@ function BirdTab({ token, farmId, data, onSaved }: { token: string; farmId: numb
     try {
       await opsApi.addBird(token, farmId, {
         flock_id: target.flock_id, date, count: Number(count), buyer, price: price === "" ? null : Number(price),
-        avg_weight: weight === "" ? null : Number(weight), full, reason,
+        avg_weight: weight === "" ? null : Number(weight), full, reason, note,
       });
       onSaved(full ? t("{h} 노계 출하를 기록하고 계군을 종료했습니다", { h: target.house }) : t("{h} 일부 출하를 기록했습니다", { h: target.house }));
     } catch (e) {
@@ -277,11 +279,12 @@ function BirdTab({ token, farmId, data, onSaved }: { token: string; farmId: numb
               <label>{t("단가 (원/수)")}<input type="number" inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value)} /></label>
               <label>{t("평균 체중 (kg)")}<input type="number" inputMode="decimal" step="0.01" value={weight} onChange={(e) => setWeight(e.target.value)} /></label>
             </div>
+            <label>{t("메모")}<input value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} /></label>
             <label className="sh-check">
               <input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} />
               <span>{t("전량 출하 (계군 종료)")}<small>{t("일부만 냈으면 해제하세요. 종료는 계군 관리에서 되돌릴 수 있습니다.")}</small></span>
             </label>
-            <p className="sh-amount">{t("금액")} <strong>{n0(Number(count) * Number(price) || 0)}{t("원")}</strong></p>
+            <p className="sh-amount">{t("금액 (수수 × 단가)")} <strong>{n0(Number(count) * Number(price) || 0)}{t("원")}</strong></p>
             {err && <p className="warn warn-error">{err}</p>}
             <button type="button" className="btn-primary sh-save" disabled={busy || !(Number(count) > 0)} onClick={save}>{full ? t("출하 저장 · 계군 종료") : t("출하 저장")}</button>
           </>
@@ -295,13 +298,14 @@ function BirdTab({ token, farmId, data, onSaved }: { token: string; farmId: numb
         ) : (
           <div className="sh-scroll">
             <table className="sh-table">
-              <thead><tr><th>{t("날짜")}</th><th>{t("계사")}</th><th>{t("수수")}</th><th>{t("거래처")}</th><th>{t("단가")}</th><th>{t("체중")}</th><th>{t("금액")}</th><th /></tr></thead>
+              <thead><tr><th>{t("날짜")}</th><th>{t("계사")}</th><th>{t("수수")}</th><th>{t("거래처")}</th><th>{t("단가 (원/수)")}</th><th>{t("평균 체중 (kg)")}</th><th>{t("금액 (자동 계산)")}</th><th>{t("구분")}</th><th className="sh-memo">{t("메모")}</th></tr></thead>
               <tbody>
                 {data.birds.map((b) => (
                   <tr key={b.id}>
                     <td>{b.date.slice(5).replace("-", "/")}</td><td>{b.house}</td><td>{n0(b.count)}</td><td>{b.buyer ?? "–"}</td>
-                    <td>{n0(b.price)}</td><td>{b.avg_weight ? `${b.avg_weight}kg` : "–"}</td><td className="strong">{n0(b.amount)}</td>
+                    <td>{n0(b.price)}</td><td>{b.avg_weight ?? "–"}</td><td className="strong">{n0(b.amount)}</td>
                     <td>{b.full ? <span className="sh-tag">{t("계군 종료")}</span> : <span className="sh-tag is-soft">{t("일부")}</span>}</td>
+                    <td className="sh-memo">{b.note ?? ""}</td>
                   </tr>
                 ))}
               </tbody>

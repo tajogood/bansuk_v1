@@ -1901,4 +1901,7 @@ export const EN: Record<string, string> = {
   "최소 추정": "Min. estimate",
   "최근 30일 계란 출고": "Eggs shipped, last 30 days",
   "최근 30일 출고 금액": "Egg sales, last 30 days",
+  "금액 (자동 계산)": "Amount (calculated)",
+  "금액 (판수 × 단가)": "Amount (trays × price)",
+  "금액 (수수 × 단가)": "Amount (birds × price)",
 };
