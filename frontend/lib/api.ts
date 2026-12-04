@@ -742,3 +742,26 @@ export const groupApi = {
   list: (t: string) => request<{ groups: { id: number; name: string; farms: { id: number; name: string }[] }[] }>(`/api/groups`, {}, t),
   dash: (t: string, id: number) => request<GroupDash>(`/api/groups/${id}/dashboard`, {}, t),
 };
+
+/* ---------- 경보 설정 · 통계 분석 ---------- */
+export type StatMetric = "lay" | "water" | "feed" | "mort";
+export type AlertMode = "auto" | "fixed" | "off";
+export type AlertSettings = { sensitivity: "low" | "normal" | "high"; metrics: Record<StatMetric, { mode: AlertMode; fixed: number }> };
+export type AlertPreview = Record<StatMetric, { alerts: number; house_days: number; per_house_month: number | null }>;
+export type AlertSettingsPayload = { settings: AlertSettings; defaults: AlertSettings; preview: AlertPreview | null; preview_days: number; as_of: string | null; labels: Record<StatMetric, string> };
+export type StatPoint = { date: string; value: number; expected?: number | null; lo?: number; hi?: number; z?: number; flag?: "warn" | "danger" | "drift"; drift_gap?: number; drift_since?: string | null };
+export type StatSeries = { label: string; unit: string; status: "ok" | "warn" | "danger" | "drift" | "fixed" | "learning" | "none" | "off"; sigma: number | null; mode: AlertMode; points: StatPoint[]; flags: number };
+export type StatHouse = { house_id: number; house: string; kind: string; flock: string | null; age_weeks: number; birds: number | null; metrics: Partial<Record<StatMetric, StatSeries>>; alerts: { level: string; kind: string; title: string; detail: string }[] };
+export type StatForecast = { week_starts: string[]; total: number[]; history_starts: string[]; history: number[]; houses: { house: string; house_id: number; weeks: number[]; last_week: number; age_weeks: number; onset: boolean }[]; checks: { origin: string; predicted: number; actual: number; error_pct: number; houses: number }[]; mape: number | null; last_week_total: number };
+export type StatSiblingRow = { house: string; house_id: number; lay: number | null; lay_vs_std: number | null; feed_g: number | null; water_ml: number | null; mort28_pct: number | null; loss_pct: number | null; birds: number | null };
+export type StatSiblings = { placed_on: string; age_weeks: number; houses: StatSiblingRow[]; flags: { house: string; key: string; text: string }[] };
+export type StatsDash = { as_of: string | null; days: number; houses: StatHouse[]; forecast: StatForecast | null; siblings: StatSiblings[]; settings: AlertSettings; farm: { id: number; name: string }; can_edit: boolean };
+
+export const statsApi = {
+  dash: (t: string, farmId: number, days = 90) => request<StatsDash>(`/api/farms/${farmId}/stats?days=${days}`, {}, t),
+  alerts: (t: string, farmId: number) => request<AlertSettingsPayload>(`/api/farms/${farmId}/alert-settings`, {}, t),
+  preview: (t: string, farmId: number, body: AlertSettings) =>
+    request<AlertSettingsPayload>(`/api/farms/${farmId}/alert-settings/preview`, { method: "POST", body: JSON.stringify(body) }, t),
+  saveAlerts: (t: string, farmId: number, body: AlertSettings) =>
+    request<AlertSettingsPayload>(`/api/farms/${farmId}/alert-settings`, { method: "PUT", body: JSON.stringify(body) }, t),
+};

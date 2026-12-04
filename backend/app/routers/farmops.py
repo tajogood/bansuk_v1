@@ -22,7 +22,7 @@ def require_sales(db: Session, user: User, farm_id: int) -> None:
     require_farm(db, user, farm_id)
     if user.role not in ("farm_owner", "farm_manager"):
         raise HTTPException(403, "출하 기록은 농장주나 관리인만 할 수 있습니다")
-from ..services import farmops
+from ..services import farmops, stats
 from ..services.records import active_withdrawals
 from ..services.flocks import age_days, current_location, flock_location_at, last_bird_count, relink_records
 
@@ -266,4 +266,65 @@ def flock_status(farm_id: int, user: User = Depends(current_user), db: Session =
             c["cull"] = None  # 손익분기는 단가에서 나온다
             c["reasons"] = [r for r in c["reasons"] if "손익분기" not in r]
     db.commit()
+    return out
+
+
+# ---------------------------------------------------------------- 경보 설정 · 통계 대시보드
+
+class MetricSetting(BaseModel):
+    mode: Literal["auto", "fixed", "off"] = "auto"
+    fixed: float = Field(gt=0, lt=100)
+
+
+class AlertSettingsIn(BaseModel):
+    sensitivity: Literal["low", "normal", "high"] = "normal"
+    metrics: dict[Literal["lay", "water", "feed", "mort"], MetricSetting] = Field(default_factory=dict)
+
+
+def _alert_payload(db: Session, farm: Farm, cfg: dict) -> dict:
+    e = farmops.economics(db, farm.id)
+    as_of = stats.as_of_date(db, farm, dt.date.today())
+    pv = stats.preview(db, farm, e.breed, cfg, as_of) if as_of else None
+    return {"settings": cfg, "defaults": stats.settings_of(None), "preview": pv, "preview_days": 90,
+            "as_of": as_of.isoformat() if as_of else None, "labels": stats.LABEL}
+
+
+@router.get("/farms/{farm_id}/alert-settings")
+def get_alert_settings(farm_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    farm = _farm(db, user, farm_id)
+    e = farmops.economics(db, farm_id)
+    out = _alert_payload(db, farm, stats.settings_of(e.alert_settings))
+    db.commit()
+    return out
+
+
+@router.post("/farms/{farm_id}/alert-settings/preview")
+def preview_alert_settings(farm_id: int, body: AlertSettingsIn, user: User = Depends(current_user),
+                           db: Session = Depends(get_db)):
+    farm = _farm(db, user, farm_id)
+    return _alert_payload(db, farm, stats.settings_of(body.model_dump()))
+
+
+@router.put("/farms/{farm_id}/alert-settings")
+def put_alert_settings(farm_id: int, body: AlertSettingsIn, user: User = Depends(current_user),
+                       db: Session = Depends(get_db)):
+    require_manage(db, user, farm_id)
+    farm = _farm(db, user, farm_id)
+    e = farmops.economics(db, farm_id)
+    cfg = stats.settings_of(body.model_dump())
+    e.alert_settings = cfg
+    audit(db, user.id, "alert_settings_updated", target_farm_id=farm_id, detail=cfg)
+    db.commit()
+    return _alert_payload(db, farm, cfg)
+
+
+@router.get("/farms/{farm_id}/stats")
+def get_stats(farm_id: int, days: int = 90, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    farm = _farm(db, user, farm_id)
+    e = farmops.economics(db, farm_id)
+    out = stats.dashboard(db, farm, e.breed, stats.settings_of(e.alert_settings), dt.date.today(),
+                          days=max(28, min(days, 180)))
+    db.commit()
+    out["farm"] = {"id": farm.id, "name": farm.name}
+    out["can_edit"] = user.role not in ("farm_viewer", "farm_worker")
     return out

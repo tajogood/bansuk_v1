@@ -878,6 +878,8 @@ class FarmEconomics(Base):
     other_cost: Mapped[float] = mapped_column(Float, default=45)  # 원/수/일 (인건비·전기·약품 등)
     feed_alert_days: Mapped[float] = mapped_column(Float, default=1)  # 사료가 이 일수보다 적게 남으면 알림
     breed: Mapped[str] = mapped_column(String(40), default="hyline_brown")  # 표준 곡선
+    # 경보 설정: {"sensitivity": "normal", "metrics": {"lay": {"mode": "auto|fixed|off", "fixed": 3.0}, ...}}
+    alert_settings: Mapped[dict | None] = mapped_column(JSON)
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
 

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from ..models import (DailyRecord, EggShipment, Farm, FarmEconomics, FeedStockCheck, Flock, FlockLocation, House,
                       NecropsyCase, PlannedVaccination, Vaccination)
+from . import stats
 from .flocks import age_days, flock_location_at
 from .metrics import compute
 
@@ -162,6 +163,13 @@ def briefing(db: Session, farm: Farm, today: dt.date) -> dict:
     def alert(level: str, house: str | None, kind: str, title: str, detail: str = ""):
         alerts.append({"level": level, "house": house, "kind": kind, "title": title, "detail": detail})
 
+    # 계사별 평소 범위로 본 이상 (산란율 급락·서서히 하락, 폐사, 음수, 사료)
+    if as_of:
+        cfg = stats.settings_of(e.alert_settings)
+        for item in stats.current_houses(db, farm, as_of, lookback=110):
+            if item["recs"] and item["recs"][-1].date == as_of:
+                alerts.extend(stats.alerts_for(item, stats.house_metrics(item, e.breed, cfg), as_of))
+
     for h in houses:
         recs = by_house.get(h.id, [])
         loc = flock_location_at(db, h.id, as_of or today)
@@ -208,33 +216,13 @@ def briefing(db: Session, farm: Farm, today: dt.date) -> dict:
         mort_prev = _avg([r.mortality for r in prev])
         birds = last.bird_count or 0
 
-        if laying and lay and lay_prev:
-            d = lay - lay_prev
-            if d <= -6:
-                alert("danger", h.name, "lay", f"산란율 {d:+.1f}%p 급락", f"{lay:.1f}% (지난 7일 평균 {lay_prev:.1f}%)")
-            elif d <= -3:
-                alert("warn", h.name, "lay", f"산란율 {d:+.1f}%p 하락", f"{lay:.1f}% (지난 7일 평균 {lay_prev:.1f}%)")
+        # 산란율·폐사·음수·사료의 급변은 계사별 평소 흔들림 폭으로 판정한다 (services.stats, 아래 stat_alerts)
         if laying and lay is not None and lay > 100:
             alert("warn", h.name, "data", f"산란율 {lay:.1f}% (100% 초과)",
                   "산란수가 수수보다 많습니다. 수수(분모)에 빠진 닭이 있거나 산란수 집계 시점이 다른지 확인하세요")
         if laying and lay and std_lay and lay - std_lay <= -5:
             alert("warn", h.name, "std", f"표준보다 산란율 {lay - std_lay:.1f}%p 낮음",
                   f"{week:.0f}주령 표준 {std_lay:.1f}%, 실제 {lay:.1f}%")
-        if last.mortality is not None and birds:
-            pct = last.mortality / birds * 100
-            # 작은 계사의 몇 수 차이는 우연일 수 있어 5수 이상부터, 하루 0.1% 이상이거나 평소의 3배면 위험
-            spike = mort_prev and last.mortality >= max(3 * mort_prev, mort_prev + 15)
-            if last.mortality >= 5 and (pct >= 0.05 or spike):
-                alert("danger" if pct >= 0.1 or (spike and pct >= 0.05) else "warn", h.name, "mort", f"폐사 {last.mortality}수",
-                      f"지난 7일 하루 평균 {mort_prev or 0:.0f}수, 수수 대비 {pct:.2f}%")
-        if last.water_l and water_prev:
-            d = (last.water_l - water_prev) / water_prev * 100
-            if d <= -10:
-                alert("danger" if d <= -20 else "warn", h.name, "water", f"급수량 {d:.0f}%",
-                      f"{last.water_l:,.0f}L (평균 {water_prev:,.0f}L). 급수 감소는 질병의 첫 신호일 수 있습니다")
-        if feed_g and feed_prev and (feed_g - feed_prev) / feed_prev * 100 <= -8:
-            alert("warn", h.name, "feed_intake", f"사료 섭취 {(feed_g - feed_prev) / feed_prev * 100:.0f}%",
-                  f"수당 {feed_g:.0f}g (평균 {feed_prev:.0f}g)")
         # 계란 품질: 파란·오란(깨진 알) 비율
         def _crack(r: DailyRecord) -> float | None:
             tot = sum(_eggs(r).values()) + (r.egg_crack or 0) + (r.egg_broken or 0)

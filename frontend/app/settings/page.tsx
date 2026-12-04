@@ -1,16 +1,16 @@
 "use client";
 
-/* 농장 설정: 농장 정보 · 계사 · 직원 · 거래처 · 사료 · 약품.
+/* 농장 설정: 농장 정보 · 계사 · 직원 · 거래처 · 사료 · 약품 · 경보 기준.
    농장주·관리인은 고칠 수 있고, 직원 계정은 농장주만 본다. 동 담당·열람은 보기만. */
-import { useCallback, useEffect, useState } from "react";
-import { loadSession, setupApi, type FarmSetup, type SetupHouse, type SetupMed, type SetupPartner, type SetupFeed, type SetupStaff } from "@/lib/api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { loadSession, setupApi, statsApi, type AlertSettings, type AlertSettingsPayload, type StatMetric, type FarmSetup, type SetupHouse, type SetupMed, type SetupPartner, type SetupFeed, type SetupStaff } from "@/lib/api";
 import { pickFarm } from "@/lib/currentFarm";
 import { useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
 import "../shipping.css";
 import "../settings.css";
 
-type Tab = "farm" | "houses" | "staff" | "partners" | "feeds" | "medicines";
+type Tab = "farm" | "houses" | "staff" | "partners" | "feeds" | "medicines" | "alerts";
 const EGG_GRADES = ["jumbo", "xl", "l", "m", "s"];
 const GRADE_KO: Record<string, string> = { jumbo: "왕란", xl: "특란", l: "대란", m: "중란", s: "소란" };
 const ENV: Record<number, string> = { 1: "1 방사", 2: "2 평사", 3: "3 개선 케이지", 4: "4 기존 케이지" };
@@ -52,7 +52,7 @@ export default function SettingsPage() {
   const can = data?.me.can_manage ?? false;
   const tabs: [Tab, string][] = [
     ["farm", t("농장 정보")], ["houses", t("계사")], ...(data?.me.is_owner ? [["staff", t("직원")] as [Tab, string]] : []),
-    ["partners", t("거래처")], ["feeds", t("사료")], ["medicines", t("약품")],
+    ["partners", t("거래처")], ["feeds", t("사료")], ["medicines", t("약품")], ["alerts", t("경보 기준")],
   ];
 
   return (
@@ -79,6 +79,7 @@ export default function SettingsPage() {
           {tab === "partners" && <Partners d={data} can={can} token={session.token} farmId={farmId} done={done} fail={fail} />}
           {tab === "feeds" && <Feeds d={data} can={can} token={session.token} farmId={farmId} done={done} fail={fail} />}
           {tab === "medicines" && <Meds d={data} can={can} token={session.token} farmId={farmId} done={done} fail={fail} />}
+          {tab === "alerts" && <Alerts can={can} token={session.token} farmId={farmId} done={done} fail={fail} />}
         </>
       )}
     </main>
@@ -492,5 +493,115 @@ function Meds({ d, can, token, farmId, done, fail }: Common & { can: boolean }) 
         )}
       </section>
     </div>
+  );
+}
+
+const ALERT_METRICS: StatMetric[] = ["lay", "mort", "water", "feed"];
+const FIXED_UNIT: Record<StatMetric, string> = {
+  lay: "%p 넘게 떨어지면 (지난 7일 평균 대비)",
+  water: "% 넘게 줄면 (지난 7일 평균 대비)",
+  feed: "% 넘게 줄면 (지난 7일 평균 대비)",
+  mort: "% 이상이면 (하루 폐사, 수수 대비)",
+};
+
+function Alerts({ can, token, farmId, done, fail }: { can: boolean; token: string; farmId: number; done: (m: string) => void; fail: (e: unknown) => void }) {
+  const t = useT();
+  const [p, setP] = useState<AlertSettingsPayload | null>(null);
+  const [v, setV] = useState<AlertSettings | null>(null);
+  const [saved, setSaved] = useState<string>("");
+  const [busy, setBusy] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    statsApi.alerts(token, farmId).then((r) => { setP(r); setV(r.settings); setSaved(JSON.stringify(r.settings)); }, fail);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, farmId]);
+
+  // 바꿀 때마다 '지난 90일이면 몇 번' 을 다시 계산한다 (잠깐 기다렸다가)
+  const change = (next: AlertSettings) => {
+    setV(next);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => { statsApi.preview(token, farmId, next).then(setP, () => {}); }, 450);
+  };
+  if (!p || !v) return <div className="bh-skeleton" style={{ height: 260 }} />;
+  const dirty = JSON.stringify(v) !== saved;
+  const setMetric = (m: StatMetric, patch: Partial<AlertSettings["metrics"][StatMetric]>) =>
+    change({ ...v, metrics: { ...v.metrics, [m]: { ...v.metrics[m], ...patch } } });
+  const save = async () => {
+    setBusy(true);
+    try {
+      const r = await statsApi.saveAlerts(token, farmId, v);
+      setP(r); setV(r.settings); setSaved(JSON.stringify(r.settings));
+      done(t("경보 기준을 저장했습니다"));
+    } catch (e) { fail(e); }
+    setBusy(false);
+  };
+  const SENS: [AlertSettings["sensitivity"], string, string][] = [
+    ["low", t("둔감하게"), t("확실한 변화만 알립니다")],
+    ["normal", t("보통"), t("평소 흔들림의 3배를 넘으면")],
+    ["high", t("민감하게"), t("작은 변화도 일찍 알립니다")],
+  ];
+  return (
+    <>
+      <section className="sh-card sh-wide st-alerts">
+        <h2>{t("경보 기준")}</h2>
+        <p className="st-hint">{t("경보는 계사마다 평소 흔들림 폭에 맞춰 울립니다. 매일 들쭉날쭉한 동은 기준이 넓어지고, 고른 동은 좁아집니다. 산란율은 주령 표준 곡선을 따라 기대값을 잡습니다.")}</p>
+        <h3>{t("민감도")}</h3>
+        <div className="sh-seg st-seg3" role="radiogroup" aria-label={t("민감도")}>
+          {SENS.map(([k, l, help]) => (
+            <button key={k} type="button" role="radio" aria-checked={v.sensitivity === k} disabled={!can} onClick={() => change({ ...v, sensitivity: k })}>
+              <b>{l}</b><small>{help}</small>
+            </button>
+          ))}
+        </div>
+        <table className="st-alert-table">
+          <thead>
+            <tr><th>{t("지표")}</th><th>{t("판정 방식")}</th><th>{t("고정 기준")}</th><th className="num">{t("지난 {n}일이면", { n: p.preview_days })}</th></tr>
+          </thead>
+          <tbody>
+            {ALERT_METRICS.map((m) => {
+              const mc = v.metrics[m];
+              const pv = p.preview?.[m];
+              return (
+                <tr key={m}>
+                  <th scope="row">{t(p.labels[m])}</th>
+                  <td>
+                    <div className="sh-seg st-mode" role="radiogroup" aria-label={t("{m} 판정 방식", { m: t(p.labels[m]) })}>
+                      {([["auto", t("자동")], ["fixed", t("고정 기준")], ["off", t("끄기")]] as const).map(([k, l]) => (
+                        <button key={k} type="button" role="radio" aria-checked={mc.mode === k} disabled={!can} onClick={() => setMetric(m, { mode: k })}>{l}</button>
+                      ))}
+                    </div>
+                  </td>
+                  <td>
+                    {mc.mode === "fixed" ? (
+                      <label className="st-fixed">
+                        <input type="number" inputMode="decimal" step={m === "mort" ? 0.01 : 0.5} min={0} value={mc.fixed} disabled={!can}
+                          onChange={(e) => { const x = Number(e.target.value); if (x > 0) setMetric(m, { fixed: x }); }} aria-label={t("{m} 고정 기준", { m: t(p.labels[m]) })} />
+                        <span>{t(FIXED_UNIT[m])}</span>
+                      </label>
+                    ) : mc.mode === "auto" ? <span className="st-hint">{t("계사별 평소 범위")}</span> : <span className="st-hint">{t("알리지 않음")}</span>}
+                  </td>
+                  <td className="num">
+                    {mc.mode === "off" || !pv ? "–" : (
+                      <>
+                        <b>{t("{n}회", { n: pv.alerts })}</b>
+                        {pv.per_house_month != null && <small>{t("계사당 월 {x}회", { x: pv.per_house_month })}</small>}
+                      </>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <p className="st-hint">{t("오른쪽 숫자는 지금 설정이면 지난 기록에서 경보가 뜬 날이 며칠이었을지 계산한 값입니다 (모든 계사 합계). 너무 많으면 둔감하게, 놓친 일이 있었다면 민감하게 바꿔 보세요.")}</p>
+        {can && (
+          <div className="st-alert-actions">
+            <button type="button" className="btn-ghost" disabled={busy} onClick={() => change(p.defaults)}>{t("기본값으로")}</button>
+            <button type="button" className="btn-primary" disabled={busy || !dirty} onClick={save}>{t("저장")}</button>
+          </div>
+        )}
+      </section>
+    </>
   );
 }
