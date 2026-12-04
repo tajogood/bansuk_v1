@@ -160,3 +160,26 @@ def test_setup_import_and_group(client):
     db.commit()
     assert db.get(Farm, ids["b"]) is None
     db.close()
+
+
+def test_ensure_account_creates_and_relinks():
+    from app.realfarms import ensure_account
+    from app.security import find_user_by_phone, verify_pin
+
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+    db = SessionLocal()
+    for n in ("가농장", "나농장"):
+        if not db.query(Farm).filter_by(name=n).first():
+            db.add(Farm(name=n))
+    db.commit()
+    ensure_account(db, "임시", "010-3333-4444", "farm_owner", ["가농장", "나농장"], pin="bansuk2026")
+    u = find_user_by_phone(db, "01033334444")
+    assert u.role == "farm_owner" and not u.must_change_pin and verify_pin("bansuk2026", u.pin_hash)
+    assert {uf.farm_id for uf in db.query(UserFarm).filter_by(user_id=u.id)} == {f.id for f in db.query(Farm).filter(Farm.name.in_(["가농장", "나농장"]))}
+    # 다시 부르면 같은 계정을 고친다 (연결 농장 줄이기)
+    ensure_account(db, "임시", "010-3333-4444", "farm_owner", ["가농장"])
+    assert db.query(UserFarm).filter_by(user_id=u.id).count() == 1
+    with pytest.raises(ValueError):
+        ensure_account(db, "x", "010-3333-5555", "admin", ["가농장"])
+    db.close()

@@ -188,6 +188,51 @@ def setup_group(db: Session, group: str, farms: list[tuple[str, str, str]], file
     return log
 
 
+def ensure_account(db: Session, name: str, phone: str, role: str, farm_names: list[str],
+                   pin: str | None = None, pin_hash: str | None = None) -> str:
+    """계정을 만들거나 고친다 (휴대폰 번호 기준). 연결 농장은 farm_names 로 맞춘다.
+    pin 은 평문 비밀번호, pin_hash 는 미리 만든 scrypt 해시 (group.json 에 평문을 두지 않으려고)."""
+    from .models import User, UserFarm
+    from .security import find_user_by_phone, hash_pin
+
+    if role not in ("farm_owner", "farm_manager", "farm_worker", "farm_viewer"):
+        raise ValueError(f"농장 계정 역할이 아님: {role}")
+    farms = []
+    for n in farm_names:
+        f = db.query(Farm).filter_by(name=n).one_or_none()
+        if not f:
+            raise ValueError(f"농장 없음: {n}")
+        farms.append(f)
+    u = find_user_by_phone(db, phone)
+    made = u is None
+    if made:
+        u = User(name=name, role=role, pin_hash="")
+        u.set_phone(phone)
+        db.add(u)
+    before = None if made else f"{u.name}({u.role})"
+    u.name, u.role, u.active = name, role, True
+    if pin_hash:
+        u.pin_hash = pin_hash
+    elif pin:
+        u.pin_hash = hash_pin(pin)
+    if pin or pin_hash:
+        u.must_change_pin = False
+        u.temp_expires_at = None
+        u.failed_count = 0
+        u.locked_until = None
+    db.flush()
+    want = {f.id for f in farms}
+    for uf in db.query(UserFarm).filter_by(user_id=u.id).all():
+        if uf.farm_id not in want:
+            db.delete(uf)
+    have = {uf.farm_id for uf in db.query(UserFarm).filter_by(user_id=u.id).all()}
+    for fid in want - have:
+        db.add(UserFarm(user_id=u.id, farm_id=fid))
+    db.commit()
+    farms_txt = ", ".join(farm_names)
+    return f"계정 {'만듦' if made else '고침'}: {name} ({role}) → {farms_txt}" + (f" (이전: {before})" if before else "")
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="python -m app.realfarms")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -209,6 +254,11 @@ def main(argv: list[str] | None = None) -> None:
             files = {f["name"]: [os.path.join(a.dir, x) for x in f.get("files", [])] for f in cfg["farms"]}
             for line in setup_group(db, cfg["group"], farms, files):
                 print(line)
+            # 계정: {"name","phone","role","farms":[...],"pin_hash"} (평문 비밀번호는 두지 않는다)
+            for acc in cfg.get("accounts", []):
+                print(ensure_account(db, acc["name"], acc["phone"], acc.get("role", "farm_owner"),
+                                     acc.get("farms") or [f["name"] for f in cfg["farms"]],
+                                     pin=acc.get("pin"), pin_hash=acc.get("pin_hash")))
         elif a.cmd == "purge-virtual":
             gone = purge_virtual(db)
             print("지운 농장:", ", ".join(gone) or "없음")
