@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import LineChart, { type Series } from "@/components/viz/LineChart";
 import { cardApi, loadSession, type FlockCard } from "@/lib/api";
+import { pickFarm } from "@/lib/currentFarm";
 import { useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
 import "../shipping.css";
@@ -26,7 +27,7 @@ export default function FlockCardPage() {
     setSession(s);
     const q = new URLSearchParams(window.location.search);
     setFlockId(Number(q.get("flock")) || 0);
-    setFarmId(Number(q.get("farm")) || s?.farms[0]?.id || 0);
+    setFarmId(pickFarm(s, Number(q.get("farm"))));
   }, []);
   useEffect(() => {
     if (!session || !flockId) return;

@@ -726,3 +726,19 @@ export const dashApi = {
   exec: (t: string, f: number) => request<ExecDash>(`/api/farms/${f}/exec`, {}, t),
   flockStatus: (t: string, f: number) => request<FlockStatusDash>(`/api/farms/${f}/flock-status`, {}, t),
 };
+
+// ---------- 그룹 (회사) ----------
+export type GroupWeek = { eggs: number; eggs_day: number; lay: number | null; std_lay: number | null; deaths: number; feed: number; mort_week: number | null };
+export type GroupFarm = {
+  farm_id: number; farm: string; region: string | null; houses: number; laying_houses: number; birds: number; last_date: string | null;
+  flocks: number; rearing: number; week: GroupWeek; prev: GroupWeek; bench: BenchFarm | undefined;
+};
+export type GroupDash = {
+  group: { id: number; name: string }; as_of: string | null; farms: GroupFarm[]; bench: Benchmark;
+  trend: Record<string, number | string | null>[]; kpi: { birds: number; houses: number; farms: number; week: GroupWeek; prev: GroupWeek; label: string } | null;
+  farm_names?: Record<string, string>;
+};
+export const groupApi = {
+  list: (t: string) => request<{ groups: { id: number; name: string; farms: { id: number; name: string }[] }[] }>(`/api/groups`, {}, t),
+  dash: (t: string, id: number) => request<GroupDash>(`/api/groups/${id}/dashboard`, {}, t),
+};

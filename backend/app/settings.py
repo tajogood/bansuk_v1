@@ -20,6 +20,12 @@ EGG_GRADES: dict[str, str] = {
     "muzung": "무중",
     "crack": "크랙",
     "broken": "파란",
+    "pass": "합격란",
+    "light": "경란",
+    "dirty": "오란",
+    "fertile": "유정란",
+    "smallmed": "중소란",
+    "blood": "혈란·파기",
 }
 
 # 새 농장의 기본 입력 규격 (농장마다 바꿀 수 있음)

@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { loadSession, opsApi, setupApi, type SetupPartner, type Shipments } from "@/lib/api";
 import { todayISO } from "@/lib/format";
+import { pickFarm } from "@/lib/currentFarm";
 import { useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
 import "../shipping.css";
@@ -29,7 +30,7 @@ export default function ShippingPage() {
     const s = loadSession();
     setSession(s);
     const q = new URLSearchParams(window.location.search);
-    setFarmId(Number(q.get("farm")) || s?.farms[0]?.id || 0);
+    setFarmId(pickFarm(s, Number(q.get("farm"))));
     if (q.get("tab") === "bird") setTab("bird");
     setReady(true);
   }, []);

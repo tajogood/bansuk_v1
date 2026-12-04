@@ -52,6 +52,16 @@ if [[ -f backend/data/demo_farm.xlsx && backend/data/demo_farm.xlsx -nt backend/
   ( set -a; . backend/.env; set +a; cd backend && .venv/bin/python -m app.demo_excel data/demo_farm.xlsx ) && touch backend/data/demo_farm.done || echo "  데모농장 엑셀 반영 실패 (계속 진행)"
 fi
 
+# 가상농장(가~사)은 실제 운영에서 쓰지 않는다: 있으면 지운다. 데모농장은 남긴다
+( set -a; . backend/.env; set +a; cd backend && .venv/bin/python -m app.realfarms purge-virtual ) || true
+
+# 실제 그룹 농장: backend/data/real/group.json 과 엑셀이 있고, 지난번 이후 바뀐 파일이 있으면 반영한다
+# (같은 파일을 다시 넣어도 바뀐 날만 고친다. 농장주가 화면에서 올린 기록은 덮어쓰지 않는다)
+if [[ -f backend/data/real/group.json ]] && { [[ ! -f backend/data/real/.done ]] || [[ -n "$(find backend/data/real -type f -newer backend/data/real/.done ! -name .done)" ]]; }; then
+  say "그룹 농장 기록을 엑셀로 반영합니다 (몇 분 걸립니다)"
+  ( set -a; . backend/.env; set +a; cd backend && .venv/bin/python -m app.realfarms setup-dir data/real ) && touch backend/data/real/.done || echo "  그룹 농장 반영 실패 (계속 진행)"
+fi
+
 # 데모농장 기준 정보(거래처·사료·계사 사양): 비어 있을 때만 채운다
 ( set -a; . backend/.env; set +a; cd backend && .venv/bin/python -m app.demo_excel --masters >/dev/null 2>&1 ) || true
 

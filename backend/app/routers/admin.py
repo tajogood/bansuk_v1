@@ -220,6 +220,31 @@ class FarmIn(BaseModel):
     lng: float | None = Field(default=None, ge=124, le=132)
     houses: list[HouseIn] = []
     config: ConfigIn | None = None
+    group: str | None = Field(default=None, max_length=100)  # 그룹(회사) 이름. 없으면 새로 만든다
+
+
+def _group_name(db: Session, gid: int | None) -> str | None:
+    from ..models import FarmGroup
+
+    g = db.get(FarmGroup, gid) if gid else None
+    return g.name if g else None
+
+
+def _apply_group(db: Session, farm: Farm, name: str | None) -> None:
+    from ..models import FarmGroup
+
+    if name is None:  # 보내지 않으면 그대로
+        return
+    name = name.strip()
+    if not name:
+        farm.group_id = None
+        return
+    g = db.query(FarmGroup).filter_by(name=name).one_or_none()
+    if not g:
+        g = FarmGroup(name=name)
+        db.add(g)
+        db.flush()
+    farm.group_id = g.id
 
 
 def _farm_dict(db: Session, f: Farm) -> dict:
@@ -237,6 +262,7 @@ def _farm_dict(db: Session, f: Farm) -> dict:
         "contract_type": f.contract_type,
         "active": f.active,
         "importer": f.importer,
+        "group": _group_name(db, f.group_id),
         "lat": f.lat,
         "lng": f.lng,
         "houses": [{"id": h.id, "name": h.name, "kind": h.kind, "active": h.active} for h in f.houses],
@@ -313,6 +339,7 @@ def create_farm(body: FarmIn, admin: User = Depends(admin_user), db: Session = D
     db.flush()
     _apply_houses(db, f, body.houses)
     _apply_config(db, f, body.config)
+    _apply_group(db, f, body.group)
     audit(db, admin.id, "farm_created", target_farm_id=f.id, detail={"houses": len(body.houses)})
     db.commit()
     db.refresh(f)
@@ -333,6 +360,7 @@ def update_farm(farm_id: int, body: FarmIn, admin: User = Depends(admin_user), d
     f.lat, f.lng = body.lat, body.lng
     _apply_houses(db, f, body.houses)
     _apply_config(db, f, body.config)
+    _apply_group(db, f, body.group)
     audit(db, admin.id, "farm_updated", target_farm_id=f.id)
     db.commit()
     db.refresh(f)

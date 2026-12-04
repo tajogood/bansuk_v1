@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { loadSession, recordsApi, setupApi, type BioLog, type MedLog, type SetupHouse, type SetupMed, type Withdrawal } from "@/lib/api";
 import { todayISO } from "@/lib/format";
+import { pickFarm } from "@/lib/currentFarm";
 import { useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
 import "../shipping.css";
@@ -39,7 +40,7 @@ export default function RecordsPage() {
     const s = loadSession();
     setSession(s);
     const q = new URLSearchParams(window.location.search);
-    setFarmId(Number(q.get("farm")) || s?.farms[0]?.id || 0);
+    setFarmId(pickFarm(s, Number(q.get("farm"))));
     const tb = q.get("tab");
     if (tb === "disinfect" || tb === "visit") setTab(tb);
     setReady(true);

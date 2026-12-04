@@ -15,12 +15,14 @@ from ..models import (DailyRecord, EggShipment, Farm, FarmEconomics, FeedStockCh
 from .flocks import age_days, flock_location_at
 from .metrics import compute
 
-GRADES = ["jumbo", "xl", "l", "m", "s", "double", "mudae", "muzung", "crack", "broken"]
+GRADES = ["jumbo", "xl", "l", "m", "s", "double", "mudae", "muzung", "crack", "broken", "pass", "light", "dirty", "fertile", "smallmed", "blood"]
 GRADE_LABEL = {"jumbo": "왕란", "xl": "특란", "l": "대란", "m": "중란", "s": "소란", "double": "쌍란",
-               "mudae": "무대", "muzung": "무중", "crack": "크랙", "broken": "파란", "mixed": "혼합"}
+               "mudae": "무대", "muzung": "무중", "crack": "크랙", "broken": "파란", "mixed": "혼합",
+               "pass": "합격란", "light": "경란", "dirty": "오란", "fertile": "유정란", "smallmed": "중소란", "blood": "혈란·파기"}
 # 예시 단가 (원/판, 30구). 농장에서 실제 거래 단가로 바꾼다.
 DEFAULT_EGG_PRICES = {"jumbo": 6000, "xl": 5500, "l": 5000, "m": 4500, "s": 3800, "double": 5000,
-                      "mudae": 3000, "muzung": 3000, "crack": 1500, "broken": 0}
+                      "mudae": 3000, "muzung": 3000, "crack": 1500, "broken": 0,
+                      "pass": 7500, "light": 3000, "dirty": 1500, "fertile": 7500, "smallmed": 5500, "blood": 0}
 
 # 품종 표준 (주령 → 값). 하이라인 브라운 공개 성적 기준표를 바탕으로 한 근사값이다.
 # 정확한 값은 품종사 최신 기준표로 바꾼다.
@@ -110,6 +112,9 @@ def feed_stock(db: Session, house: House, recs: list[DailyRecord], alert_days: f
         return None
     check = (db.query(FeedStockCheck).filter(FeedStockCheck.house_id == house.id)
              .order_by(FeedStockCheck.date.desc(), FeedStockCheck.id.desc()).first())
+    # 입고 기록도 실측도 없으면 재고를 알 수 없다 (소비만 적는 농장): 추정하지 않는다
+    if not check and not any(r.feed_in_kg for r in rs):
+        return None
     if check and check.date >= rs[0].date - dt.timedelta(days=1):
         stock = check.kg + sum((r.feed_in_kg or 0) - (r.feed_kg or 0) for r in rs if r.date > check.date)
         basis = "measured"
@@ -129,8 +134,9 @@ def feed_stock(db: Session, house: House, recs: list[DailyRecord], alert_days: f
         "checked_on": check.date.isoformat() if check else None,
         "last_in": {"date": last_in.date.isoformat(), "kg": last_in.feed_in_kg} if last_in else None,
         # 추정치는 '최소' 재고라 입고가 최근(2일 안)에 있었으면 알리지 않는다. 실측값 기준이면 그대로 알린다.
+        # 추정치가 0이면 '적어도 0'이라는 뜻일 뿐이라 알리지 않는다
         "alert": days_left is not None and days_left < alert_days
-        and (basis == "measured" or not last_in or (rs[-1].date - last_in.date).days >= 2),
+        and (basis == "measured" or (stock > 0 and (not last_in or (rs[-1].date - last_in.date).days >= 2))),
     }
 
 
@@ -208,13 +214,18 @@ def briefing(db: Session, farm: Farm, today: dt.date) -> dict:
                 alert("danger", h.name, "lay", f"산란율 {d:+.1f}%p 급락", f"{lay:.1f}% (지난 7일 평균 {lay_prev:.1f}%)")
             elif d <= -3:
                 alert("warn", h.name, "lay", f"산란율 {d:+.1f}%p 하락", f"{lay:.1f}% (지난 7일 평균 {lay_prev:.1f}%)")
+        if laying and lay is not None and lay > 100:
+            alert("warn", h.name, "data", f"산란율 {lay:.1f}% (100% 초과)",
+                  "산란수가 수수보다 많습니다. 수수(분모)에 빠진 닭이 있거나 산란수 집계 시점이 다른지 확인하세요")
         if laying and lay and std_lay and lay - std_lay <= -5:
             alert("warn", h.name, "std", f"표준보다 산란율 {lay - std_lay:.1f}%p 낮음",
                   f"{week:.0f}주령 표준 {std_lay:.1f}%, 실제 {lay:.1f}%")
         if last.mortality is not None and birds:
             pct = last.mortality / birds * 100
-            if pct >= 0.05 or (mort_prev and last.mortality >= max(3 * mort_prev, mort_prev + 15)):
-                alert("danger" if pct >= 0.05 else "warn", h.name, "mort", f"폐사 {last.mortality}수",
+            # 작은 계사의 몇 수 차이는 우연일 수 있어 5수 이상부터, 하루 0.1% 이상이거나 평소의 3배면 위험
+            spike = mort_prev and last.mortality >= max(3 * mort_prev, mort_prev + 15)
+            if last.mortality >= 5 and (pct >= 0.05 or spike):
+                alert("danger" if pct >= 0.1 or (spike and pct >= 0.05) else "warn", h.name, "mort", f"폐사 {last.mortality}수",
                       f"지난 7일 하루 평균 {mort_prev or 0:.0f}수, 수수 대비 {pct:.2f}%")
         if last.water_l and water_prev:
             d = (last.water_l - water_prev) / water_prev * 100
@@ -236,8 +247,10 @@ def briefing(db: Session, farm: Farm, today: dt.date) -> dict:
                   f"지난 7일 평균 {crack_prev or 0:.1f}%. 난각 품질(칼슘·주령)과 집란 장비를 확인하세요")
         if last.temp_max is not None and last.temp_max >= 28:
             alert("warn", h.name, "temp", f"계사 최고 {last.temp_max:.1f}℃", "고온 스트레스 주의")
-        if last.temp_min is not None and last.temp_min <= 12:
-            alert("warn", h.name, "temp", f"계사 최저 {last.temp_min:.1f}℃", "저온 주의")
+        # 산란계는 10℃ 안팎까지는 사료를 더 먹으며 버틴다. 그 아래로 내려가면 알린다 (육성 초기는 따로 봐야 함)
+        if last.temp_min is not None and last.temp_min < (18 if not laying and week < 6 else 8):
+            alert("danger" if last.temp_min < 3 else "warn", h.name, "temp", f"계사 최저 {last.temp_min:.1f}℃",
+                  "저온: 사료 섭취·급수 상태와 환기량을 확인하세요")
 
         # 수익성: 최근 7일
         wk = [r for r in recs if last.date - dt.timedelta(days=6) <= r.date <= last.date]

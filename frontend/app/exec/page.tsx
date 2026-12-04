@@ -4,12 +4,13 @@
 import { useEffect, useMemo, useState } from "react";
 import Columns from "@/components/viz/Columns";
 import { dashApi, loadSession, type ExecDash, type ExecPeriod } from "@/lib/api";
+import { pickFarm } from "@/lib/currentFarm";
 import { useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
 import "../dash.css";
 
-const GRADE: Record<string, string> = { jumbo: "왕란", xl: "특란", l: "대란", m: "중란", s: "소란", double: "쌍란", mudae: "무대란", muzung: "무정란", crack: "파란", broken: "오란" };
-const GRADE_C: Record<string, string> = { jumbo: "#0f4d3a", xl: "#17614a", l: "#4f8f72", m: "#93bfa8", s: "#c6dccf", double: "#e3a008", mudae: "#d9b56b", muzung: "#c9c2ad", crack: "#c96a4a", broken: "#9d3b2a" };
+const GRADE: Record<string, string> = { jumbo: "왕란", xl: "특란", l: "대란", m: "중란", s: "소란", double: "쌍란", mudae: "무대란", muzung: "무정란", crack: "크랙", broken: "파란", pass: "합격란", light: "경란", dirty: "오란", fertile: "유정란", smallmed: "중소란", blood: "혈란·파기" };
+const GRADE_C: Record<string, string> = { jumbo: "#0f4d3a", xl: "#17614a", l: "#4f8f72", m: "#93bfa8", s: "#c6dccf", double: "#e3a008", mudae: "#d9b56b", muzung: "#c9c2ad", crack: "#c96a4a", broken: "#9d3b2a", pass: "#17614a", fertile: "#17614a", smallmed: "#93bfa8", light: "#d9b56b", dirty: "#c96a4a", blood: "#9d3b2a" };
 const won = (v: number) => {
   const a = Math.abs(v);
   if (a >= 1e8) return `${Number((v / 1e8).toFixed(a >= 1e10 ? 0 : a >= 1e9 ? 1 : 2))}억`;
@@ -28,7 +29,7 @@ export default function ExecPage() {
   useEffect(() => {
     const s = loadSession();
     setSession(s);
-    setFarmId(Number(new URLSearchParams(window.location.search).get("farm")) || s?.farms[0]?.id || 0);
+    setFarmId(pickFarm(s, Number(new URLSearchParams(window.location.search).get("farm"))));
   }, []);
   useEffect(() => {
     if (session && farmId) dashApi.exec(session.token, farmId).then(setD, (e) => setErr((e as Error).message));

@@ -1,5 +1,6 @@
 "use client";
 
+import { pickFarm } from "@/lib/currentFarm";
 import { Tip } from "@/components/help/Help";
 import { useCallback, useEffect, useRef, useState } from "react";
 import LangToggle from "@/components/LangToggle";
@@ -37,7 +38,7 @@ export default function ReportPage() {
       api.issued(s.token, no).then(setReport).catch((e) => setError(e.message));
       return;
     }
-    if (s?.farms.length) setFarmId(Number(q.get("farm")) || s.farms[0].id);
+    if (s?.farms.length) setFarmId(pickFarm(s, Number(q.get("farm"))));
     if (q.get("flock")) setFlockId(Number(q.get("flock")));
     if (q.get("from")) setAgeFrom(q.get("from")!);
     if (q.get("to")) setAgeTo(q.get("to")!);

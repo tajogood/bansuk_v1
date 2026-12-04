@@ -67,8 +67,11 @@ def _stats(recs: list[DailyRecord], flocks: dict[int, Flock], breed: str) -> dic
     }
 
 
-def benchmark(db: Session, today: dt.date, window: int = 28) -> dict:
-    farms = db.query(Farm).filter(Farm.active.is_(True)).order_by(Farm.name).all()
+def benchmark(db: Session, today: dt.date, window: int = 28, farm_ids: list[int] | None = None) -> dict:
+    q = db.query(Farm).filter(Farm.active.is_(True))
+    if farm_ids is not None:
+        q = q.filter(Farm.id.in_(farm_ids or [0]))
+    farms = q.order_by(Farm.name).all()
     since = today - dt.timedelta(days=window * 2 + 14)
     by_farm: dict[int, list[DailyRecord]] = defaultdict(list)
     for r in db.query(DailyRecord).filter(DailyRecord.date > since, DailyRecord.date <= today):
@@ -82,7 +85,7 @@ def benchmark(db: Session, today: dt.date, window: int = 28) -> dict:
     for f in farms:
         recs = by_farm.get(f.id, [])
         if not recs:
-            rows.append({"farm_id": f.id, "farm": f.name, "region": f.region, "no_data": True})
+            rows.append({"farm_id": f.id, "farm": f.name, "region": f.region, "group_id": f.group_id, "no_data": True})
             continue
         last = max(r.date for r in recs)
         cur = [r for r in recs if r.date > last - dt.timedelta(days=window)]
@@ -96,7 +99,7 @@ def benchmark(db: Session, today: dt.date, window: int = 28) -> dict:
         active_houses = len({r.house_id for r in cur}) or houses[f.id] or 1
         completeness = round(min(100, len(recent) / (active_houses * expect_days) * 100))
         rows.append({
-            "farm_id": f.id, "farm": f.name, "region": f.region, "houses": active_houses, "last_date": last.isoformat(),
+            "farm_id": f.id, "farm": f.name, "region": f.region, "group_id": f.group_id, "houses": active_houses, "last_date": last.isoformat(),
             "lag_days": (today - last).days, "completeness": completeness, **(s or {}),
             "lay_dev_trend": round(s["lay_dev"] - p["lay_dev"], 1) if s and p and s.get("lay_dev") is not None and p.get("lay_dev") is not None else None,
             "mort_trend": round(s["mort_week"] - p["mort_week"], 3) if s and p and s.get("mort_week") is not None and p.get("mort_week") is not None else None,

@@ -4,6 +4,7 @@
    농장주·관리인은 고칠 수 있고, 직원 계정은 농장주만 본다. 동 담당·열람은 보기만. */
 import { useCallback, useEffect, useState } from "react";
 import { loadSession, setupApi, type FarmSetup, type SetupHouse, type SetupMed, type SetupPartner, type SetupFeed, type SetupStaff } from "@/lib/api";
+import { pickFarm } from "@/lib/currentFarm";
 import { useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
 import "../shipping.css";
@@ -31,7 +32,7 @@ export default function SettingsPage() {
     const s = loadSession();
     setSession(s);
     const q = new URLSearchParams(window.location.search);
-    setFarmId(Number(q.get("farm")) || s?.farms[0]?.id || 0);
+    setFarmId(pickFarm(s, Number(q.get("farm"))));
     const tb = q.get("tab") as Tab | null;
     if (tb) setTab(tb);
     setReady(true);

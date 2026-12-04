@@ -1,0 +1,228 @@
+"""실제 농장 준비 도구.
+
+  python -m app.realfarms purge-virtual            # '가상농장 …' 지우기 (데모농장은 남김)
+  python -m app.realfarms setup-dir data/real      # 폴더의 group.json 대로 그룹·농장을 만들고 엑셀을 넣는다
+  python -m app.realfarms setup-group 그룹이름 \\
+      --farm "논산농장:충남 논산:house_ledger" --file 논산=1·2동.xlsx --file 논산=3·4·5동.xlsx \\
+      --farm "의성농장:경북 의성:feed_prod_book" --file 의성=의성.xlsm
+
+setup-group 은 여러 번 돌려도 된다: 이미 있는 그룹·농장·계사·계군은 그대로 두고 빠진 것만 만들고,
+일일 기록은 업로드와 같은 길(미리보기 → 반영)로 넣어 바뀐 날만 고친다.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import os
+import re
+import sys
+
+from sqlalchemy import MetaData, delete, select
+from sqlalchemy.orm import Session
+
+from .db import SessionLocal, engine
+from .models import Farm, FarmGroup, FarmInputConfig, Flock, FlockLocation, House, User, UserFarm
+
+
+def purge_farm(db: Session, farm_id: int) -> dict:
+    """농장과 거기 딸린 모든 행을 지운다. 외래키를 따라 아래부터 지운다 (테이블 구조를 읽어서)."""
+    md = MetaData()
+    md.reflect(bind=engine)
+    counts: dict[str, int] = {}
+
+    def kill(table: str, col: str, ids: list) -> None:
+        if not ids:
+            return
+        t = md.tables[table]
+        pk = list(t.primary_key.columns)
+        rows = [r[0] for r in db.execute(select(pk[0]).where(t.c[col].in_(ids)))] if len(pk) == 1 else []
+        # 이 행을 가리키는 자식부터
+        if len(pk) == 1 and rows:
+            for child in md.tables.values():
+                for fk in child.foreign_keys:
+                    if fk.column.table.name == table and fk.column.name == pk[0].name and child.name != table:
+                        if fk.parent.nullable and child.name in ("audit_log", "notification"):
+                            db.execute(child.update().where(fk.parent.in_(rows)).values({fk.parent.name: None}))
+                        else:
+                            kill(child.name, fk.parent.name, rows)
+        res = db.execute(delete(t).where(t.c[col].in_(ids)))
+        counts[table] = counts.get(table, 0) + (res.rowcount or 0)
+
+    # 감사 기록은 남기고 농장 연결만 끊는다
+    db.execute(md.tables["audit_log"].update().where(md.tables["audit_log"].c.target_farm_id == farm_id).values(target_farm_id=None))
+    kill("farm", "id", [farm_id])
+    return counts
+
+
+def purge_virtual(db: Session) -> list[str]:
+    gone = []
+    for f in db.query(Farm).filter(Farm.name.like("가상농장%")).all():
+        users = [u for (u,) in db.query(UserFarm.user_id).filter(UserFarm.farm_id == f.id)]
+        purge_farm(db, f.id)
+        # 그 농장에만 묶여 있던 농장 계정은 끈다 (기록의 작성자로 남아 있을 수 있어 지우지 않음)
+        for uid in users:
+            if not db.query(UserFarm).filter(UserFarm.user_id == uid).first():
+                u = db.get(User, uid)
+                if u and u.role.startswith("farm"):
+                    u.active = False
+        gone.append(f.name)
+    db.commit()
+    return gone
+
+
+def _facility(path: str) -> dict[str, dict]:
+    """'시설기준현황' 시트에서 동별 바닥 면적과 사육 가능 수수 (1㎡당 9수 기준)."""
+    import openpyxl
+
+    out: dict[str, dict] = {}
+    try:
+        wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
+        if "시설기준현황" not in wb.sheetnames:
+            return out
+        cur = None
+        for row in wb["시설기준현황"].iter_rows(values_only=True):
+            a, c = row[0], (row[2] or "")
+            if isinstance(a, str) and re.match(r"^\d+동$", a.strip()):
+                cur = a.strip()
+                out[cur] = {}
+            if not cur:
+                continue
+            c = str(c).replace("\n", "")
+            if c.strip() == "바닥" and isinstance(row[3], (int, float)):
+                out[cur]["area_m2"] = round(float(row[3]), 1)
+            if c.startswith("사육가능") and isinstance(row[4], (int, float)):
+                out[cur]["capacity"] = int(row[4])
+    except Exception:  # noqa: BLE001 — 시설표는 있으면 쓰는 정보
+        return out
+    return out
+
+
+def setup_group(db: Session, group: str, farms: list[tuple[str, str, str]], files: dict[str, list[str]]) -> list[str]:
+    from .importers import get_adapter
+    from .services import imports as imp
+
+    log: list[str] = []
+    g = db.query(FarmGroup).filter_by(name=group).one_or_none()
+    if not g:
+        g = FarmGroup(name=group)
+        db.add(g)
+        db.flush()
+        log.append(f"그룹 '{group}' 만듦")
+    admin = db.query(User).filter(User.role == "admin", User.active.is_(True)).order_by(User.id).first()
+    for name, region, importer in farms:
+        f = db.query(Farm).filter_by(name=name).one_or_none()
+        if not f:
+            f = Farm(name=name, region=region, contract_type="program", active=True, importer=importer, group_id=g.id)
+            db.add(f)
+            db.flush()
+            log.append(f"농장 '{name}' 만듦")
+        f.group_id, f.importer = g.id, importer
+        if not f.region:
+            f.region = region
+        key = name.replace("농장", "")
+        paths = files.get(key, []) + files.get(name, [])
+        adapter = get_adapter(importer)
+        parsed = []
+        for p in paths:
+            days, rep = adapter.parse_workbook(p)
+            parsed.append((p, days, rep))
+        # 계사
+        houses = {h.name: h for h in f.houses}
+        all_houses = sorted({d.house for _, ds, _ in parsed for d in ds}, key=lambda h: int(re.sub(r"\D", "", h) or 0))
+        rearing = {fl["house"] for _, _, rep in parsed for fl in rep.flocks if fl["kind"] == "rearing"}
+        fac: dict[str, dict] = {}
+        for p, _, _ in parsed:
+            fac.update(_facility(p))
+        for i, hn in enumerate(all_houses):
+            h = houses.get(hn)
+            if not h:
+                h = House(farm_id=f.id, name=hn, kind="rearing" if hn in rearing else "laying", sort_order=i, active=True)
+                db.add(h)
+                db.flush()
+                houses[hn] = h
+            if hn in fac:
+                h.area_m2 = h.area_m2 or fac[hn].get("area_m2")
+                h.capacity = h.capacity or fac[hn].get("capacity")
+                h.housing = h.housing or "floor"
+        if not f.config:
+            grades = ["pass", "light", "double", "dirty", "broken"] if importer == "house_ledger" else ["jumbo", "fertile", "smallmed", "dirty", "blood"]
+            db.add(FarmInputConfig(farm_id=f.id, egg_unit="egg", eggs_per_tray=30, grades=grades, show_cull=True))
+        db.flush()
+        # 계군: 파일에서 읽은 입식일·이동일로
+        for _, days, rep in parsed:
+            last_by_house: dict[str, dt.date] = {}
+            for d in days:
+                last_by_house[d.house] = max(last_by_house.get(d.house, d.date), d.date)
+            for fl in rep.flocks:
+                if not fl.get("placed_on"):
+                    continue
+                h = houses[fl["house"]]
+                placed = dt.date.fromisoformat(fl["placed_on"])
+                start = dt.date.fromisoformat(fl.get("from") or fl.get("first") or fl["placed_on"])
+                exists = (db.query(FlockLocation).join(Flock).filter(FlockLocation.house_id == h.id, Flock.placed_on == placed).first())
+                if exists:
+                    continue
+                last = dt.date.fromisoformat(fl["last"]) if fl.get("last") else None
+                rear = fl["kind"] == "rearing"
+                closed = rear and last and last < max(last_by_house.values()) - dt.timedelta(days=7)
+                count = fl.get("start_count") or fl.get("hens") or 0
+                flock = Flock(farm_id=f.id, name=f"{placed:%y%m%d} {fl['house']}" + (" 육성" if rear else ""), placed_on=placed,
+                              placed_count=int(count), breed=fl.get("breed") or "하이라인브라운",
+                              source="own" if rear or importer == "feed_prod_book" else "pullet",
+                              status="closed" if closed else ("rearing" if rear else "laying"),
+                              closed_on=last if closed else None, close_reason="other" if closed else None,
+                              close_note="산란동으로 이동 (엑셀 기록에서)" if closed else None)
+                db.add(flock)
+                db.flush()
+                db.add(FlockLocation(flock_id=flock.id, house_id=h.id, from_date=start, to_date=last if closed else None, start_count=int(count)))
+                log.append(f"{name} {fl['house']} 계군 {flock.name} ({'육성' if rear else '산란'}, {start} 부터{', 종료' if closed else ''})")
+        db.commit()
+        # 일일 기록: 업로드와 같은 길
+        for p, _, _ in parsed:
+            with open(p, "rb") as fh:
+                data = fh.read()
+            b = imp.create_preview(db, f, data, os.path.basename(p), admin.id if admin else None, overwrite_manual=False)
+            imp.apply(db, b, admin.id if admin else None)
+            t = b.summary.get("applied", {})
+            log.append(f"{name} ← {os.path.basename(p)}: 새로 {t.get('new', 0)}일, 고침 {t.get('overwrite', 0)}일")
+    return log
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(prog="python -m app.realfarms")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("purge-virtual")
+    sd = sub.add_parser("setup-dir", help="폴더의 group.json 대로 (맥 설치 스크립트용)")
+    sd.add_argument("dir")
+    sg = sub.add_parser("setup-group")
+    sg.add_argument("group")
+    sg.add_argument("--farm", action="append", default=[], help="이름:지역:양식")
+    sg.add_argument("--file", action="append", default=[], help="농장키=파일경로")
+    a = ap.parse_args(argv)
+    db = SessionLocal()
+    try:
+        if a.cmd == "setup-dir":
+            import json
+
+            cfg = json.load(open(os.path.join(a.dir, "group.json"), encoding="utf-8"))
+            farms = [(f["name"], f.get("region", ""), f["importer"]) for f in cfg["farms"]]
+            files = {f["name"]: [os.path.join(a.dir, x) for x in f.get("files", [])] for f in cfg["farms"]}
+            for line in setup_group(db, cfg["group"], farms, files):
+                print(line)
+        elif a.cmd == "purge-virtual":
+            gone = purge_virtual(db)
+            print("지운 농장:", ", ".join(gone) or "없음")
+        else:
+            farms = [tuple(x.split(":", 2)) for x in a.farm]
+            files: dict[str, list[str]] = {}
+            for x in a.file:
+                k, p = x.split("=", 1)
+                files.setdefault(k, []).append(p)
+            for line in setup_group(db, a.group, farms, files):
+                print(line)
+    finally:
+        db.close()
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

@@ -34,7 +34,11 @@ def _farms_for(db: Session, user: User) -> list[dict]:
     q = db.query(Farm).filter(Farm.active.is_(True))
     if ids is not None:
         q = q.filter(Farm.id.in_(ids))
-    return [{"id": f.id, "name": f.name, "region": f.region} for f in q.order_by(Farm.name)]
+    from ..models import FarmGroup
+
+    groups = {g.id: g.name for g in db.query(FarmGroup)}
+    return [{"id": f.id, "name": f.name, "region": f.region, "group": {"id": f.group_id, "name": groups.get(f.group_id)} if f.group_id else None}
+            for f in q.order_by(Farm.name)]
 
 
 def _me(db: Session, user: User) -> dict:

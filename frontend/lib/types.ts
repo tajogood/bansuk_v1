@@ -130,7 +130,7 @@ export type Dashboard = {
   }[];
 };
 
-export type Farm = { id: number; name: string; region: string | null };
+export type Farm = { id: number; name: string; region: string | null; group?: { id: number; name: string } | null };
 export type PinRule = { kind: "digits6" | "password"; rule: string };
 
 export type SessionUser = {
@@ -187,6 +187,7 @@ export type AdminFarm = {
   contract_type: "program" | "test_only";
   active: boolean;
   importer: string | null;
+  group?: string | null;
   lat: number | null;
   lng: number | null;
   houses: AdminHouse[];

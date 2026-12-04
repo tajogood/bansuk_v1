@@ -1,4 +1,5 @@
 "use client";
+import { pickFarm } from "@/lib/currentFarm";
 
 import { Tip } from "@/components/help/Help";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -29,6 +30,10 @@ function warningText(w: { code: string } & Record<string, string | number>): str
       return tr("같은 달이 이미 있어 건너뛴 시트: {sheets}", { sheets: w.sheets });
     case "lay_over_100":
       return tr("산란율이 100%를 넘는 날이 {n}건 있습니다 (집란 시간 차이로 보이며 그대로 넣습니다).", { n: w.n });
+    case "note":
+      return String(w.text);
+    case "shipments":
+      return tr("계란 출고 {n}건({trays}판)도 함께 반영합니다.", { n: w.n, trays: w.trays });
     default:
       return w.code;
   }
@@ -132,7 +137,7 @@ export default function UploadPage() {
     const s = loadSession();
     setSession(s);
     const q = Number(new URLSearchParams(window.location.search).get("farm"));
-    setFarmId(q || s?.farms[0]?.id || null);
+    setFarmId(pickFarm(s, q) || null);
     setReady(true);
   }, []);
 

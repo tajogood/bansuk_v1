@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import LangToggle from "./LangToggle";
 import NotificationBell from "./NotificationBell";
 import { api, loadSession, saveSession } from "@/lib/api";
+import { pickFarm, rememberFarm } from "@/lib/currentFarm";
 import { useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
 import { getViewMode, setViewMode, type ViewMode } from "@/lib/viewMode";
@@ -173,11 +174,24 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
   };
   if (!on || !s) return <>{children}</>;
 
-  const fid = s.farms[0]?.id;
+  const urlFarm = Number(new URLSearchParams(path.split("?")[1] ?? "").get("farm")) || null;
+  const fid = pickFarm(s, urlFarm);
+  const myFarm = s.farms.find((f) => f.id === fid) ?? s.farms[0];
+  const myGroup = myFarm?.group ?? null;
+  const switchFarm = (id: number) => {
+    rememberFarm(id);
+    const u = new URL(window.location.href);
+    // 농장마다 다른 기록을 보는 화면(계군 성적표 등)은 그 농장 첫 화면으로
+    if (u.pathname.startsWith("/flock-card")) u.pathname = "/";
+    u.searchParams.set("farm", String(id));
+    u.searchParams.delete("flock");
+    window.location.href = u.pathname + u.search;
+  };
   const role = s.user.role;
   const manage = role === "farm_owner" || role === "farm_manager";
   const farmItems: Item[] = [
-    { href: "/", label: t("운영 대시보드"), group: t("대시보드"), icon: "home" },
+    ...(myGroup && !isBansuk ? [{ href: `/group/?id=${myGroup.id}`, label: t("그룹 현황"), group: t("대시보드"), icon: "map" }] : []),
+    { href: `/?farm=${fid}`, label: t("운영 대시보드"), group: t("대시보드"), icon: "home" },
     ...(role === "farm_owner" ? [{ href: `/exec/?farm=${fid}`, label: t("경영 대시보드"), group: t("대시보드"), icon: "chart" }] : []),
     { href: `/flock-status/?farm=${fid}`, label: t("계군 현황"), group: t("대시보드"), icon: "farm" },
     ...(role !== "farm_viewer" ? [{ href: `/?farm=${fid}&mode=input`, label: t("일일 기록 입력"), group: t("우리 농장"), icon: "pencil" }] : []),
@@ -193,6 +207,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
   const items: Item[] = !isBansuk ? farmItems : [
     { href: "/", label: t("전체 농장 현황"), group: t("대시보드"), icon: "home" },
     { href: "/benchmark/", label: t("농장 성적 비교"), group: t("대시보드"), icon: "chart" },
+    { href: "/group/", label: t("그룹 현황"), group: t("대시보드"), icon: "farm" },
     { href: "/biosec/", label: t("방역 현황"), group: t("대시보드"), icon: "shield" },
     { href: "/cases/", label: t("폐사·부검"), group: t("현황"), icon: "case" },
     { href: "/epidemic/", label: t("최근 유행 질병"), group: t("현황"), icon: "map" },
@@ -205,7 +220,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
     { href: "/help/", label: t("사용법 전체 보기"), group: t("도움말"), icon: "report" },
   ].filter((i) => !i.hide);
   const active = (href: string) =>
-    href === "/" ? path === "/" || (path.startsWith("/?") && !path.includes("mode=input")) : href.startsWith("/?") ? path === href : path.startsWith(href.split("?")[0]);
+    href === "/" || (href.startsWith("/?farm=") && !href.includes("mode=")) ? path === "/" || (path.startsWith("/?") && !path.includes("mode=input")) : href.startsWith("/?") ? path === href : path.startsWith(href.split("?")[0]);
   const groups = [...new Set(items.map((i) => i.group))];
 
   return (
@@ -220,9 +235,17 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
           </span>
           <span>
             <strong>반석LTC</strong>
-            <small>{isBansuk ? t("농장 관리") : s.farms[0]?.name}</small>
+            <small>{isBansuk ? t("농장 관리") : myGroup?.name ?? myFarm?.name}</small>
           </span>
         </a>
+        {!isBansuk && s.farms.length > 1 && (
+          <label className="bs-farmpick">
+            <span>{t("농장")}</span>
+            <select value={fid} onChange={(e) => switchFarm(Number(e.target.value))} aria-label={t("농장 바꾸기")}>
+              {s.farms.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+            </select>
+          </label>
+        )}
         <button type="button" className="bs-find" onClick={() => setPal(true)}>
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
             <circle cx="11" cy="11" r="7" />

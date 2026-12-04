@@ -158,6 +158,7 @@ export default function AdminPage() {
         contract_type: farmDraft.contract_type,
         active: farmDraft.active,
         importer: farmDraft.importer || null,
+        group: farmDraft.group ?? "",
         lat: farmDraft.lat ?? null,
         lng: farmDraft.lng ?? null,
         houses: farmDraft.houses.filter((h) => h.name.trim()),
@@ -343,7 +344,7 @@ export default function AdminPage() {
                 className="ad-btn an-primary"
                 onClick={() => {
                   setFormError(null);
-                  setFarmDraft({ name: "", region: "", contract_type: "program", active: true, importer: null, lat: null, lng: null, houses: [{ name: t("{n}동", { n: 1 }), kind: "laying", active: true }], config: DEFAULT_CONFIG });
+                  setFarmDraft({ name: "", region: "", contract_type: "program", active: true, importer: null, group: "", lat: null, lng: null, houses: [{ name: t("{n}동", { n: 1 }), kind: "laying", active: true }], config: DEFAULT_CONFIG });
                 }}
               >
                 {t("농장 만들기")}
@@ -396,7 +397,7 @@ export default function AdminPage() {
                         className="an-mini"
                         onClick={() => {
                           setFormError(null);
-                          setFarmDraft({ id: f.id, name: f.name, region: f.region ?? "", contract_type: f.contract_type, active: f.active, importer: f.importer, lat: f.lat, lng: f.lng, houses: f.houses, config: f.config ?? DEFAULT_CONFIG });
+                          setFarmDraft({ id: f.id, name: f.name, region: f.region ?? "", contract_type: f.contract_type, active: f.active, importer: f.importer, group: f.group ?? "", lat: f.lat, lng: f.lng, houses: f.houses, config: f.config ?? DEFAULT_CONFIG });
                         }}
                       >
                         {t("고치기")}
@@ -544,6 +545,12 @@ export default function AdminPage() {
               </label>
             </div>
 
+            <label>
+              {t("그룹 (회사)")}
+              <input value={farmDraft.group ?? ""} onChange={(e) => setFarmDraft({ ...farmDraft, group: e.target.value })} placeholder={t("예: 대상그룹 (없으면 비워 두기)")} maxLength={100} list="ad-groups" />
+              <datalist id="ad-groups">{[...new Set(farms.map((f) => f.group).filter(Boolean))].map((g) => <option key={g!} value={g!} />)}</datalist>
+              <small className="an-muted">{t("같은 그룹의 농장은 그룹 현황에서 함께 보고, 그룹 계정은 농장을 바꿔 가며 봅니다.")}</small>
+            </label>
             <label>
               {t("엑셀 양식 (농장주 업로드용)")}
               <select value={farmDraft.importer ?? ""} onChange={(e) => setFarmDraft({ ...farmDraft, importer: e.target.value || null })}>

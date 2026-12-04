@@ -3,6 +3,7 @@
 /* 계군 현황: 지금 돌고 있는 계군을 한 장씩. 표준에서 많이 벗어난 계군이 맨 앞. */
 import { useEffect, useState } from "react";
 import { dashApi, loadSession, type FlockStatus, type FlockStatusDash } from "@/lib/api";
+import { pickFarm } from "@/lib/currentFarm";
 import { useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
 import "../dash.css";
@@ -38,7 +39,7 @@ export default function FlockStatusPage() {
   useEffect(() => {
     const s = loadSession();
     setSession(s);
-    setFarmId(Number(new URLSearchParams(window.location.search).get("farm")) || s?.farms[0]?.id || 0);
+    setFarmId(pickFarm(s, Number(new URLSearchParams(window.location.search).get("farm"))));
   }, []);
   useEffect(() => {
     if (session && farmId) dashApi.flockStatus(session.token, farmId).then(setD, (e) => setErr((e as Error).message));

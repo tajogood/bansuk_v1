@@ -1,5 +1,6 @@
 "use client";
 
+import { pickFarm } from "@/lib/currentFarm";
 import BansukHome from "@/components/BansukHome";
 import BansukFarm from "@/components/BansukFarm";
 import { useCallback, useEffect, useState } from "react";
@@ -56,9 +57,9 @@ export default function Page() {
     setSession(s);
     const qFarm = Number(new URLSearchParams(window.location.search).get("farm"));
     if (qFarm) {
-      setFarmId(qFarm);
+      setFarmId(pickFarm(s, qFarm));
       setTab(new URLSearchParams(window.location.search).get("mode") === "input" ? "input" : "status");
-    } else if (s?.farms.length) setFarmId(s.farms[0].id);
+    } else if (s?.farms.length) setFarmId(pickFarm(s));
     setPendingCount(pending().length);
     setReady(true);
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
@@ -192,7 +193,7 @@ export default function Page() {
           saveSession(s);
           setSession(s);
           setTempPin(s.user.must_change_pin ? pin : null);
-          setFarmId(s.farms[0]?.id ?? null);
+          setFarmId(pickFarm(s) || null);
         }}
       />
     );
@@ -205,7 +206,7 @@ export default function Page() {
           saveSession(s);
           setSession(s);
           setTempPin(null);
-          setFarmId(s.farms[0]?.id ?? null);
+          setFarmId(pickFarm(s) || null);
           showToast(t("비밀번호를 정했습니다"));
         }}
         onCancel={() => signOut(session)}

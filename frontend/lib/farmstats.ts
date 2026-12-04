@@ -4,9 +4,10 @@ import type { DailyRecord } from "./types";
 
 export type Rec = DailyRecord & { house_id: number };
 
-export const GRADES = ["jumbo", "xl", "l", "m", "s", "double", "mudae", "muzung", "crack", "broken"] as const;
+export const GRADES = ["jumbo", "xl", "l", "m", "s", "double", "mudae", "muzung", "crack", "broken", "pass", "light", "dirty", "fertile", "smallmed", "blood"] as const;
 export const GRADE_LABEL: Record<string, string> = {
   jumbo: "왕란", xl: "특란", l: "대란", m: "중란", s: "소란", double: "쌍란", mudae: "무대", muzung: "무중", crack: "크랙", broken: "파란",
+  pass: "합격란", light: "경란", dirty: "오란", fertile: "유정란", smallmed: "중소란", blood: "혈란·파기",
 };
 /* 규격 막대에 쓰는 묶음: 왕·특·대·중·소, 나머지는 기타 */
 export const GRADE_GROUPS: { key: string; label: string; grades: string[] }[] = [
@@ -15,7 +16,10 @@ export const GRADE_GROUPS: { key: string; label: string; grades: string[] }[] = 
   { key: "l", label: "대란", grades: ["l"] },
   { key: "m", label: "중란", grades: ["m"] },
   { key: "s", label: "소란", grades: ["s"] },
-  { key: "etc", label: "기타", grades: ["double", "mudae", "muzung", "crack", "broken"] },
+  { key: "pass", label: "합격란", grades: ["pass"] },
+  { key: "fertile", label: "유정란", grades: ["fertile"] },
+  { key: "smallmed", label: "중소란", grades: ["smallmed"] },
+  { key: "etc", label: "기타", grades: ["double", "mudae", "muzung", "crack", "broken", "light", "dirty", "blood"] },
 ];
 
 const n = (v: unknown): number | null => (typeof v === "number" && isFinite(v) ? v : null);

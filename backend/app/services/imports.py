@@ -24,7 +24,7 @@ from collections import defaultdict
 
 from sqlalchemy.orm import Session
 
-from ..models import DailyRecord, Farm, FlockLocation, House, ImportBatch, ImportChange
+from ..models import DailyRecord, EggShipment, Farm, FlockLocation, House, ImportBatch, ImportChange
 from ..storage import storage
 from .daily import recompute_forward
 
@@ -33,9 +33,12 @@ ALLOWED = [
     "egg_jumbo", "egg_xl", "egg_l", "egg_m", "egg_s", "egg_double", "egg_mudae", "egg_muzung", "egg_crack", "egg_broken",
     "egg_weight", "body_weight", "feed_kg", "water_l", "temp_min", "temp_max", "humidity",
     "out_temp_min", "out_temp_max", "uniformity", "feed_in_kg", "feed_brand", "feed_type",
+    "shipped", "male_count", "male_mortality", "light_hours", "memo",
+    "egg_pass", "egg_light", "egg_dirty", "egg_fertile", "egg_smallmed", "egg_blood", "egg_floor",
 ]
-STR_FIELDS = {"feed_brand", "feed_type"}
-INT_FIELDS = {"bird_count", "mortality", "cull"} | {f for f in ALLOWED if f.startswith("egg_") and f != "egg_weight"}
+STR_FIELDS = {"feed_brand", "feed_type", "memo"}
+STR_MAX = {"memo": 1000}
+INT_FIELDS = {"bird_count", "mortality", "cull", "shipped", "male_count", "male_mortality"} | {f for f in ALLOWED if f.startswith("egg_") and f != "egg_weight"}
 MAX_BYTES = 40 * 1024 * 1024
 
 
@@ -54,7 +57,7 @@ def _clean(values: dict) -> dict:
         if v is None or v == "":
             continue
         if k in STR_FIELDS:
-            out[k] = str(v)[:40]
+            out[k] = str(v)[:STR_MAX.get(k, 40)]
             continue
         try:
             out[k] = int(round(float(v))) if k in INT_FIELDS else round(float(v), 2)
@@ -80,7 +83,7 @@ def parse_file(importer: str, data: bytes, filename: str) -> tuple[list[dict], d
     if len(data) > MAX_BYTES:
         raise ImportError_("파일이 너무 큽니다 (40MB 이하)")
     adapter = get_adapter(importer)
-    with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp:
+    with tempfile.NamedTemporaryFile(suffix=".xlsm" if filename.lower().endswith(".xlsm") else ".xlsx", delete=False) as tmp:
         tmp.write(data)
         path = tmp.name
     try:
@@ -98,6 +101,9 @@ def parse_file(importer: str, data: bytes, filename: str) -> tuple[list[dict], d
         "duplicate_sheets": list(getattr(rep, "duplicate_sheets", []) or []),
         "title_conflicts": list(getattr(rep, "title_conflicts", []) or []),
         "lay_over_100": len(getattr(rep, "lay_over_100", []) or []),
+        "notes": list(getattr(rep, "notes", []) or []),
+        "shipments": list(getattr(rep, "shipments", []) or []),
+        "file_houses": sorted(getattr(rep, "houses", []) or [], key=lambda h: _house_key(h)),
     }
     return rows, info
 
@@ -201,6 +207,10 @@ def _warnings(info: dict, summary: dict) -> list[dict]:
         w.append({"code": "duplicate_sheets", "sheets": ", ".join(info["duplicate_sheets"])})
     if info.get("lay_over_100"):
         w.append({"code": "lay_over_100", "n": info["lay_over_100"]})
+    if info.get("shipments"):
+        w.append({"code": "shipments", "n": len(info["shipments"]), "trays": round(sum(s["eggs"] for s in info["shipments"]) / 30)})
+    for n in info.get("notes", [])[:20]:
+        w.append({"code": "note", "text": n})
     return w
 
 
@@ -216,6 +226,9 @@ def create_preview(db: Session, farm: Farm, data: bytes, filename: str, user_id:
     summary, _ = _plan(db, farm, rows, overwrite_manual)
     summary["months"] = info["months"]
     summary["warnings"] = _warnings(info, summary)
+    if info.get("shipments"):
+        summary["shipments"] = info["shipments"]
+        summary["shipment_tag"] = f"엑셀 종합 출고 ({'·'.join(h.replace('동', '') for h in info['file_houses'])}동)"
     b = ImportBatch(
         farm_id=farm.id,
         importer=farm.importer,
@@ -270,11 +283,26 @@ def apply(db: Session, b: ImportBatch, user_id: int) -> ImportBatch:
     db.flush()
     for hid, day in earliest.items():
         recompute_forward(db, hid, day - dt.timedelta(days=1))
+    _apply_shipments(db, b)
     b.status = "applied"
     b.applied_at = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
     b.summary = {**b.summary, "applied": {"new": summary["totals"]["new"], "overwrite": summary["totals"]["overwrite"]}}
     db.commit()
     return b
+
+
+def _apply_shipments(db: Session, b: ImportBatch) -> None:
+    """엑셀 '종합' 시트의 계란 출고를 출하 기록으로. 같은 파일 묶음(동)에서 온 같은 날짜 기록은 새 값으로 바꾼다."""
+    ships = (b.summary or {}).get("shipments") or []
+    tag = (b.summary or {}).get("shipment_tag")
+    if not ships or not tag:
+        return
+    dates = {dt.date.fromisoformat(s["date"]) for s in ships}
+    db.query(EggShipment).filter(EggShipment.farm_id == b.farm_id, EggShipment.note.like(f"{tag}%"),
+                                 EggShipment.date.in_(dates)).delete(synchronize_session=False)
+    for s in ships:
+        db.add(EggShipment(farm_id=b.farm_id, date=dt.date.fromisoformat(s["date"]), buyer="엑셀 기록 (거래처 미기재)",
+                           grade="mixed", trays=round(s["eggs"] / 30, 1), note=f"{tag} #{b.id}"))
 
 
 def revert(db: Session, b: ImportBatch, user_id: int) -> ImportBatch:
@@ -300,6 +328,7 @@ def revert(db: Session, b: ImportBatch, user_id: int) -> ImportBatch:
     db.flush()
     for hid, day in earliest.items():
         recompute_forward(db, hid, day - dt.timedelta(days=1))
+    db.query(EggShipment).filter(EggShipment.farm_id == b.farm_id, EggShipment.note.like(f"%#{b.id}")).delete(synchronize_session=False)
     b.status = "reverted"
     b.reverted_at = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
     b.reverted_by = user_id

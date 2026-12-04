@@ -322,8 +322,8 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
           </table>
         </div>
         <div className="gm-legend">
-          {GRADE_GROUPS.map((g, i) => (
-            <span key={g.key}><i style={{ background: `var(--gm-${i})` }} />{t(g.label)}</span>
+          {GRADE_GROUPS.filter((g) => g.grades.some((c) => recs?.some((r) => Number((r as Record<string, unknown>)[`egg_${c}`]) > 0))).map((g, i) => (
+            <span key={g.key}><i style={{ background: GM[g.key] ?? `var(--gm-${i})` }} />{t(g.label)}</span>
           ))}
         </div>
       </section>
@@ -358,6 +358,9 @@ function StdNote({ v, s, up = true }: { v: number | null | undefined; s: number 
   );
 }
 
+// 규격 묶음 색: 크기·합격 순서로 짙은 초록 → 옅은 초록, 그 밖은 회색
+const GM: Record<string, string> = { jumbo: "var(--gm-0)", xl: "var(--gm-1)", l: "var(--gm-2)", m: "var(--gm-3)", s: "var(--gm-4)", pass: "var(--gm-0)", fertile: "var(--gm-1)", smallmed: "var(--gm-2)", etc: "var(--gm-5)" };
+
 export function GradeBar({ grades }: { grades: Record<string, number> }) {
   const t = useT();
   const parts = GRADE_GROUPS.map((g, i) => ({ ...g, i, v: grades[g.key] ?? 0 })).filter((p) => p.v > 0.2);
@@ -365,7 +368,7 @@ export function GradeBar({ grades }: { grades: Record<string, number> }) {
   return (
     <span className="gm-bar" title={parts.map((p) => `${t(p.label)} ${p.v.toFixed(1)}%`).join(", ")}>
       {parts.map((p) => (
-        <i key={p.key} style={{ width: `${p.v}%`, background: `var(--gm-${p.i})` }}>
+        <i key={p.key} style={{ width: `${p.v}%`, background: GM[p.key] ?? `var(--gm-${p.i})` }}>
           {p.v >= 14 ? <b>{t(p.label).slice(0, 1)} {Math.round(p.v)}</b> : null}
         </i>
       ))}

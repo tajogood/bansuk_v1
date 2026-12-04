@@ -1670,3 +1670,8 @@ body.bs-on .panel { padding: 20px 22px; }
 html[data-theme="dark"] .kpi .kpi-cell.is-on .kpi-label { color: var(--bs-yolk); }
 .kpi .kpi-row { display: flex; }
 .kpi .kpi-label { display: block; }
+/* 여러 농장 계정: 농장 바꾸기 */
+.bs-farmpick { display: flex; flex-direction: column; gap: 4px; margin: 0 2px 12px; }
+.bs-farmpick span { font-size: 11.5px; font-weight: 600; color: #6f8f80; padding-left: 10px; }
+.bs-farmpick select { width: 100%; padding: 8px 10px; border-radius: var(--bs-r-ctl); border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.06); color: #fff; font: inherit; font-size: 14px; font-weight: 600; }
+.bs-farmpick select option { color: #18221d; }

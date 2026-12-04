@@ -27,11 +27,23 @@ from .db import Base
 from .settings import DEFAULT_EGGS_PER_TRAY, DEFAULT_GRADES
 
 
+class FarmGroup(Base):
+    """농장 그룹(회사): 한 회사가 여러 농장을 운영할 때 묶어서 본다."""
+
+    __tablename__ = "farm_group"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    note: Mapped[str | None] = mapped_column(String(300))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
+
+
 class Farm(Base):
     __tablename__ = "farm"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(100))
+    group_id: Mapped[int | None] = mapped_column(ForeignKey("farm_group.id"), index=True)
     region: Mapped[str | None] = mapped_column(String(100))
     # program: 반석 백신프로그램 운영 / test_only: 검사만 의뢰
     contract_type: Mapped[str] = mapped_column(String(20), default="program")
@@ -270,6 +282,8 @@ class DailyRecord(Base):
     mortality: Mapped[int | None] = mapped_column(Integer)
     cull: Mapped[int | None] = mapped_column(Integer)
     shipped: Mapped[int | None] = mapped_column(Integer)  # 일부 출하·전출 (전량 출하는 계군 종료)
+    male_count: Mapped[int | None] = mapped_column(Integer)  # 수탉 수 (유정란 농장)
+    male_mortality: Mapped[int | None] = mapped_column(Integer)  # 수탉 폐사
 
     # 규격별 산란수 (개 단위로 저장. 화면에서는 판 단위로 입력 가능)
     egg_jumbo: Mapped[int | None] = mapped_column(Integer)
@@ -282,6 +296,14 @@ class DailyRecord(Base):
     egg_muzung: Mapped[int | None] = mapped_column(Integer)
     egg_crack: Mapped[int | None] = mapped_column(Integer)
     egg_broken: Mapped[int | None] = mapped_column(Integer)
+    # 농장별 분류 (분류 이름이 농장마다 달라 서로 합치지 않는다)
+    egg_pass: Mapped[int | None] = mapped_column(Integer)  # 합격란
+    egg_light: Mapped[int | None] = mapped_column(Integer)  # 경란
+    egg_dirty: Mapped[int | None] = mapped_column(Integer)  # 오란(오염란)
+    egg_fertile: Mapped[int | None] = mapped_column(Integer)  # 유정란
+    egg_smallmed: Mapped[int | None] = mapped_column(Integer)  # 중소란
+    egg_blood: Mapped[int | None] = mapped_column(Integer)  # 혈란·파기
+    egg_floor: Mapped[int | None] = mapped_column(Integer)  # 방란(바닥란): 위치 분류라 총산란에 더하지 않는다
 
     egg_weight: Mapped[float | None] = mapped_column(Float)  # g
     body_weight: Mapped[float | None] = mapped_column(Float)  # g

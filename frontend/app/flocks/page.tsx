@@ -1,4 +1,5 @@
 "use client";
+import { pickFarm } from "@/lib/currentFarm";
 
 import { Tip } from "@/components/help/Help";
 import { useCallback, useEffect, useState } from "react";
@@ -234,7 +235,7 @@ export default function FlocksPage() {
     const s = loadSession();
     setSession(s);
     const q = Number(new URLSearchParams(window.location.search).get("farm"));
-    setFarmId(q || s?.farms[0]?.id || null);
+    setFarmId(pickFarm(s, q) || null);
     setReady(true);
   }, []);
 
