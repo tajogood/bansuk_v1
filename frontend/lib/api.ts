@@ -684,6 +684,18 @@ export type ExecDash = {
   grades: Record<string, number>;
   prices?: { feed_price: number; other_cost: number };
 };
+export type FlockStatus = {
+  house_id: number; house: string; flock_id: number; flock: string; placed_on: string; rearing: boolean; age_weeks: number | null; birds: number | null;
+  lay: number | null; std_lay: number | null; egg_weight: number | null; std_egg_weight: number | null; feed_g: number | null; std_feed_g: number | null;
+  hh_eggs: number | null; std_hh_eggs: number | null; livability: number | null; mort_cum_pct: number | null; std_mort_cum: number | null; peak_lay: number | null;
+  to_transfer: number | null; cull: { days: number; date: string } | null; withdrawal_until: string | null;
+  weeks: { week: number; lay: number | null; std: number | null }[]; level: "ok" | "watch" | "bad"; reasons: string[];
+};
+export type FlockStatusDash = {
+  as_of: string | null; flocks: FlockStatus[];
+  summary: { flocks: number; laying: number; rearing: number; bad: number; watch: number; birds: number; lay: number | null; std_lay: number | null; avg_age: number | null } | null;
+};
 export const dashApi = {
   exec: (t: string, f: number) => request<ExecDash>(`/api/farms/${f}/exec`, {}, t),
+  flockStatus: (t: string, f: number) => request<FlockStatusDash>(`/api/farms/${f}/flock-status`, {}, t),
 };

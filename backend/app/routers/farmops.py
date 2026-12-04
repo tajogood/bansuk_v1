@@ -252,3 +252,18 @@ def exec_dash(farm_id: int, user: User = Depends(current_user), db: Session = De
     out = exec_dashboard(db, db.get(Farm, farm_id))
     db.commit()
     return out
+
+
+@router.get("/farms/{farm_id}/flock-status")
+def flock_status(farm_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """계군 현황: 표준에서 벗어난 계군부터. 돈은 없어 농장 직원·반석 모두 볼 수 있다."""
+    from ..services.flockboard import flock_board as build
+
+    require_farm(db, user, farm_id)
+    out = build(db, db.get(Farm, farm_id))
+    for c in out["flocks"]:
+        if user.role != "farm_owner":
+            c["cull"] = None  # 손익분기는 단가에서 나온다
+            c["reasons"] = [r for r in c["reasons"] if "손익분기" not in r]
+    db.commit()
+    return out

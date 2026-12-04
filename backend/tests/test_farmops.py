@@ -121,3 +121,17 @@ def test_exec_dashboard(client):
     # 돈이 있으니 관리인·반석은 못 본다
     for phone in ("01000000001", "01000000009"):
         assert client.get(f"/api/farms/{fid}/exec", headers=tok(phone)).status_code in (403, 401)
+
+
+def test_flock_board(client):
+    tok = lambda p: {"Authorization": "Bearer " + client.post("/api/auth/login", json={"phone": p, "pin": "1234"}).json()["token"]}  # noqa: E731
+    fid = client.ids["farm"]
+    for phone in ("01000000000", "01000000001", "01000000009"):
+        r = client.get(f"/api/farms/{fid}/flock-status", headers=tok(phone))
+        assert r.status_code == 200, r.text
+    d = r.json()
+    assert "flocks" in d, d
+    c = d["flocks"][0]
+    assert c["hh_eggs"] and c["weeks"] and c["level"] in ("ok", "watch", "bad")
+    assert c["cull"] is None  # 반석에는 손익분기 정보 없음
+    assert d["summary"]["laying"] == 1 and d["summary"]["birds"] > 0

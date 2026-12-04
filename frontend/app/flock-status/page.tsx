@@ -1,0 +1,130 @@
+"use client";
+
+/* 계군 현황: 지금 돌고 있는 계군을 한 장씩. 표준에서 많이 벗어난 계군이 맨 앞. */
+import { useEffect, useState } from "react";
+import { dashApi, loadSession, type FlockStatus, type FlockStatusDash } from "@/lib/api";
+import { useT } from "@/lib/i18n";
+import type { Session } from "@/lib/types";
+import "../dash.css";
+
+const f1 = (v: number | null | undefined, d = 1) => (v == null ? "–" : v.toFixed(d));
+
+function MiniCurve({ weeks }: { weeks: FlockStatus["weeks"] }) {
+  const W = 300, H = 72, p = 4;
+  const pts = weeks.filter((w) => w.lay != null || w.std != null);
+  if (pts.length < 2) return <div className="fs-curve is-empty" />;
+  const vals = pts.flatMap((w) => [w.lay, w.std]).filter((v): v is number => v != null);
+  const lo = Math.max(0, Math.min(...vals) - 3), hi = Math.min(100, Math.max(...vals) + 2);
+  const x = (i: number) => p + (i / (pts.length - 1)) * (W - 2 * p);
+  const y = (v: number) => p + ((hi - v) / (hi - lo || 1)) * (H - 2 * p);
+  const path = (k: "lay" | "std") => pts.map((w, i) => (w[k] == null ? null : `${x(i)},${y(w[k]!)}`)).filter(Boolean).join(" ");
+  const gap = pts.map((w, i) => (w.lay != null && w.std != null ? [x(i), y(w.lay), y(w.std)] : null)).filter(Boolean) as number[][];
+  return (
+    <svg className="fs-curve" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-hidden>
+      {gap.length > 1 && <polygon points={[...gap.map((g) => `${g[0]},${g[2]}`), ...[...gap].reverse().map((g) => `${g[0]},${g[1]}`)].join(" ")} fill="var(--bs-bad, #b42318)" opacity={0.08} />}
+      <polyline points={path("std")} fill="none" stroke="#e3a008" strokeWidth={1.6} strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
+      <polyline points={path("lay")} fill="none" stroke="var(--bs-barn, #17614a)" strokeWidth={2.2} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+export default function FlockStatusPage() {
+  const t = useT();
+  const [session, setSession] = useState<Session | null>(null);
+  const [farmId, setFarmId] = useState(0);
+  const [d, setD] = useState<FlockStatusDash | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    const s = loadSession();
+    setSession(s);
+    setFarmId(Number(new URLSearchParams(window.location.search).get("farm")) || s?.farms[0]?.id || 0);
+  }, []);
+  useEffect(() => {
+    if (session && farmId) dashApi.flockStatus(session.token, farmId).then(setD, (e) => setErr((e as Error).message));
+  }, [session, farmId]);
+
+  if (!session) return <div className="bh"><p>{t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a></p></div>;
+  if (err) return <div className="bh"><p className="bh-err">{err}</p></div>;
+  const s = d?.summary;
+  const farmName = session.farms.find((f) => f.id === farmId)?.name;
+  const LEVEL: Record<string, string> = { bad: t("위험"), watch: t("관찰"), ok: t("정상") };
+  // good: 높을수록 좋음(up) / 낮을수록 좋음(down) / 판단 안 함(none). tol: 이만큼 벗어나면 빨강
+  const vs = (v: number | null, std: number | null, unit: string, d = 1, good: "up" | "down" | "none" = "up", tol = 2) => {
+    if (v == null) return <b>–</b>;
+    const off = std == null || good === "none" ? 0 : good === "down" ? v - std : std - v;
+    return (
+      <>
+        <b className={off > tol ? "neg" : ""}>{f1(v, d)}<i>{unit}</i></b>
+        {std != null && <small>{t("표준 {v}", { v: f1(std, d) })}</small>}
+      </>
+    );
+  };
+
+  return (
+    <div className="bh dx">
+      <header className="bh-head">
+        <div>
+          <h1>{t("계군 현황")}</h1>
+          <div className="ph-meta">
+            <span>{farmName}</span>
+            {d?.as_of && <span>{t("{d} 기록 기준", { d: d.as_of.slice(5).replace("-", "/") })}</span>}
+            <span>{t("표준에서 많이 벗어난 계군부터 보여 줍니다")}</span>
+          </div>
+        </div>
+      </header>
+      {!d ? (
+        <div className="bh-skeleton" style={{ height: 420 }} />
+      ) : !s ? (
+        <p className="sh-empty">{t("아직 일일 기록이 없습니다.")}</p>
+      ) : (
+        <>
+          <section className="bh-stats kpi dx-kpi" aria-label={t("계군 요약")}>
+            <div className="kpi-cell"><span className="kpi-label">{t("돌고 있는 계군")}</span><span className="kpi-row"><strong>{s.flocks}<small>{t("개")}</small></strong></span><em>{t("산란 {a} · 육성 {b}", { a: s.laying, b: s.rearing })}</em></div>
+            <div className="kpi-cell"><span className="kpi-label">{t("사육 수수")}</span><span className="kpi-row"><strong>{s.birds.toLocaleString()}<small>{t("수")}</small></strong></span><em>{t("산란계 평균 {n}주령", { n: s.avg_age ?? "–" })}</em></div>
+            <div className="kpi-cell"><span className="kpi-label">{t("평균 산란율 (수수 가중)")}</span><span className="kpi-row"><strong>{f1(s.lay)}<small>%</small></strong></span>
+              <em className={s.lay != null && s.std_lay != null ? (s.lay >= s.std_lay - 1 ? "up" : "down") : ""}>{t("표준 {v}%", { v: f1(s.std_lay) })}</em></div>
+            <div className={`kpi-cell${s.bad ? " is-neg" : ""}`}><span className="kpi-label">{t("위험 계군")}</span><span className="kpi-row"><strong>{s.bad}<small>{t("개")}</small></strong></span><em>{t("관찰 {n}개", { n: s.watch })}</em></div>
+            <div className="kpi-cell"><span className="kpi-label">{t("정상 계군")}</span><span className="kpi-row"><strong>{s.flocks - s.bad - s.watch}<small>{t("개")}</small></strong></span><em>{t("표준 범위 안")}</em></div>
+          </section>
+
+          <div className="fs-grid">
+            {d.flocks.map((c) => (
+              <article key={c.flock_id} className={`fs-card is-${c.level}`}>
+                <header>
+                  <div>
+                    <h2>{c.house}</h2>
+                    <p>{c.rearing ? t("육성") : t("산란")} · {t("{n}주령", { n: c.age_weeks ?? "–" })} · {t("{d} 입추", { d: c.placed_on.slice(2).replaceAll("-", ".") })}</p>
+                  </div>
+                  <span className={`rc-pill ${c.level === "bad" ? "is-bad" : c.level === "watch" ? "is-warn" : "is-ok"}`}>{LEVEL[c.level]}</span>
+                </header>
+                {c.rearing ? (
+                  <div className="fs-rear">
+                    <div><span>{t("수수")}</span><b>{c.birds?.toLocaleString() ?? "–"}</b></div>
+                    <div><span>{t("산란사 이동까지")}</span><b>{t("약 {n}주", { n: c.to_transfer ?? "–" })}</b></div>
+                    <div><span>{t("수당 사료")}</span><b>{f1(c.feed_g, 0)}g</b></div>
+                  </div>
+                ) : (
+                  <>
+                    <MiniCurve weeks={c.weeks} />
+                    <p className="fs-curve-legend"><i className="me" />{t("산란율")} <i className="std" />{t("표준")} <span>{t("최근 {n}주", { n: c.weeks.length })}</span></p>
+                    <dl className="fs-metrics">
+                      <div><dt>{t("산란율")}</dt><dd>{vs(c.lay, c.std_lay, "%")}</dd></div>
+                      <div><dt>{t("누적 산란")}</dt><dd>{vs(c.hh_eggs, c.std_hh_eggs, t("개"), 1, "up", (c.std_hh_eggs ?? 0) * 0.05)}</dd></div>
+                      <div><dt>{t("누적 폐사")}</dt><dd>{vs(c.mort_cum_pct, c.std_mort_cum, "%", 2, "down", 1.5)}</dd></div>
+                      <div><dt>{t("난중")}</dt><dd>{vs(c.egg_weight, c.std_egg_weight, "g", 1, "up", 1.5)}</dd></div>
+                      <div><dt>{t("수당 사료")}</dt><dd>{vs(c.feed_g, c.std_feed_g, "g", 0, "down", 8)}</dd></div>
+                      <div><dt>{t("수수")}</dt><dd><b>{c.birds?.toLocaleString() ?? "–"}<i>{t("수")}</i></b><small>{t("생존 {v}%", { v: f1(c.livability) })}</small></dd></div>
+                    </dl>
+                  </>
+                )}
+                {c.reasons.length > 0 && <ul className="fs-reasons">{c.reasons.map((r) => <li key={r}>{t(r)}</li>)}</ul>}
+                <footer><a href={`/flock-card/?farm=${farmId}&flock=${c.flock_id}`}>{t("성적표 보기")}</a></footer>
+              </article>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
