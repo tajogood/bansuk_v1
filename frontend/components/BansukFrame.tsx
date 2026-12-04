@@ -193,6 +193,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
   const items: Item[] = !isBansuk ? farmItems : [
     { href: "/", label: t("전체 농장 현황"), group: t("대시보드"), icon: "home" },
     { href: "/benchmark/", label: t("농장 성적 비교"), group: t("대시보드"), icon: "chart" },
+    { href: "/biosec/", label: t("방역 현황"), group: t("대시보드"), icon: "shield" },
     { href: "/cases/", label: t("폐사·부검"), group: t("현황"), icon: "case" },
     { href: "/epidemic/", label: t("최근 유행 질병"), group: t("현황"), icon: "map" },
     { href: "/vaccines/", label: t("백신 프로그램·접종"), group: t("관리"), icon: "vaccine" },

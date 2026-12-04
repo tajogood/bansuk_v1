@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from "react";
 
 export type ColSeries = { id: string; name: string; color: string; values: (number | null)[] };
 
-export default function Columns({ labels, bars, line, height = 240, fmt = (v) => v.toLocaleString(), fmtLabel = (l) => l }: {
+export default function Columns({ labels, bars, line, height = 240, fmt = (v) => v.toLocaleString(), fmtLabel = (l) => l, stacked = false }: {
+  stacked?: boolean;
   labels: string[];
   bars: ColSeries[];
   line?: ColSeries;
@@ -25,7 +26,8 @@ export default function Columns({ labels, bars, line, height = 240, fmt = (v) =>
   }, []);
   const H = height;
   const pad = { l: 56, r: 12, t: 16, b: 28 };
-  const all = [...bars.flatMap((b) => b.values), ...(line?.values ?? [])].filter((v): v is number => v != null);
+  const sums = labels.map((_, i) => bars.reduce((a, b) => a + (b.values[i] ?? 0), 0));
+  const all = [...(stacked ? sums : bars.flatMap((b) => b.values)), ...(line?.values ?? [])].filter((v): v is number => v != null);
   const max = Math.max(0, ...all);
   const min = Math.min(0, ...all);
   const span = max - min || 1;
@@ -39,10 +41,15 @@ export default function Columns({ labels, bars, line, height = 240, fmt = (v) =>
   const y = (v: number) => pad.t + ((top - v) / (top - bot || 1)) * (H - pad.t - pad.b);
   const n = labels.length;
   const cw = (W - pad.l - pad.r) / n;
-  const bw = Math.min(22, (cw * 0.72) / bars.length);
+  const bw = stacked ? Math.min(40, cw * 0.6) : Math.min(22, (cw * 0.72) / bars.length);
   const ticks: number[] = [];
   for (let v = bot; v <= top + 1e-9; v += nice) ticks.push(v);
-  const cur = hi ?? n - 1;
+  // 기본으로 보여 줄 달: 값이 있는 마지막 달
+  const lastWith = (() => {
+    for (let i = n - 1; i >= 0; i--) if (bars.some((b) => b.values[i]) || line?.values[i]) return i;
+    return n - 1;
+  })();
+  const cur = hi ?? lastWith;
 
   return (
     <div className="cols" ref={box}>
@@ -64,7 +71,17 @@ export default function Columns({ labels, bars, line, height = 240, fmt = (v) =>
           return (
             <g key={l} onMouseEnter={() => setHi(i)}>
               <rect x={x0} y={pad.t} width={cw} height={H - pad.t - pad.b} fill={hi === i ? "var(--bs-hover, #f5f7f4)" : "transparent"} />
-              {bars.map((b, j) => {
+              {stacked && (() => {
+                let acc = 0;
+                return bars.map((b) => {
+                  const v = b.values[i];
+                  if (!v) return null;
+                  const y1 = y(acc), y2 = y(acc + v);
+                  acc += v;
+                  return <rect key={b.id} x={x0 + (cw - bw) / 2} y={y2} width={bw} height={Math.max(1, y1 - y2 - 1)} fill={b.color} opacity={hi == null || hi === i ? 1 : 0.55} />;
+                });
+              })()}
+              {!stacked && bars.map((b, j) => {
                 const v = b.values[i];
                 if (v == null) return null;
                 const bx = x0 + (cw - bw * bars.length) / 2 + j * bw;

@@ -62,3 +62,14 @@ def test_benchmark(client):
     assert any(a["farm"] == "농장라" for a in d["attention"])
     assert d["dist"]["lay_dev"]["median"] is not None
     assert "revenue" not in str(d) and "price" not in str(d)
+
+
+def test_biosecurity_dashboard(client):
+    assert client.get("/api/bansuk/biosecurity", headers=_h(client, "01000000000")).status_code == 403
+    r = client.get("/api/bansuk/biosecurity", headers=_h(client, "01000000009"))
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert len(d["months"]) == 6 and len(d["work"]) == 6
+    assert d["kpi"]["farms"] == 4
+    # 농장라: 주간 폐사율이 평소의 1.5배 넘지 않으므로(늘 30수) 급증 아님, 소독 기록은 모두 없음
+    assert d["spikes"] == [] and len(d["no_disinfect"]) == 4

@@ -145,3 +145,11 @@ def farm_benchmark(window: int = 28, user: User = Depends(_bansuk), db: Session 
     out = benchmark(db, local_today(), min(max(window, 7), 90))
     db.commit()
     return out
+
+
+@router.get("/biosecurity")
+def biosec(user: User = Depends(_bansuk), db: Session = Depends(get_db)):
+    """방역 현황: 질병 발생 추이, 부검·검사 처리, 접종 지연, 폐사 급증, 휴약·소독."""
+    from ..services.biosecdash import biosec_dashboard
+
+    return biosec_dashboard(db, local_today())

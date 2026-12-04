@@ -707,7 +707,21 @@ export type Benchmark = {
   data_issues: { farm_id: number; farm: string; lag_days: number | null; completeness: number | null; last_date: string | null }[];
   dist: Record<string, Dist>; total: { farms: number; birds: number; lay_dev: number | null };
 };
+export type BiosecDash = {
+  as_of: string; months: string[];
+  kpi: { events_90: number; events_prev: number; farms_affected: number; notifiable: number; waiting: number; open_cases: number; resp_hours: number | null;
+    tests_90: number; positive_90: number; overdue: number; overdue_farms: number; spikes: number; farms: number };
+  diseases: { code: string; label: string; count: number; prev: number; farms: number; confirmed: number }[];
+  trend: Record<string, number | string>[]; trend_keys: { code: string; label: string }[];
+  notifiable: { farm: string; disease: string; date: string; confirmed: boolean }[];
+  work: { month: string; reported: number; necropsies: number; tests: number; positive: number }[];
+  overdue: { farm_id: number; farm: string; count: number; oldest: string; items: string[] }[];
+  spikes: { farm_id: number; farm: string; now: number; base: number; ratio: number; last_date: string }[];
+  withdrawals: { farm_id: number; farm: string; medicine: string; houses: string[]; until: string; dosing: boolean }[];
+  no_disinfect: { farm_id: number; farm: string; last: string | null }[];
+};
 export const dashApi = {
+  biosec: (t: string) => request<BiosecDash>(`/api/bansuk/biosecurity`, {}, t),
   benchmark: (t: string, window = 28) => request<Benchmark>(`/api/bansuk/benchmark?window=${window}`, {}, t),
   exec: (t: string, f: number) => request<ExecDash>(`/api/farms/${f}/exec`, {}, t),
   flockStatus: (t: string, f: number) => request<FlockStatusDash>(`/api/farms/${f}/flock-status`, {}, t),
