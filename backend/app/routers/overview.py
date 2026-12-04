@@ -135,3 +135,13 @@ def overview(days: int = 90, user: User = Depends(_bansuk), db: Session = Depend
             "missing_input": [r["name"] for r in rows if r["houses"] and r["entered_today"] < r["houses"]],
         },
     }
+
+
+@router.get("/benchmark")
+def farm_benchmark(window: int = 28, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
+    """농장 성적 비교: 표준 대비 산란율로 줄 세우고, 폐사·사료·품질·입력 성실도를 나란히."""
+    from ..services.benchmark import benchmark
+
+    out = benchmark(db, local_today(), min(max(window, 7), 90))
+    db.commit()
+    return out

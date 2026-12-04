@@ -695,7 +695,20 @@ export type FlockStatusDash = {
   as_of: string | null; flocks: FlockStatus[];
   summary: { flocks: number; laying: number; rearing: number; bad: number; watch: number; birds: number; lay: number | null; std_lay: number | null; avg_age: number | null } | null;
 };
+export type BenchFarm = {
+  farm_id: number; farm: string; region: string | null; no_data?: boolean; houses?: number; last_date?: string; lag_days?: number; completeness?: number;
+  lay?: number | null; lay_dev?: number | null; mort_week?: number | null; feed_g?: number | null; fcr?: number | null; eggw_dev?: number | null; crack?: number | null;
+  age_weeks?: number | null; birds?: number; lay_dev_trend?: number | null; mort_trend?: number | null; rank?: number; quartile?: number;
+};
+export type Dist = { min: number; q1: number; median: number; q3: number; max: number } | null;
+export type Benchmark = {
+  as_of: string; window: number; farms: BenchFarm[];
+  attention: { farm_id: number; farm: string; reasons: string[] }[];
+  data_issues: { farm_id: number; farm: string; lag_days: number | null; completeness: number | null; last_date: string | null }[];
+  dist: Record<string, Dist>; total: { farms: number; birds: number; lay_dev: number | null };
+};
 export const dashApi = {
+  benchmark: (t: string, window = 28) => request<Benchmark>(`/api/bansuk/benchmark?window=${window}`, {}, t),
   exec: (t: string, f: number) => request<ExecDash>(`/api/farms/${f}/exec`, {}, t),
   flockStatus: (t: string, f: number) => request<FlockStatusDash>(`/api/farms/${f}/flock-status`, {}, t),
 };
