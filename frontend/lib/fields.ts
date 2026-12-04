@@ -43,6 +43,8 @@ export function buildFields(cfg: InputConfig, houseKind: string = "laying"): Fie
   }
   if (cfg.show_humidity)
     f.push({ key: "humidity", label: tr("습도"), unit: "%", decimal: true, scale: 1, optional: true, isEgg: false });
+  if (cfg.show_light !== false)
+    f.push({ key: "light_hours", label: tr("점등 시간"), unit: tr("시간"), decimal: true, scale: 1, optional: true, isEgg: false });
   if (cfg.show_egg_weight && !rearing)
     f.push({ key: "egg_weight", label: tr("난중"), unit: "g", decimal: true, scale: 1, optional: true, isEgg: false });
   if (rearing)

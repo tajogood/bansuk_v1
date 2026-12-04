@@ -28,6 +28,7 @@ EDITABLE_FIELDS = [
     "temp_min",
     "temp_max",
     "humidity",
+    "light_hours",
     "shipped",
     "out_temp_min",
     "out_temp_max",

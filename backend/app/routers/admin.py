@@ -207,6 +207,7 @@ class ConfigIn(BaseModel):
     show_humidity: bool = True
     show_egg_weight: bool = False
     show_cull: bool = False
+    show_light: bool = True
 
 
 class FarmIn(BaseModel):
@@ -244,7 +245,7 @@ def _farm_dict(db: Session, f: Farm) -> dict:
             "egg_unit": cfg.egg_unit,
             "eggs_per_tray": cfg.eggs_per_tray,
             "grades": cfg.grades,
-            **{k: getattr(cfg, k) for k in ("show_feed", "show_water", "show_temp", "show_humidity", "show_egg_weight", "show_cull")},
+            **{k: getattr(cfg, k) for k in ("show_feed", "show_water", "show_temp", "show_humidity", "show_egg_weight", "show_cull", "show_light")},
         }
         if cfg
         else None,

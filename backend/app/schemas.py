@@ -33,4 +33,5 @@ class DailyIn(BaseModel):
     temp_min: float | None = Field(default=None, ge=-30, le=60)
     temp_max: float | None = Field(default=None, ge=-30, le=60)
     humidity: float | None = Field(default=None, ge=0, le=100)
+    light_hours: float | None = Field(default=None, ge=0, le=24)
     memo: str | None = Field(default=None, max_length=1000)

@@ -8,6 +8,7 @@ export type InputConfig = {
   show_water: boolean;
   show_temp: boolean;
   show_humidity: boolean;
+  show_light?: boolean;
   show_egg_weight: boolean;
   show_cull: boolean;
 };
@@ -174,6 +175,7 @@ export type FarmConfigIn = {
   show_water: boolean;
   show_temp: boolean;
   show_humidity: boolean;
+  show_light?: boolean;
   show_egg_weight: boolean;
   show_cull: boolean;
 };

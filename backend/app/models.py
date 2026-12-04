@@ -71,6 +71,7 @@ class FarmInputConfig(Base):
     show_humidity: Mapped[bool] = mapped_column(Boolean, default=True)
     show_egg_weight: Mapped[bool] = mapped_column(Boolean, default=False)
     show_cull: Mapped[bool] = mapped_column(Boolean, default=True)  # 도태
+    show_light: Mapped[bool] = mapped_column(Boolean, default=True)  # 점등 시간
 
     farm: Mapped[Farm] = relationship(back_populates="config")
 
@@ -289,6 +290,7 @@ class DailyRecord(Base):
     temp_min: Mapped[float | None] = mapped_column(Float)
     temp_max: Mapped[float | None] = mapped_column(Float)
     humidity: Mapped[float | None] = mapped_column(Float)  # %
+    light_hours: Mapped[float | None] = mapped_column(Float)  # 하루 점등 시간
     out_temp_min: Mapped[float | None] = mapped_column(Float)  # 외기온도
     out_temp_max: Mapped[float | None] = mapped_column(Float)
     uniformity: Mapped[float | None] = mapped_column(Float)  # 체중 균일도 %

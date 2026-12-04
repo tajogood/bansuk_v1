@@ -35,6 +35,7 @@ const DEFAULT_CONFIG: FarmConfigIn = {
   show_humidity: true,
   show_egg_weight: false,
   show_cull: false,
+  show_light: true,
 };
 const SHOW_LABELS: [keyof FarmConfigIn, string][] = [
   ["show_feed", k("사료")],
@@ -43,6 +44,7 @@ const SHOW_LABELS: [keyof FarmConfigIn, string][] = [
   ["show_humidity", k("습도")],
   ["show_egg_weight", k("난중")],
   ["show_cull", k("도태")],
+  ["show_light", k("점등 시간")],
 ];
 
 type UserDraft = { id?: number; name: string; phone: string; role: Role; farm_ids: number[]; active: boolean };

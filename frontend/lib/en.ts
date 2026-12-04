@@ -2154,4 +2154,5 @@ export const EN: Record<string, string> = {
   "피크 산란율": "Peak lay rate",
   "{w}주령 수수 {n}수를 기준으로 누적합니다 (입추 {p}수).": "Accumulated on {n} birds at week {w} ({p} placed).",
   "이전 계군도 같은 방식(18주령 수수 기준)으로 누적한 값입니다.": "Earlier flocks are accumulated the same way (birds at week 18).",
+  "점등 시간": "Light hours",
 };
