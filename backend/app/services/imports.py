@@ -46,6 +46,11 @@ class ImportError_(ValueError):
     pass
 
 
+def _ext(filename: str) -> str:
+    f = (filename or "").lower()
+    return ".xlsm" if f.endswith(".xlsm") else ".xls" if f.endswith(".xls") else ".xlsx" if f.endswith(".xlsx") else os.path.splitext(f)[1]
+
+
 def _norm(name: str) -> str:
     return re.sub(r"\s+", "", name or "")
 
@@ -78,12 +83,15 @@ def parse_file(importer: str, data: bytes, filename: str) -> tuple[list[dict], d
     """파서를 돌려 [{house, date, values}]와 파서가 준 정보(월, 경고 등)를 돌려준다."""
     from ..importers import get_adapter
 
-    if not filename.lower().endswith((".xlsx", ".xlsm")):
+    adapter = get_adapter(importer)
+    ext = _ext(filename)
+    if ext == ".xls" and not getattr(adapter, "XLS_OK", False):
         raise ImportError_("엑셀 파일(.xlsx)만 올릴 수 있습니다. 예전 형식(.xls)은 엑셀에서 '다른 이름으로 저장 → .xlsx'로 바꿔 주세요")
+    if ext not in (".xlsx", ".xlsm", ".xls"):
+        raise ImportError_("엑셀 파일(.xlsx)만 올릴 수 있습니다")
     if len(data) > MAX_BYTES:
         raise ImportError_("파일이 너무 큽니다 (40MB 이하)")
-    adapter = get_adapter(importer)
-    with tempfile.NamedTemporaryFile(suffix=".xlsm" if filename.lower().endswith(".xlsm") else ".xlsx", delete=False) as tmp:
+    with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tmp:
         tmp.write(data)
         path = tmp.name
     try:
@@ -109,7 +117,7 @@ def parse_file(importer: str, data: bytes, filename: str) -> tuple[list[dict], d
 
 
 def _plan(db: Session, farm: Farm, rows: list[dict], overwrite_manual: bool) -> tuple[dict, list[dict]]:
-    """각 행을 new / overwrite / unchanged / skip_manual / skip_house / skip_future 로 나눈다."""
+    """각 행을 new / overwrite / unchanged / skip_manual / skip_house / skip_future / skip_old 로 나눈다."""
     houses = {_norm(h.name): h for h in db.query(House).filter(House.farm_id == farm.id)}
     today = _local_today()
     existing = {
@@ -130,6 +138,9 @@ def _plan(db: Session, farm: Farm, rows: list[dict], overwrite_manual: bool) -> 
             continue
         if day > today:
             totals["skip_future"] += 1
+            continue
+        if farm.import_since and day < farm.import_since:
+            totals["skip_old"] += 1  # 농장 기록 시작일 이전
             continue
         ph = per_house[h.name]
         ph["rows"] += 1
@@ -156,7 +167,8 @@ def _plan(db: Session, farm: Farm, rows: list[dict], overwrite_manual: bool) -> 
     summary = {
         "rows": len(rows),
         "period": [min(dates), max(dates)] if dates else None,
-        "totals": {k: totals.get(k, 0) for k in ("new", "overwrite", "unchanged", "skip_manual", "skip_house", "skip_future")},
+        "totals": {k: totals.get(k, 0) for k in ("new", "overwrite", "unchanged", "skip_manual", "skip_house", "skip_future", "skip_old")},
+        "import_since": farm.import_since.isoformat() if farm.import_since else None,
         "houses": [{"house": k, **v} for k, v in sorted(per_house.items(), key=lambda kv: (_house_key(kv[0])))],
         "unknown_houses": [{"house": k, "rows": v} for k, v in sorted(unknown.items())],
         "no_flock": no_flock,
@@ -221,7 +233,8 @@ def create_preview(db: Session, farm: Farm, data: bytes, filename: str, user_id:
     if not rows:
         raise ImportError_("파일에서 읽을 수 있는 기록이 없습니다")
     stem = f"imports/{farm.id}/{dt.date.today():%Y%m}/{secrets.token_hex(8)}"
-    storage.put(f"{stem}.xlsx", data)
+    ext = ".xls" if _ext(filename) == ".xls" else ".xlsx"
+    storage.put(f"{stem}{ext}", data)
     storage.put(f"{stem}.json", json.dumps(rows, ensure_ascii=False).encode())
     summary, _ = _plan(db, farm, rows, overwrite_manual)
     summary["months"] = info["months"]
@@ -233,7 +246,7 @@ def create_preview(db: Session, farm: Farm, data: bytes, filename: str, user_id:
         farm_id=farm.id,
         importer=farm.importer,
         filename=os.path.basename(filename)[:255],
-        file_key=f"{stem}.xlsx",
+        file_key=f"{stem}{ext}",
         rows_key=f"{stem}.json",
         status="preview",
         overwrite_manual=overwrite_manual,

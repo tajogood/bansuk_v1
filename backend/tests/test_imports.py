@@ -128,3 +128,14 @@ def test_errors_and_permissions(client):
     assert up(client, h, client.ids["bare"]).status_code == 200
     body["importer"] = "nope"
     assert client.put(f"/api/admin/farms/{bare['id']}", headers=a, json=body).status_code == 400
+
+
+def test_import_since_skips_older_days(client):
+    """농장에 '이 날짜부터' 기준이 있으면 그 전 날짜는 들여오지 않는다 (최근 3년만 등)."""
+    fid = client.ids["farm"]
+    with SessionLocal() as db:
+        db.get(Farm, fid).import_since = dt.date(2025, 10, 21)
+        db.commit()
+    s = up(client, H(client), fid).json()["summary"]
+    assert s["totals"]["skip_old"] == 20 and s["totals"]["new"] == 10
+    assert s["import_since"] == "2025-10-21"

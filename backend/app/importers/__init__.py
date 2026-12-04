@@ -12,7 +12,7 @@
 4. LABELS에 화면 이름 추가
 5. 관리자 화면 > 농장 > '엑셀 양식'에서 그 농장에 지정 → 농장주가 업로드 화면에서 바로 사용
 """
-from . import feed_prod_book, house_ledger, sayang
+from . import feed_prod_book, house_ledger, llcc_daily, sayang
 
 FORMATS = {
     # 월별 시트, 행 = 항목 × 동, 열 = 1~31일 (사양관리현황)
@@ -21,6 +21,8 @@ FORMATS = {
     "house_ledger": house_ledger,
     # 계사마다 '사양관리'·'생산' 시트가 따로 있는 통합문서 (사양기록부)
     "feed_prod_book": feed_prod_book,
+    # 계군 하나 = 통합문서 하나, 항목별 시트(도폐·산란·사료·난에체점·집음온)에 하루 한 줄 (산란실용계 사양일보, .xls 가능)
+    "llcc_daily": llcc_daily,
 }
 
 
@@ -29,6 +31,7 @@ LABELS = {
     "sayang_monthly": "사양관리현황 (월별 시트, 항목×동 행, 1~31일 열)",
     "house_ledger": "사양관리기록부 (동별 시트, 암·수, 합격란·방란)",
     "feed_prod_book": "사양기록부 (동마다 사양관리·생산 시트)",
+    "llcc_daily": "산란실용계 사양일보 (항목별 시트, 하루 한 줄, .xls 가능)",
 }
 
 

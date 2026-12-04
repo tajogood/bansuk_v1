@@ -1,0 +1,200 @@
+"use client";
+
+/* 대시보드 항목 위젯: 생산일보 항목 하나(또는 묶음)를 그리는 카드들.
+   값은 Board 가 한 번에 받아 온 SeriesData(날짜별 농장 합계·동별 값)에서 꺼낸다. */
+import { useState } from "react";
+import LineChart, { Sparkline } from "@/components/viz/LineChart";
+import type { CatalogMetric, SeriesData } from "@/lib/api";
+import { useT } from "@/lib/i18n";
+
+type Vals = (number | string | null)[];
+const nums = (v: Vals) => v.map((x) => (typeof x === "number" ? x : null));
+
+export function fmtNum(v: number | null | undefined, digits: number) {
+  if (v == null || !Number.isFinite(v)) return "–";
+  return v.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+/** 마지막 기록일 기준 최근 7일과 그 전 7일 (항목의 숫자 카드 방식대로) */
+export function window7(values: Vals, mode: CatalogMetric["kpi"]) {
+  const v = nums(values);
+  let end = v.length - 1;
+  while (end >= 0 && v[end] == null) end--;
+  if (end < 0) return { cur: null, prev: null, last: -1 };
+  const take = (a: number, b: number) => v.slice(Math.max(0, a), b + 1).filter((x): x is number => x != null);
+  if (mode === "last") return { cur: v[end], prev: v[end - 7] ?? null, last: end };
+  const c = take(end - 6, end);
+  const p = take(end - 13, end - 7);
+  const agg = (xs: number[]) => (xs.length ? (mode === "sum7" ? xs.reduce((a, b) => a + b, 0) : xs.reduce((a, b) => a + b, 0) / xs.length) : null);
+  return { cur: agg(c), prev: agg(p), last: end };
+}
+
+export function KpiWidget({ m, data }: { m: CatalogMetric; data: SeriesData }) {
+  const t = useT();
+  const s = data.data[m.key];
+  if (!s) return <div className="dw-empty">{t("값이 없습니다")}</div>;
+  const { cur, prev } = window7(s.farm, m.kpi);
+  const d = cur != null && prev != null ? cur - prev : null;
+  const good = d == null || m.better == null || d === 0 ? "" : (d > 0) === (m.better === "up") ? "good" : "bad";
+  const sub = m.kpi === "sum7" ? t("최근 7일 합계") : m.kpi === "last" ? t("마지막 기록") : t("최근 7일 평균");
+  return (
+    <div className="dw-kpi">
+      <span className="kpi-label">{t(m.label)}</span>
+      <span className="kpi-row">
+        <strong>{fmtNum(cur, m.digits)}{m.unit && <small>{t(m.unit)}</small>}</strong>
+        <Sparkline values={nums(s.farm).slice(-30)} w={88} h={30} color="var(--bs-spark)" />
+      </span>
+      <em className={`dw-delta ${good}`}>
+        {d == null ? sub : `${d > 0 ? "▲" : d < 0 ? "▼" : ""} ${fmtNum(Math.abs(d), m.digits)}${m.unit === "%" ? "%p" : m.unit ? t(m.unit) : ""} ${t("지난주 대비")}`}
+      </em>
+      {d != null && <small className="dw-sub">{sub}</small>}
+    </div>
+  );
+}
+
+export function TrendWidget({ m, data, height }: { m: CatalogMetric; data: SeriesData; height: number }) {
+  const t = useT();
+  const [hi, setHi] = useState<string | number | null>(null);
+  const [mode, setMode] = useState<"houses" | "farm">("houses");
+  const s = data.data[m.key];
+  if (!s) return <div className="dw-empty">{t("값이 없습니다")}</div>;
+  const series = mode === "farm" || !Object.keys(s.houses).length
+    ? [{ id: 0, name: t("농장 전체"), values: nums(s.farm), color: "var(--bs-barn)" }]
+    : data.houses.filter((h) => s.houses[String(h.id)]).map((h) => {
+      const ci = Math.max(0, data.houses.findIndex((x) => x.id === h.id));
+      return { id: h.id, name: h.name, values: nums(s.houses[String(h.id)]), color: `var(--bs-c${ci % 8})` };
+    });
+  return (
+    <div className="dw-trend">
+      <div className="dw-head">
+        <h3>{t("{m} 추이", { m: t(m.label) })} <small className="muted-c">{t("{n}일", { n: data.dates.length })}</small></h3>
+        {Object.keys(s.houses).length > 0 && m.agg !== "text" && (
+          <div className="seg" role="group" aria-label={t("보기")}>
+            <button type="button" aria-pressed={mode === "houses"} onClick={() => setMode("houses")}>{t("동별")}</button>
+            <button type="button" aria-pressed={mode === "farm"} onClick={() => setMode("farm")}>{t("농장 전체")}</button>
+          </div>
+        )}
+      </div>
+      <LineChart dates={data.dates} series={series} highlight={hi} onHighlight={setHi} height={Math.max(140, height - 84)}
+        unit={m.unit === "%" ? "%" : ""} label={t("{m} 추이", { m: t(m.label) })} />
+      {series.length > 1 && (
+        <div className="legend dw-legend">
+          {series.map((x) => (
+            <span key={x.id} className={`legend-item${hi === x.id ? " is-on" : ""}`} onMouseEnter={() => setHi(x.id)} onMouseLeave={() => setHi(null)}>
+              <i style={{ background: x.color }} />{x.name}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 동별 표: 고른 항목들의 최근 7일 값(항목 방식대로) */
+export function HousesWidget({ metrics, data }: { metrics: CatalogMetric[]; data: SeriesData }) {
+  const t = useT();
+  const cols = metrics.filter((m) => data.data[m.key] && m.kind === "num");
+  if (!cols.length) return <div className="dw-empty">{t("보여 줄 항목이 없습니다")}</div>;
+  return (
+    <div className="dw-table">
+      <div className="dw-head"><h3>{t("동별 현황")} <small className="muted-c">{t("최근 7일")}</small></h3></div>
+      <div className="dw-scroll">
+        <table className="dt">
+          <thead>
+            <tr><th>{t("동")}</th>{cols.map((m) => <th key={m.key} className="num">{t(m.label)}{m.unit && <small> {t(m.unit)}</small>}</th>)}</tr>
+          </thead>
+          <tbody>
+            {data.houses.map((h) => {
+              const any = cols.some((m) => data.data[m.key].houses[String(h.id)]);
+              if (!any) return null;
+              return (
+                <tr key={h.id}>
+                  <td className="strong">{h.name}</td>
+                  {cols.map((m) => {
+                    const hv = data.data[m.key].houses[String(h.id)];
+                    return <td key={m.key} className="num">{hv ? fmtNum(window7(hv, m.kpi).cur, m.digits) : "–"}</td>;
+                  })}
+                </tr>
+              );
+            })}
+            <tr className="bf-total">
+              <td className="strong">{t("농장 전체")}</td>
+              {cols.map((m) => <td key={m.key} className="num strong">{fmtNum(window7(data.data[m.key].farm, m.kpi).cur, m.digits)}</td>)}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+const GRADE_COLORS = ["#17614a", "#2f8f6d", "#5fb38f", "#9ccfb7", "#d8b04a", "#c98a06", "#9a6b2f", "#b91c1c", "#64748b", "#94a3b8", "#475569", "#7c3aed"];
+
+/** 계란 규격·등급 분포: 이 농장 일보에 있는 등급만 (최근 7일 합계) */
+export function GradesWidget({ grades, data }: { grades: CatalogMetric[]; data: SeriesData }) {
+  const t = useT();
+  const rows = grades
+    .map((m) => ({ m, sum: window7(data.data[m.key]?.farm ?? [], "sum7").cur ?? 0 }))
+    .filter((r) => r.sum > 0);
+  const total = rows.reduce((a, r) => a + r.sum, 0);
+  if (!total) return <div className="dw-empty">{t("등급 기록이 없습니다")}</div>;
+  return (
+    <div className="dw-grades">
+      <div className="dw-head"><h3>{t("계란 규격·등급")} <small className="muted-c">{t("최근 7일 합계")}</small></h3></div>
+      <div className="dw-gbar" role="img" aria-label={t("계란 규격·등급")}>
+        {rows.map((r, i) => <i key={r.m.key} style={{ flex: r.sum, background: GRADE_COLORS[i % GRADE_COLORS.length] }} title={`${t(r.m.label)} ${((r.sum / total) * 100).toFixed(1)}%`} />)}
+      </div>
+      <table className="dt dw-gtable">
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={r.m.key}>
+              <td><i className="dw-sw" style={{ background: GRADE_COLORS[i % GRADE_COLORS.length] }} />{t(r.m.label)}</td>
+              <td className="num">{fmtNum(r.sum / 7, 0)}<small className="muted-c"> {t("개/일")}</small></td>
+              <td className="num strong">{((r.sum / total) * 100).toFixed(1)}%</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** 글자 항목(사료 회사·종류): 동별 지금 값과 언제부터인지 */
+export function TextsWidget({ metrics, data }: { metrics: CatalogMetric[]; data: SeriesData }) {
+  const t = useT();
+  const cols = metrics.filter((m) => data.data[m.key]);
+  if (!cols.length) return <div className="dw-empty">{t("값이 없습니다")}</div>;
+  const cur = (v: Vals) => {
+    let i = v.length - 1;
+    while (i >= 0 && (v[i] == null || v[i] === "")) i--;
+    if (i < 0) return null;
+    const val = v[i];
+    let j = i;
+    while (j > 0 && (v[j - 1] === val || v[j - 1] == null)) j--;
+    return { val: String(val), since: data.dates[j] };
+  };
+  return (
+    <div className="dw-table">
+      <div className="dw-head"><h3>{cols.map((m) => t(m.label)).join(" · ")}</h3></div>
+      <div className="dw-scroll">
+        <table className="dt">
+          <thead><tr><th>{t("동")}</th>{cols.map((m) => <th key={m.key}>{t(m.label)}</th>)}</tr></thead>
+          <tbody>
+            {data.houses.map((h) => {
+              const cells = cols.map((m) => cur(data.data[m.key].houses[String(h.id)] ?? []));
+              if (cells.every((c) => !c)) return null;
+              return (
+                <tr key={h.id}>
+                  <td className="strong">{h.name}</td>
+                  {cells.map((c, k) => (
+                    <td key={k}>{c ? <>{c.val}<small className="muted-c"> {t("{d}부터", { d: c.since.slice(5).replace("-", "/") })}</small></> : "–"}</td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

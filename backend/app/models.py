@@ -52,6 +52,8 @@ class Farm(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     # 이 농장 엑셀을 읽는 파서 (app/importers의 FORMATS 키). 새 농장 양식은 개발해서 등록한다.
     importer: Mapped[str | None] = mapped_column(String(40))
+    # 이 날짜 이전 기록은 업로드해도 넣지 않는다 (예: 9년치 일보 파일에서 최근 3년만)
+    import_since: Mapped[dt.date | None] = mapped_column(Date)
     # 지도 표시용 위치 (관리 화면에서 지도를 눌러 정한다). 없으면 도 중심 근처에 대략 표시한다.
     lat: Mapped[float | None] = mapped_column(Float)
     lng: Mapped[float | None] = mapped_column(Float)
@@ -1029,3 +1031,24 @@ class BiosecurityLog(Base):
     note: Mapped[str | None] = mapped_column(String(300))
     created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class DashboardLayout(Base):
+    """대시보드 배치 (항목·위치·크기). 농장(또는 그룹·전체) 기본 배치 + 사람마다 바꾼 배치.
+
+    board: 어느 대시보드인지 (farm_ops, exec, flock_status, stats, group, bansuk_home, benchmark, biosecurity)
+    scope: 'farm:36', 'group:1', 'all' — 같은 대시보드라도 농장마다 배치가 다르다
+    user_id: 비어 있으면 그 범위의 기본 배치, 있으면 그 사람만의 배치
+    layout: {"v": 1, "items": [{"i": "kpi-lay_rate", "type": "kpi", "metric": "lay_rate", "x": 0, "y": 0, "w": 3, "h": 4}, ...]}
+    """
+
+    __tablename__ = "dashboard_layout"
+    __table_args__ = (UniqueConstraint("board", "scope", "user_id", name="uq_dashboard_layout"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    board: Mapped[str] = mapped_column(String(30))
+    scope: Mapped[str] = mapped_column(String(30))
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"), index=True)
+    layout: Mapped[dict] = mapped_column(JSON)
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())

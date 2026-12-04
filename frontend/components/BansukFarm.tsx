@@ -10,10 +10,11 @@ import Dashboard from "./Dashboard";
 import HomeCases from "./HomeCases";
 import UpcomingVaccinations from "./UpcomingVaccinations";
 import HouseSignalMap from "./HouseSignalMap";
-import LineChart, { Sparkline } from "./viz/LineChart";
+import LineChart from "./viz/LineChart";
 import ScopeSwitch from "./ScopeSwitch";
 import { BriefingPanel, FeedStockPanel, MoneyPanel, useBriefing } from "./FarmBriefing";
-import { api, loadSession } from "@/lib/api";
+import { api, boardApi, loadSession, type MetricCatalog } from "@/lib/api";
+import Board, { coreKpis, type Section } from "./dash/Board";
 import { useLang, useT } from "@/lib/i18n";
 import { usePref } from "@/lib/usePref";
 import { shiftISO, todayISO } from "@/lib/format";
@@ -22,10 +23,20 @@ import type { DayView } from "@/lib/types";
 
 type Who = "bansuk" | "farm";
 
+// 추이 그래프 지표 → 생산일보 항목 (이 농장 일보에 없는 지표는 탭에서 뺀다)
+const METRIC_KEY: Record<MetricKey, string> = {
+  lay: "lay_rate", mort: "mortality", feed: "feed_per_bird_g", fcr: "fcr", eggw: "egg_weight",
+  mass: "egg_mass", wf: "water_feed_ratio", water: "water_per_bird_ml", temp: "temp_max",
+};
+
 export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { token: string; farmId: number; farms: { id: number; name: string }[]; who?: Who }) {
   const t = useT();
   const lang = useLang();
   const today = todayISO();
+  // 마지막 기록이 한 달보다 오래된 농장(예전 기록만 옮긴 농장)은 추이·표를 마지막 기록일에 맞춘다
+  const [asOf, setAsOf] = useState<string | null | undefined>(undefined);
+  const stale = !!asOf && (Date.parse(today) - Date.parse(asOf)) / 864e5 > 30;
+  const end = asOf === undefined ? null : stale ? asOf! : today;
   const [range, setRange] = usePref("farm_range", 90);
   const [metric, setMetric] = usePref<MetricKey>("farm_metric2", "lay");
   const [day, setDay] = useState<DayView | null>(null);
@@ -37,17 +48,34 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
   const { brief, reload } = useBriefing(token, farmId);
   const myRole = typeof window !== "undefined" ? loadSession()?.user.role ?? "" : "";
   const std = new Map((brief?.houses ?? []).map((b) => [b.house_id, b]));
+  // 이 농장 생산일보에 실제로 있는 항목 (없는 항목의 탭·열은 숨긴다)
+  const [cat, setCat] = useState<MetricCatalog | null>(null);
+  useEffect(() => {
+    setCat(null);
+    setAsOf(undefined);
+    boardApi.catalog(token, farmId).then((c) => { setCat(c); setAsOf(c.as_of); }, () => { setCat({ as_of: null, metrics: [], groups: [] }); setAsOf(null); });
+  }, [token, farmId]);
+  const has = (k: string) => !cat || !cat.metrics.length || !!cat.metrics.find((x) => x.key === k)?.available;
+  const hasGrades = !cat || !cat.metrics.length || cat.metrics.some((x) => x.group === "계란 등급" && x.available);
+  useEffect(() => {
+    if (cat && cat.metrics.length && !has(METRIC_KEY[metric])) {
+      const first = (Object.keys(METRIC_KEY) as MetricKey[]).find((k) => has(METRIC_KEY[k]));
+      if (first) setMetric(first);
+    }
+  }, [cat]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    api.day(token, farmId, today).then(setDay, (e) => setErr((e as Error).message));
-  }, [token, farmId, today, lang]);
+    if (!end) return;
+    api.day(token, farmId, end).then(setDay, (e) => setErr((e as Error).message));
+  }, [token, farmId, end, lang]);
   useEffect(() => {
     setRecs(null);
     // 표·요약은 최근 기록 기준이라 차트 기간보다 2주 더 받아 둔다
-    api.dailyRange(token, farmId, shiftISO(today, -Math.max(range, 30) - 14), today).then((r) => setRecs(r.records as Rec[]), (e) => setErr((e as Error).message));
-  }, [token, farmId, today, range]);
+    if (!end) return;
+    api.dailyRange(token, farmId, shiftISO(end, -Math.max(range, 30) - 14), end).then((r) => setRecs(r.records as Rec[]), (e) => setErr((e as Error).message));
+  }, [token, farmId, end, range]);
 
-  const dates = useMemo(() => Array.from({ length: range }, (_, i) => shiftISO(today, i - range + 1)), [today, range]);
+  const dates = useMemo(() => (end ? Array.from({ length: range }, (_, i) => shiftISO(end, i - range + 1)) : []), [end, range]);
   const allHouses = day?.houses ?? [];
   const laying = allHouses.filter((h) => h.house.kind === "laying");
 
@@ -71,24 +99,8 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
   const p0 = last ? shiftISO(last, -13) : null;
   const layIds = new Set(laying.map((h) => h.house.id));
   const wk = useMemo(() => (recs && last ? aggregate(between(recs, w0!, last).filter((r) => layIds.has(r.house_id))) : null), [recs, last, day]); // eslint-disable-line react-hooks/exhaustive-deps
-  const pw = useMemo(() => (recs && last ? aggregate(between(recs, p0!, shiftISO(w0!, -1)).filter((r) => layIds.has(r.house_id))) : null), [recs, last, day]); // eslint-disable-line react-hooks/exhaustive-deps
   const allWk = useMemo(() => (recs && last ? aggregate(between(recs, w0!, last)) : null), [recs, last]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 요약 띠의 작은 추이선: 최근 28일, 날마다 농장 전체 값
-  const daily = useMemo(() => {
-    if (!recs || !last) return null;
-    const by = new Map<string, Rec[]>();
-    for (const r of recs) (by.get(r.date) ?? by.set(r.date, []).get(r.date)!).push(r);
-    // 일부 동만 입력된 날은 값이 튀므로 뺀다
-    const full = Math.max(0, ...Array.from(by.values(), (v) => v.length));
-    return Array.from({ length: 28 }, (_, i) => {
-      const d = shiftISO(last, i - 27);
-      const got = by.get(d) ?? [];
-      const rs = got.length >= full ? got : [];
-      return { all: rs.length ? aggregate(rs) : null, lay: rs.some((r) => layIds.has(r.house_id)) ? aggregate(rs.filter((r) => layIds.has(r.house_id))) : null };
-    });
-  }, [recs, last, day]); // eslint-disable-line react-hooks/exhaustive-deps
-  const sp = (f: (d: NonNullable<typeof daily>[number]) => number | null | undefined) => (daily ? daily.map((d) => f(d) ?? null) : []);
 
   const name = farms.find((f) => f.id === farmId)?.name ?? day?.farm.name ?? "";
   const entered = day?.houses.filter((h) => h.record).length ?? 0;
@@ -98,88 +110,16 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
   };
   const unit: Record<MetricKey, string> = { lay: "%", mort: "", feed: "g", fcr: "", eggw: "g", mass: "g", wf: "", water: "ml", temp: "℃" };
 
-  const delta = (a: number | null | undefined, b: number | null | undefined, d = 1, goodUp = true, suffix = "") => {
-    if (a == null || b == null) return null;
-    const v = a - b;
-    const good = goodUp ? v >= 0 : v <= 0;
-    return <em className={good ? "up" : "down"}>{v > 0 ? "+" : ""}{v.toFixed(d)}{suffix} {t("지난주 대비")}</em>;
-  };
 
   if (err) return <div className="bh"><p className="bh-err">{err}</p></div>;
 
-  const stats: { k: string; label: string; value: string; unit?: string; sub?: React.ReactNode; metric?: MetricKey; spark?: (number | null)[]; down?: boolean }[] = [
-    { k: "birds", spark: sp((d) => d.all?.birds), label: t("현재 수수"), value: int(allWk?.birds), unit: t("수"), sub: <em>{t("산란계 {a} · 육성 {b}", { a: int(wk?.birds), b: int((allWk?.birds ?? 0) - (wk?.birds ?? 0)) })}</em> },
-    { k: "lay", metric: "lay", spark: sp((d) => d.lay?.lay), label: t("산란율"), value: fmt(wk?.lay), unit: "%", sub: delta(wk?.lay, pw?.lay, 1, true, "%p") },
-    { k: "eggs", spark: sp((d) => (d.lay ? d.lay.eggs : null)), label: t("하루 산란수"), value: wk && wk.days ? int(wk.eggs / wk.days) : "–", unit: t("개"), sub: <em>{t("{n}판", { n: wk && wk.days ? int(wk.eggs / wk.days / 30) : "–" })}</em> },
-    { k: "mort", metric: "mort", down: true, spark: sp((d) => (d.all ? d.all.deaths : null)), label: t("폐사"), value: int(allWk?.deaths), unit: t("수"), sub: <em>{t("수수 대비 {p}%", { p: fmt(allWk?.deathPct, 2) })}</em> },
-    { k: "feed", metric: "feed", spark: sp((d) => d.lay?.feedG), label: t("수당 사료"), value: fmt(wk?.feedG), unit: "g", sub: delta(wk?.feedG, pw?.feedG, 1, false, "g") },
-    { k: "fcr", metric: "fcr", down: true, spark: sp((d) => d.lay?.fcr), label: t("사료요구율"), value: fmt(wk?.fcr, 2), sub: delta(wk?.fcr, pw?.fcr, 2, false) ?? <em>{t("사료 kg ÷ 계란 kg")}</em> },
-    { k: "eggw", metric: "eggw", spark: sp((d) => d.lay?.eggW), label: t("평균 난중"), value: fmt(wk?.eggW, 1), unit: "g", sub: <em>{t("산란 중량 {g}g/수", { g: fmt(wk?.massG) })}</em> },
-    { k: "wf", metric: "wf", spark: sp((d) => d.lay?.wf), label: t("수사비"), value: fmt(wk?.wf, 2), sub: <em>{t("수당 급수 {ml}ml", { ml: int(wk?.waterMl) })}</em> },
-  ];
 
-  return (
-    <div className="bh bf">
-      <header className="bh-head">
-        <div>
-          <div className="bh-title-row">
-            <h1>{name}</h1>
-            {who === "bansuk" && <ScopeSwitch farms={farms} current={farmId} />}
-          </div>
-          <div className="ph-meta">
-            <span>{t("계사 {n}동", { n: allHouses.length })}</span>
-            <span className="ph-progress" title={t("오늘 입력 {a}/{b}", { a: entered, b: allHouses.length })}>
-              {t("오늘 입력")} <b>{entered}/{allHouses.length}</b>
-              <i><i style={{ width: `${allHouses.length ? (entered / allHouses.length) * 100 : 0}%` }} /></i>
-            </span>
-            {last && <span>{t("요약 기준 {a} ~ {b}", { a: w0!.slice(5).replace("-", "/"), b: last.slice(5).replace("-", "/") })}</span>}
-          </div>
-        </div>
-        <div className="bh-head-actions">
-          {who === "farm" ? (
-            <>
-              {myRole !== "farm_viewer" && <a className="btn-ghost" href={`/cases/?new=1&farm=${farmId}`}>{t("폐사 신고")}</a>}
-              {myRole !== "farm_worker" && <a className="btn-ghost" href={`/shipping/?farm=${farmId}`}>{t("출하")}</a>}
-              {(myRole === "farm_owner" || myRole === "farm_manager") && <a className="btn-ghost" href="/upload/">{t("엑셀 올리기")}</a>}
-              {myRole !== "farm_viewer" && <a className="btn-primary" href={`/?farm=${farmId}&mode=input`}>{t("오늘 기록 입력")}</a>}
-            </>
-          ) : (
-            <>
-              <a className="btn-ghost" href={`/flocks/?farm=${farmId}`}>{t("계군 관리")}</a>
-              <a className="btn-primary" href={`/report/?farm=${farmId}`}>{t("성적 보고서")}</a>
-            </>
-          )}
-        </div>
-      </header>
-
-      <BriefingPanel brief={brief} farmId={farmId} />
-
-      <section className="bh-stats bf-stats bf-stats8 kpi" aria-label={t("최근 7일 요약")}>
-        {stats.map((s) => {
-          const body = (
-            <>
-              <span className="kpi-label">{s.label}</span>
-              <span className="kpi-row">
-                <strong>{recs ? s.value : "–"}{s.unit && <small>{s.unit}</small>}</strong>
-                {s.spark && <Sparkline values={s.spark} w={88} h={30} color={metric === s.metric ? "var(--bs-yolk)" : "var(--bs-spark)"} />}
-              </span>
-              {s.sub}
-            </>
-          );
-          return s.metric ? (
-            <button key={s.k} type="button" className={`kpi-cell${metric === s.metric ? " is-on" : ""}`} aria-pressed={metric === s.metric} onClick={() => setMetric(s.metric!)} title={t("아래 추이 그래프로 보기")}>
-              {body}
-            </button>
-          ) : (
-            <div key={s.k} className="kpi-cell">{body}</div>
-          );
-        })}
-      </section>
-
-      <HouseSignalMap token={token} farmId={farmId} who={who === "farm" ? "farm" : "bansuk"} canInput={who === "farm" && myRole !== "farm_viewer"} />
-
-      <div className="bh-top">
-        <section className="panel bh-chart">
+  // 편집 대시보드의 화면 구성 요소 (기존 덩어리들). 순서·크기·뺄지는 대시보드 편집에서 정한다
+  const sections: Record<string, Section> = {
+    briefing: { title: t("오늘 확인할 것"), render: () => <BriefingPanel brief={brief} farmId={farmId} /> },
+    signals: { title: t("계사별 상태"), render: () => <HouseSignalMap token={token} farmId={farmId} who={who === "farm" ? "farm" : "bansuk"} canInput={who === "farm" && myRole !== "farm_viewer"} /> },
+    chart: { title: t("동별 지표 추이"), w: 8, render: () => (
+      <section className="panel bh-chart">
           <div className="panel-head">
             <div>
               <h2>{t("동별 {m} 추이", { m: metricLabel[metric] })}</h2>
@@ -194,7 +134,7 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
             </div>
           </div>
           <div className="tabs-line" role="group" aria-label={t("지표")}>
-            {(Object.keys(metricLabel) as MetricKey[]).map((k) => (
+            {(Object.keys(metricLabel) as MetricKey[]).filter((k) => has(METRIC_KEY[k])).map((k) => (
               <button key={k} type="button" aria-pressed={metric === k} onClick={() => setMetric(k)}>
                 {metricLabel[k]}
               </button>
@@ -220,22 +160,23 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
             ))}
           </div>
         </section>
-        <aside className="bf-side">
-          <section className="panel">
+    ) },
+    vaccines: { title: t("다가오는 접종"), w: 4, render: () => (
+      <section className="panel">
             <UpcomingVaccinations token={token} farmId={farmId} />
           </section>
-          <section className="panel">
+    ) },
+    cases: { title: t("폐사·부검"), w: 4, render: () => (
+      <section className="panel">
             <div className="panel-head">
               <h2>{t("폐사·부검")}</h2>
               <a className="link-s" href={`/cases/?farm=${farmId}`}>{t("전체")}</a>
             </div>
             <HomeCases token={token} farmId={farmId} isBansuk={who === "bansuk"} />
           </section>
-        </aside>
-      </div>
-
-      {who === "farm" && <MoneyPanel brief={brief} token={token} farmId={farmId} onChanged={reload} />}
-
+    ) },
+    ...(who === "farm" ? { money: { title: t("돈 계산"), render: () => <MoneyPanel brief={brief} token={token} farmId={farmId} onChanged={reload} /> } } : {}),
+    table: { title: t("동별 현황 표 (표준 비교)"), render: () => (
       <section className="panel bf-table-panel">
         <div className="panel-head">
           <h2>{t("동별 현황")} <small className="muted-c">{t("최근 7일 평균, 폐사는 7일 합계")}{brief ? ` · ${t("표준: {b}", { b: t(brief.breed_label) })}` : ""}</small></h2>
@@ -247,17 +188,17 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
                 <th>{t("동")}</th>
                 <th>{t("계군")}</th>
                 <th className="num">{t("수수")}</th>
-                <th className="num">{t("산란율")}</th>
-                <th className="num">{t("폐사")}</th>
-                <th className="num">{t("수당 사료")}</th>
-                <th className="num">{t("사료요구율")}</th>
-                <th className="num">{t("난중")}</th>
-                <th className="num">{t("산란 중량")}</th>
-                <th className="num">{t("수사비")}</th>
-                <th className="num">{t("수당 급수")}</th>
-                <th>{t("사료")}</th>
-                <th className="num">{t("계사온도")}</th>
-                <th>{t("규격 분포")}</th>
+                {has("lay_rate") && <th className="num">{t("산란율")}</th>}
+                {has("mortality") && <th className="num">{t("폐사")}</th>}
+                {has("feed_per_bird_g") && <th className="num">{t("수당 사료")}</th>}
+                {has("fcr") && <th className="num">{t("사료요구율")}</th>}
+                {has("egg_weight") && <th className="num">{t("난중")}</th>}
+                {has("egg_mass") && <th className="num">{t("산란 중량")}</th>}
+                {has("water_feed_ratio") && <th className="num">{t("수사비")}</th>}
+                {has("water_per_bird_ml") && <th className="num">{t("수당 급수")}</th>}
+                {(has("feed_brand") || has("feed_type")) && <th>{t("사료")}</th>}
+                {has("temp_max") && <th className="num">{t("계사온도")}</th>}
+                {hasGrades && <th>{t("규격 분포")}</th>}
               </tr>
             </thead>
             <tbody>
@@ -287,21 +228,21 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
                       ) : <span className="muted-c">{t("계군 없음")}</span>}
                     </td>
                     <td className="num">{int(a?.birds)}</td>
-                    <td className="num strong">
+                    {has("lay_rate") && <td className="num strong">
                       {rearing ? "–" : fmt(a?.lay)}
                       {!rearing && dl !== null && <span className={`delta ${dl <= -2 ? "bad" : dl < 0 ? "soft" : "good"}`}> {dl > 0 ? "▲" : dl < 0 ? "▼" : ""}{Math.abs(dl).toFixed(1)}</span>}
                       {!rearing && <StdNote v={a?.lay} s={std.get(h.house.id)?.std_lay} />}
-                    </td>
-                    <td className="num">{int(a?.deaths)}<small className="muted-c"> {a?.deathPct != null ? `${a.deathPct.toFixed(2)}%` : ""}</small></td>
-                    <td className="num">{fmt(a?.feedG)}g{!rearing && <StdNote v={a?.feedG} s={std.get(h.house.id)?.std_feed_g} up={false} />}</td>
-                    <td className="num">{rearing ? "–" : fmt(a?.fcr, 2)}</td>
-                    <td className="num">{rearing ? "–" : fmt(a?.eggW)}{!rearing && <StdNote v={a?.eggW} s={std.get(h.house.id)?.std_egg_weight} />}</td>
-                    <td className="num">{rearing ? "–" : `${fmt(a?.massG)}g`}</td>
-                    <td className="num">{fmt(a?.wf, 2)}</td>
-                    <td className="num">{int(a?.waterMl)}ml</td>
-                    <td className="bf-feed">{a?.feedBrand || a?.feedType ? <>{a.feedType}<small>{a.feedBrand}</small></> : "–"}</td>
-                    <td className="num">{a?.tmin != null ? `${a.tmin.toFixed(1)} / ${a.tmax?.toFixed(1)}` : "–"}</td>
-                    <td>{rearing || !a ? "–" : <GradeBar grades={a.grades} />}</td>
+                    </td>}
+                    {has("mortality") && <td className="num">{int(a?.deaths)}<small className="muted-c"> {a?.deathPct != null ? `${a.deathPct.toFixed(2)}%` : ""}</small></td>}
+                    {has("feed_per_bird_g") && <td className="num">{fmt(a?.feedG)}g{!rearing && <StdNote v={a?.feedG} s={std.get(h.house.id)?.std_feed_g} up={false} />}</td>}
+                    {has("fcr") && <td className="num">{rearing ? "–" : fmt(a?.fcr, 2)}</td>}
+                    {has("egg_weight") && <td className="num">{rearing ? "–" : fmt(a?.eggW)}{!rearing && <StdNote v={a?.eggW} s={std.get(h.house.id)?.std_egg_weight} />}</td>}
+                    {has("egg_mass") && <td className="num">{rearing ? "–" : `${fmt(a?.massG)}g`}</td>}
+                    {has("water_feed_ratio") && <td className="num">{fmt(a?.wf, 2)}</td>}
+                    {has("water_per_bird_ml") && <td className="num">{int(a?.waterMl)}ml</td>}
+                    {(has("feed_brand") || has("feed_type")) && <td className="bf-feed">{a?.feedBrand || a?.feedType ? <>{a.feedType}<small>{a.feedBrand}</small></> : "–"}</td>}
+                    {has("temp_max") && <td className="num">{a?.tmin != null ? `${a.tmin.toFixed(1)} / ${a.tmax?.toFixed(1)}` : "–"}</td>}
+                    {hasGrades && <td>{rearing || !a ? "–" : <GradeBar grades={a.grades} />}</td>}
                   </tr>
                 );
               })}
@@ -310,17 +251,17 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
                   <td className="strong">{t("농장 전체")}</td>
                   <td />
                   <td className="num">{int(allWk?.birds)}</td>
-                  <td className="num strong">{fmt(wk.lay)}</td>
-                  <td className="num">{int(allWk?.deaths)}</td>
-                  <td className="num">{fmt(wk.feedG)}g</td>
-                  <td className="num">{fmt(wk.fcr, 2)}</td>
-                  <td className="num">{fmt(wk.eggW)}</td>
-                  <td className="num">{fmt(wk.massG)}g</td>
-                  <td className="num">{fmt(wk.wf, 2)}</td>
-                  <td className="num">{int(wk.waterMl)}ml</td>
-                  <td />
-                  <td className="num">{wk.tmin != null ? `${wk.tmin.toFixed(1)} / ${wk.tmax?.toFixed(1)}` : "–"}</td>
-                  <td><GradeBar grades={wk.grades} /></td>
+                  {has("lay_rate") && <td className="num strong">{fmt(wk.lay)}</td>}
+                  {has("mortality") && <td className="num">{int(allWk?.deaths)}</td>}
+                  {has("feed_per_bird_g") && <td className="num">{fmt(wk.feedG)}g</td>}
+                  {has("fcr") && <td className="num">{fmt(wk.fcr, 2)}</td>}
+                  {has("egg_weight") && <td className="num">{fmt(wk.eggW)}</td>}
+                  {has("egg_mass") && <td className="num">{fmt(wk.massG)}g</td>}
+                  {has("water_feed_ratio") && <td className="num">{fmt(wk.wf, 2)}</td>}
+                  {has("water_per_bird_ml") && <td className="num">{int(wk.waterMl)}ml</td>}
+                  {(has("feed_brand") || has("feed_type")) && <td />}
+                  {has("temp_max") && <td className="num">{wk.tmin != null ? `${wk.tmin.toFixed(1)} / ${wk.tmax?.toFixed(1)}` : "–"}</td>}
+                  {hasGrades && <td><GradeBar grades={wk.grades} /></td>}
                 </tr>
               )}
             </tbody>
@@ -332,20 +273,78 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
           ))}
         </div>
       </section>
-
-      <div className="bf-two">
-        <FeedStockPanel brief={brief} token={token} farmId={farmId} onChanged={reload} />
-        <FeedPanel recs={recs} houses={allHouses.map((h) => ({ id: h.house.id, name: h.house.name }))} last={last} />
-      </div>
-
+    ) },
+    feedstock: { title: t("사료 재고"), w: 6, render: () => <FeedStockPanel brief={brief} token={token} farmId={farmId} onChanged={reload} /> },
+    feed: { title: t("사료 입고와 소비"), w: 6, render: () => <FeedPanel recs={recs} houses={allHouses.map((h) => ({ id: h.house.id, name: h.house.name }))} last={last} /> },
+    detail: { title: t("일별 상세 기록"), render: () => (
       <section ref={detailRef} className="panel bf-detail">
         <DailyDetail recs={recs} houses={allHouses.map((h) => ({ id: h.house.id, name: h.house.name }))} sel={sel} onSel={setSel} farmName={name} />
       </section>
-
+    ) },
+    compare: { title: t("같은 일령 과거 계군과 비교"), render: () => (
       <section className="bf-houses">
         <h2>{t("같은 일령 과거 계군과 비교")}</h2>
-        <Dashboard token={token} farmId={farmId} date={today} />
+        <Dashboard token={token} farmId={farmId} date={end ?? today} />
       </section>
+    ) },
+  };
+  // 처음 구성: 오늘 확인할 것 → 이 농장 공통 항목 숫자 카드 → 계사별 상태 → 추이(왼쪽) + 접종·부검(오른쪽) → 나머지
+  const builtin = (c: MetricCatalog | null) => {
+    const S = (k: string, x: number, y: number, w: number, h: number) => ({ i: `sec-${k}`, type: "section" as const, section: k, x, y, w, h });
+    const kpis = coreKpis(c, 10);
+    const ky = 10 + Math.ceil(kpis.length / 4) * 4;
+    return [
+      S("briefing", 0, 0, 12, 10),
+      ...kpis,
+      S("signals", 0, ky, 12, 10),
+      S("chart", 0, ky + 10, 8, 18),
+      S("vaccines", 8, ky + 10, 4, 9),
+      S("cases", 8, ky + 19, 4, 9),
+      ...(who === "farm" ? [S("money", 0, ky + 28, 12, 10)] : []),
+      S("table", 0, ky + 38, 12, 12),
+      S("feedstock", 0, ky + 50, 5, 10),
+      S("feed", 5, ky + 50, 7, 10),
+      S("detail", 0, ky + 60, 12, 14),
+      S("compare", 0, ky + 74, 12, 14),
+    ];
+  };
+
+  return (
+    <div className="bh bf">
+      <header className="bh-head">
+        <div>
+          <div className="bh-title-row">
+            <h1>{name}</h1>
+            {who === "bansuk" && <ScopeSwitch farms={farms} current={farmId} />}
+          </div>
+          <div className="ph-meta">
+            <span>{t("계사 {n}동", { n: allHouses.length })}</span>
+            <span className="ph-progress" title={t("오늘 입력 {a}/{b}", { a: entered, b: allHouses.length })}>
+              {t("오늘 입력")} <b>{entered}/{allHouses.length}</b>
+              <i><i style={{ width: `${allHouses.length ? (entered / allHouses.length) * 100 : 0}%` }} /></i>
+            </span>
+            {last && <span>{t("요약 기준 {a} ~ {b}", { a: w0!.slice(5).replace("-", "/"), b: last.slice(5).replace("-", "/") })}</span>}
+            {stale && <span className="bf-stale">{t("마지막 기록이 {d}이라 그날 기준으로 보여 줍니다", { d: asOf! })}</span>}
+          </div>
+        </div>
+        <div className="bh-head-actions">
+          {who === "farm" ? (
+            <>
+              {myRole !== "farm_viewer" && <a className="btn-ghost" href={`/cases/?new=1&farm=${farmId}`}>{t("폐사 신고")}</a>}
+              {myRole !== "farm_worker" && <a className="btn-ghost" href={`/shipping/?farm=${farmId}`}>{t("출하")}</a>}
+              {(myRole === "farm_owner" || myRole === "farm_manager") && <a className="btn-ghost" href="/upload/">{t("엑셀 올리기")}</a>}
+              {myRole !== "farm_viewer" && <a className="btn-primary" href={`/?farm=${farmId}&mode=input`}>{t("오늘 기록 입력")}</a>}
+            </>
+          ) : (
+            <>
+              <a className="btn-ghost" href={`/flocks/?farm=${farmId}`}>{t("계군 관리")}</a>
+              <a className="btn-primary" href={`/report/?farm=${farmId}`}>{t("성적 보고서")}</a>
+            </>
+          )}
+        </div>
+      </header>
+
+      <Board board="farm_ops" scope={`farm:${farmId}`} token={token} farmId={farmId} catalog={cat} sections={sections} builtin={builtin} />
     </div>
   );
 }

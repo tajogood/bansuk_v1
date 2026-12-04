@@ -4,6 +4,7 @@
    위: 농장별 산란율 추이(인터랙티브) + 지금 볼 것
    가운데: 핵심 숫자 한 줄
    아래: 농장 표 (필터, 정렬, 미니 추이). 표에 마우스를 올리면 차트에서 그 농장이 강조된다. */
+import SimpleBoard from "./dash/SimpleBoard";
 import { useEffect, useMemo, useState } from "react";
 import LineChart from "./viz/LineChart";
 import OsmMap, { esc } from "./viz/OsmMap";
@@ -192,6 +193,8 @@ export default function BansukHome({ token }: { token: string }) {
         </div>
       </header>
 
+      <SimpleBoard board="bansuk_home" scope={"all"} token={token} blocks={[
+        { key: "summary", title: t("전체 요약"), w: 12, node: (
       <section className="bh-stats" aria-label={t("요약")}>
         <div>
           <span>{t("담당 농장")}</span>
@@ -219,9 +222,8 @@ export default function BansukHome({ token }: { token: string }) {
           <a href="/vaccines/">{t("7일 안 예정 {n}건", { n: d.todo.vaccinations.length - overdue })}</a>
         </div>
       </section>
-
-      <div className="bh-top">
-        <div className="bh-left">
+        ) },
+        { key: "chart", title: t("농장별 산란율 추이"), w: 8, node: (
         <section className="panel bh-chart">
           <div className="panel-head">
             <div>
@@ -260,7 +262,41 @@ export default function BansukHome({ token }: { token: string }) {
             ))}
           </div>
         </section>
-
+        ) },
+        { key: "map", title: t("농장 위치"), w: 4, node: (
+        <section className="panel bh-map">
+          <div className="panel-head">
+            <h2>{t("농장 위치")}</h2>
+            <span className="muted-s">{t("빨강 긴급, 주황 주의, 회색 판정 보류")}</span>
+          </div>
+          <OsmMap
+            height={250}
+            label={t("농장 위치")}
+            highlight={focus}
+            onHover={(id) => pinned === null && setHi(id)}
+            onSelect={(id) => (window.location.href = `/?farm=${id}`)}
+            points={d.farms
+              .filter((f) => f.lat !== null && f.lng !== null)
+              .map((f) => {
+                const att = needsAttention(f);
+                const miss = f.houses > 0 && f.entered_today < f.houses;
+                return {
+                  id: f.id,
+                  lat: f.lat as number,
+                  lng: f.lng as number,
+                  approx: f.approx,
+                  radius: f.houses ? 6 + Math.min(6, f.houses * 1.5) : 5,
+                  color: !f.houses ? "#94a3b8" : f.signal.level === "danger" ? "#b91c1c" : f.signal.level === "warn" || att ? "#c2410c" : f.signal.level === "missing" || miss ? "#94a3b8" : f.signal.level === "observe" ? "#a16207" : "#15803d",
+                  tooltip:
+                    `<strong>${esc(f.name)}</strong><span>${esc(f.region ?? "")} · ${esc(t(LEVEL_LABEL[f.signal.level]))}</span>` +
+                    (f.lay_rate_7d !== null ? `<span>${esc(t("산란율 7일"))} ${f.lay_rate_7d.toFixed(1)}%</span>` : "") +
+                    (f.houses ? `<span>${esc(t("오늘 입력"))} ${f.entered_today}/${f.houses}</span>` : `<span>${esc(t("계군 없음"))}</span>`),
+                };
+              })}
+          />
+        </section>
+        ) },
+        { key: "compare", title: t("최근 2주 농장별 산란율"), w: 8, node: (
         <section className="panel bh-compare">
           <div className="panel-head">
             <div>
@@ -299,40 +335,8 @@ export default function BansukHome({ token }: { token: string }) {
             <span>100%</span>
           </p>
         </section>
-        </div>
-
-        <div className="bh-right">
-        <section className="panel bh-map">
-          <div className="panel-head">
-            <h2>{t("농장 위치")}</h2>
-            <span className="muted-s">{t("빨강 긴급, 주황 주의, 회색 판정 보류")}</span>
-          </div>
-          <OsmMap
-            height={250}
-            label={t("농장 위치")}
-            highlight={focus}
-            onHover={(id) => pinned === null && setHi(id)}
-            onSelect={(id) => (window.location.href = `/?farm=${id}`)}
-            points={d.farms
-              .filter((f) => f.lat !== null && f.lng !== null)
-              .map((f) => {
-                const att = needsAttention(f);
-                const miss = f.houses > 0 && f.entered_today < f.houses;
-                return {
-                  id: f.id,
-                  lat: f.lat as number,
-                  lng: f.lng as number,
-                  approx: f.approx,
-                  radius: f.houses ? 6 + Math.min(6, f.houses * 1.5) : 5,
-                  color: !f.houses ? "#94a3b8" : f.signal.level === "danger" ? "#b91c1c" : f.signal.level === "warn" || att ? "#c2410c" : f.signal.level === "missing" || miss ? "#94a3b8" : f.signal.level === "observe" ? "#a16207" : "#15803d",
-                  tooltip:
-                    `<strong>${esc(f.name)}</strong><span>${esc(f.region ?? "")} · ${esc(t(LEVEL_LABEL[f.signal.level]))}</span>` +
-                    (f.lay_rate_7d !== null ? `<span>${esc(t("산란율 7일"))} ${f.lay_rate_7d.toFixed(1)}%</span>` : "") +
-                    (f.houses ? `<span>${esc(t("오늘 입력"))} ${f.entered_today}/${f.houses}</span>` : `<span>${esc(t("계군 없음"))}</span>`),
-                };
-              })}
-          />
-        </section>
+        ) },
+        { key: "alerts", title: t("지금 볼 것"), w: 4, node: (
         <section className="panel bh-alerts">
           <div className="panel-head">
             <h2>{t("지금 볼 것")}</h2>
@@ -353,9 +357,8 @@ export default function BansukHome({ token }: { token: string }) {
             </ul>
           )}
         </section>
-        </div>
-      </div>
-
+        ) },
+        { key: "farms", title: t("농장 목록"), w: 12, node: (
       <section className="panel bh-farms">
         <div className="panel-head">
           <div className="chips" role="tablist">
@@ -464,6 +467,8 @@ export default function BansukHome({ token }: { token: string }) {
         </table>
         </div>
       </section>
+        ) },
+      ]} />
     </div>
   );
 }

@@ -332,40 +332,7 @@ def to_db(days: list[DayRow], rep: Report, farm_name: str) -> None:
             db.flush()
             houses[name] = h
 
-    row_flock: dict[int, int] = {}
-    last_day = max(d.date for d in days)
-    # 육성사 계군을 먼저 만들고, 같은 입추일(±10일)의 산란계사 구간은 그 계군의 이동으로 잇는다
-    ordered = sorted(rep.flocks, key=lambda f: (0 if houses[f["house"]].kind == "rearing" else 1, f["first"]))
-    rearing_flocks: list[tuple[dt.date, Flock]] = []
-    for f in ordered:
-        h = houses[f["house"]]
-        first = f["_rows"][0]
-        start = first.values.get("bird_count")
-        if start is not None:
-            start = int(start + first.values.get("mortality", 0))
-        closed = f["last"] < last_day - dt.timedelta(days=7)
-        flock = None
-        if h.kind != "rearing":
-            flock = next((fl for p_on, fl in rearing_flocks if abs((p_on - f["placed_on"]).days) <= 10), None)
-        if flock is None:
-            flock = Flock(
-                farm_id=farm.id,
-                name=f"{f['placed_on']:%y%m%d} 입추",
-                placed_on=f["placed_on"],
-                placed_count=start or 0,
-            )
-            db.add(flock)
-            db.flush()
-            if h.kind == "rearing":
-                rearing_flocks.append((f["placed_on"], flock))
-        flock.status = "closed" if closed else ("rearing" if h.kind == "rearing" else "laying")
-        db.add(FlockLocation(flock_id=flock.id, house_id=h.id, from_date=f["first"],
-                             to_date=f["last"] if closed or h.kind == "rearing" and flock.status != "rearing" else None,
-                             start_count=start))
-        for d in f["_rows"]:
-            row_flock[id(d)] = flock.id
-    db.flush()
-
+    row_flock = build_flocks(db, farm, houses, days, rep.flocks)
     existing = {
         (r.house_id, r.date)
         for r in db.query(DailyRecord.house_id, DailyRecord.date).filter(DailyRecord.farm_id == farm.id)
@@ -387,6 +354,62 @@ def to_db(days: list[DayRow], rep: Report, farm_name: str) -> None:
         added += 1
     db.commit()
     print(f"DB 반영: 농장 '{farm_name}', 신규 일일 기록 {added}건 (기존 날짜는 건너뜀)")
+
+
+def build_flocks(db, farm, houses: dict, days: list[DayRow], flocks: list[dict]) -> dict[int, int]:
+    """추정 계군으로 Flock·FlockLocation 을 만든다. 그 동에 같은 입추일(±3일) 위치가 이미 있으면 그것을 쓴다.
+
+    육성사 계군을 먼저 만들고, 같은 입추일(±10일)의 산란계사 구간은 그 계군의 이동으로 잇는다.
+    돌려주는 값: id(DayRow) → flock id."""
+    from ..models import Flock, FlockLocation
+
+    row_flock: dict[int, int] = {}
+    if not days:
+        return row_flock
+    last_day = max(d.date for d in days)
+    ordered = sorted(flocks, key=lambda f: (0 if houses[f["house"]].kind == "rearing" else 1, f["first"]))
+    rearing_flocks: list[tuple[dt.date, Flock]] = []
+    for f in ordered:
+        h = houses[f["house"]]
+        existing = (db.query(FlockLocation).join(Flock, Flock.id == FlockLocation.flock_id)
+                    .filter(FlockLocation.house_id == h.id,
+                            Flock.placed_on.between(f["placed_on"] - dt.timedelta(days=3), f["placed_on"] + dt.timedelta(days=3)))
+                    .first())
+        if existing:
+            fl = db.get(Flock, existing.flock_id)
+            if h.kind == "rearing":
+                rearing_flocks.append((f["placed_on"], fl))
+            for d in f["_rows"]:
+                row_flock[id(d)] = fl.id
+            continue
+        # 시작 수수: 첫 2주 안에서 처음 적힌 수수 (+그날 폐사). 첫날 칸이 빈 달이 있다
+        first = next((d for d in f["_rows"][:14] if d.values.get("bird_count")), f["_rows"][0])
+        start = first.values.get("bird_count")
+        if start is not None:
+            start = int(start + (first.values.get("mortality") or 0))
+        closed = f["last"] < last_day - dt.timedelta(days=7)
+        flock = None
+        if h.kind != "rearing":
+            flock = next((fl for p_on, fl in rearing_flocks if abs((p_on - f["placed_on"]).days) <= 10), None)
+        if flock is None:
+            flock = Flock(farm_id=farm.id, name=f"{f['placed_on']:%y%m%d} 입추", placed_on=f["placed_on"],
+                          placed_count=start or 0)
+            db.add(flock)
+            db.flush()
+            if h.kind == "rearing":
+                rearing_flocks.append((f["placed_on"], flock))
+        elif not flock.placed_count and start:
+            flock.placed_count = start
+        flock.status = "closed" if closed else ("rearing" if h.kind == "rearing" else "laying")
+        if closed:
+            flock.closed_on = f["last"]
+        db.add(FlockLocation(flock_id=flock.id, house_id=h.id, from_date=f["first"],
+                             to_date=f["last"] if closed or h.kind == "rearing" and flock.status != "rearing" else None,
+                             start_count=start))
+        for d in f["_rows"]:
+            row_flock[id(d)] = flock.id
+    db.flush()
+    return row_flock
 
 
 def write_csv(days: list[DayRow], path: str) -> None:

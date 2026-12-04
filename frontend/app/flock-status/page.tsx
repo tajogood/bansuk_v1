@@ -1,6 +1,7 @@
 "use client";
 
 /* 계군 현황: 지금 돌고 있는 계군을 한 장씩. 표준에서 많이 벗어난 계군이 맨 앞. */
+import SimpleBoard from "@/components/dash/SimpleBoard";
 import { useEffect, useState } from "react";
 import { dashApi, loadSession, type FlockStatus, type FlockStatusDash } from "@/lib/api";
 import { pickFarm } from "@/lib/currentFarm";
@@ -80,6 +81,8 @@ export default function FlockStatusPage() {
         <p className="sh-empty">{t("아직 일일 기록이 없습니다.")}</p>
       ) : (
         <>
+          <SimpleBoard board="flock_status" scope={`farm:${farmId}`} token={session.token} farmId={farmId} blocks={[
+            { key: "summary", title: t("계군 요약"), w: 12, node: (
           <section className="bh-stats kpi dx-kpi" aria-label={t("계군 요약")}>
             <div className="kpi-cell"><span className="kpi-label">{t("돌고 있는 계군")}</span><span className="kpi-row"><strong>{s.flocks}<small>{t("개")}</small></strong></span><em>{t("산란 {a} · 육성 {b}", { a: s.laying, b: s.rearing })}</em></div>
             <div className="kpi-cell"><span className="kpi-label">{t("사육 수수")}</span><span className="kpi-row"><strong>{s.birds.toLocaleString()}<small>{t("수")}</small></strong></span><em>{t("산란계 평균 {n}주령", { n: s.avg_age ?? "–" })}</em></div>
@@ -88,7 +91,8 @@ export default function FlockStatusPage() {
             <div className={`kpi-cell${s.bad ? " is-neg" : ""}`}><span className="kpi-label">{t("위험 계군")}</span><span className="kpi-row"><strong>{s.bad}<small>{t("개")}</small></strong></span><em>{t("관찰 {n}개", { n: s.watch })}</em></div>
             <div className="kpi-cell"><span className="kpi-label">{t("정상 계군")}</span><span className="kpi-row"><strong>{s.flocks - s.bad - s.watch}<small>{t("개")}</small></strong></span><em>{t("표준 범위 안")}</em></div>
           </section>
-
+            ) },
+            { key: "cards", title: t("계군별 카드"), w: 12, node: (
           <div className="fs-grid">
             {d.flocks.map((c) => (
               <article key={c.flock_id} className={`fs-card is-${c.level}`}>
@@ -124,6 +128,8 @@ export default function FlockStatusPage() {
               </article>
             ))}
           </div>
+            ) },
+          ]} />
         </>
       )}
     </div>

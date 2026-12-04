@@ -1,0 +1,125 @@
+/* 편집 가능한 대시보드 */
+.dboard { position: relative; }
+.dboard-bar { display: flex; align-items: center; justify-content: flex-end; gap: 10px; min-height: 26px; margin: -6px 0 6px; }
+.dboard-src { font-size: 12px; color: var(--bs-ink-3); }
+.dboard-msg { font-size: 12.5px; color: var(--bs-barn); font-weight: 600; margin-right: auto; }
+.dboard-edit {
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: 1px solid var(--bs-line);
+  border-radius: 7px; background: var(--bs-surface); color: var(--bs-ink-2); font: inherit; font-size: 12.5px; cursor: pointer;
+}
+.dboard-edit:hover { color: var(--bs-ink); border-color: var(--bs-ink-3); }
+.dboard-edit:focus-visible { outline: 2px solid var(--bs-focus); outline-offset: 2px; }
+.dboard-tools { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.dboard-tools button { font-size: 13px; padding: 6px 11px; }
+.dboard-hint { margin: 0 0 8px; font-size: 12.5px; color: var(--bs-ink-3); text-align: right; }
+
+/* 칸 */
+.dboard .react-grid-layout { position: relative; transition: height 0.15s ease; }
+.dboard .react-grid-item { transition: transform 0.15s ease, width 0.15s ease, height 0.15s ease; }
+.dboard .react-grid-item.react-draggable-dragging,
+.dboard .react-grid-item.resizing { transition: none; z-index: 5; }
+.dboard .react-grid-placeholder { background: var(--bs-barn-soft); border: 1.5px dashed var(--bs-barn); border-radius: var(--bs-r-panel); opacity: 0.7; }
+.dw { display: flex; flex-direction: column; min-width: 0; }
+.dw-body { flex: 1; min-height: 0; overflow: auto; border-radius: var(--bs-r-panel); }
+.dwt-section .dw-body { overflow-x: auto; overflow-y: hidden; }
+.dwt-section.is-fixed .dw-body { overflow: auto; }
+.dw-inner { min-height: 100%; display: flex; flex-direction: column; }
+.dw-inner > * { flex: 1 0 auto; margin: 0 !important; }
+.dw.is-auto .dw-inner { min-height: 0; }
+.dw.is-auto .dw-inner > * { flex: none; }
+
+/* 위젯 카드 (화면 구성 요소는 자체 패널을 가짐) */
+.dw-kpi, .dw-trend, .dw-table, .dw-grades, .dw-empty {
+  background: var(--bs-surface); border: 1px solid var(--bs-line); border-radius: var(--bs-r-panel);
+}
+.dw-kpi { display: flex; flex-direction: column; gap: 2px; padding: 14px 18px 12px; min-width: 0; }
+.dw-kpi .kpi-row strong { font-size: 26px; }
+.dw-kpi .spark { flex: none; margin-bottom: 4px; }
+.dw-delta { font-style: normal; font-size: 12.5px; color: var(--bs-ink-3); }
+.dw-delta.good { color: var(--bs-ok); font-weight: 600; }
+.dw-delta.bad { color: var(--bs-bad); font-weight: 600; }
+.dw-sub { font-size: 11.5px; color: var(--bs-ink-3); }
+.dw-trend, .dw-table, .dw-grades { padding: 14px 18px; min-width: 0; }
+.dw-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.dw-head h3 { margin: 0; font-size: 15px; font-weight: 700; }
+.dw-head h3 small { font-weight: 500; font-size: 12px; margin-left: 4px; }
+.dw-legend { margin-top: 6px; }
+.dw-scroll { overflow: auto; }
+.dw-empty { display: grid; place-items: center; padding: 18px; color: var(--bs-ink-3); font-size: 13px; }
+.dw-gbar { display: flex; height: 14px; border-radius: 4px; overflow: hidden; margin: 4px 0 10px; }
+.dw-gbar i { min-width: 2px; }
+.dw-gtable td { padding-top: 5px; padding-bottom: 5px; }
+.dw-sw { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; vertical-align: 0; }
+
+/* 편집 중 */
+.dboard.is-editing .dw { outline: 1.5px dashed var(--bs-line); outline-offset: 3px; border-radius: var(--bs-r-panel); }
+.dboard.is-editing .dw:hover { outline-color: var(--bs-barn); }
+.dboard.is-editing .dw-body { pointer-events: none; user-select: none; }
+.dw-grab {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 26px; padding: 0 4px 0 10px; margin-bottom: 4px;
+  border-radius: 7px; background: var(--bs-barn-deep); color: #fff; font-size: 12.5px; font-weight: 600; cursor: grab; flex: none;
+}
+.dw-grab:active { cursor: grabbing; }
+.dw-grab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dw-x {
+  flex: none; width: 22px; height: 22px; border: 0; border-radius: 5px; background: transparent; color: inherit;
+  font-size: 16px; line-height: 1; cursor: pointer;
+}
+.dw-x:hover { background: rgba(255, 255, 255, 0.18); }
+.dw-x:focus-visible { outline: 2px solid var(--bs-focus); }
+.dboard .react-resizable-handle { z-index: 3; }
+.dboard .react-resizable-handle-se { width: 18px; height: 18px; right: 1px; bottom: 1px; }
+
+/* 좁은 화면 */
+.dboard-stack { display: flex; flex-direction: column; gap: 14px; }
+.dboard-stack .dw-body.is-free { overflow-x: auto; overflow-y: hidden; }
+.dboard-stack .dw { min-width: 0; }
+
+/* 항목 추가 패널 */
+.dboard-add {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 60; width: min(440px, 94vw); overflow: auto;
+  padding: 18px 20px 28px; background: var(--bs-surface-solid); border-left: 1px solid var(--bs-line);
+  box-shadow: -18px 0 48px rgba(12, 32, 24, 0.18);
+}
+.ap-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.ap-head h3 { margin: 0; font-size: 17px; }
+.ap-head .dw-x { color: var(--bs-ink-2); }
+.ap-head .dw-x:hover { background: var(--bs-hover); }
+.ap-note { margin: 4px 0 12px; font-size: 12.5px; color: var(--bs-ink-3); line-height: 1.5; }
+.dboard-add section { margin-top: 16px; }
+.dboard-add h4 { margin: 0 0 6px; font-size: 13.5px; font-weight: 700; color: var(--bs-ink); }
+.dboard-add h5 { margin: 10px 0 4px; font-size: 12px; font-weight: 600; color: var(--bs-ink-3); }
+.ap-list { list-style: none; margin: 0; padding: 0; }
+.ap-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--bs-line-2); }
+.ap-name { font-size: 13.5px; color: var(--bs-ink); min-width: 0; }
+.ap-name small { color: var(--bs-ink-3); }
+.ap-help { font-size: 11.5px; }
+.ap-btns { display: flex; gap: 4px; flex: none; font-size: 12px; }
+.ap-btns button {
+  padding: 4px 8px; border: 1px solid var(--bs-line); border-radius: 6px; background: var(--bs-surface);
+  color: var(--bs-barn); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.ap-btns button:hover:not(:disabled) { border-color: var(--bs-barn); }
+.ap-btns button:disabled { color: var(--bs-ink-3); cursor: default; background: transparent; }
+.ap-missing { margin-top: 18px; font-size: 13px; color: var(--bs-ink-3); }
+.ap-missing summary { cursor: pointer; }
+.ap-miss { margin: 4px 0 0; line-height: 1.7; color: var(--bs-ink-3); }
+
+/* 저장 위치 */
+.dboard-modal { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; background: rgba(10, 25, 20, 0.38); }
+.dboard-dialog { width: min(440px, 92vw); padding: 20px; border-radius: 14px; background: var(--bs-surface-solid); display: flex; flex-direction: column; gap: 10px; }
+.dboard-dialog h3 { margin: 0 0 4px; font-size: 17px; }
+.dboard-choice {
+  display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; text-align: left; border: 1px solid var(--bs-line);
+  border-radius: 10px; background: var(--bs-surface); color: var(--bs-ink); font: inherit; cursor: pointer;
+}
+.dboard-choice:hover { border-color: var(--bs-barn); }
+.dboard-choice b { font-size: 14px; }
+.dboard-choice small { font-size: 12.5px; color: var(--bs-ink-3); line-height: 1.45; }
+
+@media (prefers-reduced-motion: reduce) {
+  .dboard .react-grid-item, .dboard .react-grid-layout { transition: none; }
+}
+.dw .panel:empty { display: none; }
+.dw.is-auto .dw-table .dw-scroll, .dw.is-auto .dw-grades { overflow: visible; }
+.bf-stale { color: var(--bs-warn, #b45309); font-weight: 600; }

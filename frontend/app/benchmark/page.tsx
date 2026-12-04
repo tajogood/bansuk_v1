@@ -1,6 +1,7 @@
 "use client";
 
 /* 농장 성적 비교 (반석 경영진): 주령이 달라도 공정하게 '표준 대비'로 줄 세운다. 돈 정보는 없다. */
+import SimpleBoard from "@/components/dash/SimpleBoard";
 import { useEffect, useState } from "react";
 import { dashApi, loadSession, type Benchmark } from "@/lib/api";
 import { useT } from "@/lib/i18n";
@@ -50,6 +51,8 @@ export default function BenchmarkPage() {
         <div className="bh-skeleton" style={{ height: 420 }} />
       ) : (
         <>
+          <SimpleBoard board="benchmark" scope={"all"} token={session.token} blocks={[
+            { key: "summary", title: t("전체 요약"), w: 12, node: (
           <section className="bh-stats kpi dx-kpi">
             <div className="kpi-cell"><span className="kpi-label">{t("관리 농장")}</span><span className="kpi-row"><strong>{d.total.farms}<small>{t("곳")}</small></strong></span><em>{t("{n}수", { n: d.total.birds.toLocaleString() })}</em></div>
             <div className="kpi-cell"><span className="kpi-label">{t("전체 표준 대비 산란율")}</span><span className="kpi-row"><strong>{sign(d.total.lay_dev)}<small>%p</small></strong></span><em>{t("수수 가중 평균")}</em></div>
@@ -57,8 +60,8 @@ export default function BenchmarkPage() {
             <div className={`kpi-cell${d.attention.length ? " is-neg" : ""}`}><span className="kpi-label">{t("방문이 필요한 농장")}</span><span className="kpi-row"><strong>{d.attention.length}<small>{t("곳")}</small></strong></span><em>{t("성적 기준")}</em></div>
             <div className="kpi-cell"><span className="kpi-label">{t("입력이 밀린 농장")}</span><span className="kpi-row"><strong>{d.data_issues.length}<small>{t("곳")}</small></strong></span><em>{t("3일 이상 또는 입력률 70% 미만")}</em></div>
           </section>
-
-          <div className="dx-grid">
+            ) },
+            { key: "attention", title: t("방문이 필요한 농장"), w: 6, node: (
             <section className="panel">
               <div className="panel-head"><h2>{t("방문이 필요한 농장")}</h2></div>
               {d.attention.length === 0 ? <p className="sh-empty">{t("성적이 크게 떨어진 농장이 없습니다.")}</p> : (
@@ -69,6 +72,8 @@ export default function BenchmarkPage() {
                 </ul>
               )}
             </section>
+            ) },
+            { key: "issues", title: t("입력이 밀린 농장"), w: 6, node: (
             <section className="panel">
               <div className="panel-head"><h2>{t("입력이 밀린 농장")}</h2></div>
               {d.data_issues.length === 0 ? <p className="sh-empty">{t("모든 농장이 제때 입력하고 있습니다.")}</p> : (
@@ -82,7 +87,8 @@ export default function BenchmarkPage() {
                 </ul>
               )}
             </section>
-
+            ) },
+            { key: "ranking", title: t("농장 순위"), w: 12, node: (
             <section className="panel dx-wide">
               <div className="panel-head">
                 <div>
@@ -130,7 +136,8 @@ export default function BenchmarkPage() {
               </div>
               <p className="fc-note">{t("주간 폐사율은 폐사+도태를 평균 수수로 나눈 값, 사료요구율은 사료 kg ÷ 계란 kg입니다. 표준은 품종 공개 기준표의 근사값입니다.")}</p>
             </section>
-          </div>
+            ) },
+          ]} />
         </>
       )}
     </div>

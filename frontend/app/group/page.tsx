@@ -1,6 +1,7 @@
 "use client";
 
 /* 그룹(회사) 현황: 한 회사의 농장들을 한 화면에서 나란히. 사장·본사가 보는 첫 화면. */
+import SimpleBoard from "@/components/dash/SimpleBoard";
 import { useEffect, useMemo, useState } from "react";
 import LineChart, { type Series } from "@/components/viz/LineChart";
 import { groupApi, loadSession, type GroupDash, type GroupWeek } from "@/lib/api";
@@ -81,6 +82,8 @@ export default function GroupPage() {
         <p className="sh-empty">{t("아직 일일 기록이 없습니다.")}</p>
       ) : (
         <>
+          <SimpleBoard board="group" scope={`group:${gid}`} token={session!.token} blocks={[
+            { key: "summary", title: t("그룹 요약"), w: 12, node: (
           <section className="bh-stats kpi dx-kpi">
             <div className="kpi-cell"><span className="kpi-label">{t("하루 평균 산란")}</span><span className="kpi-row"><strong>{k.week.eggs_day.toLocaleString()}<small>{t("개")}</small></strong></span><Delta a={k.week.eggs_day} b={k.prev.eggs_day} label={t("전주")} /></div>
             <div className="kpi-cell"><span className="kpi-label">{t("그룹 산란율")}</span><span className="kpi-row"><strong>{f1(k.week.lay)}<small>%</small></strong></span>
@@ -89,7 +92,8 @@ export default function GroupPage() {
             <div className="kpi-cell"><span className="kpi-label">{t("사료 사용 (7일)")}</span><span className="kpi-row"><strong>{(k.week.feed / 1000).toFixed(1)}<small>t</small></strong></span><Delta a={k.week.feed} b={k.prev.feed} label={t("전주")} good="down" /></div>
             <div className="kpi-cell"><span className="kpi-label">{t("사육 수수")}</span><span className="kpi-row"><strong>{k.birds.toLocaleString()}<small>{t("수")}</small></strong></span><em>{t("마지막 기록 {d}", { d: (d.as_of ?? "").slice(5).replace("-", "/") })}</em></div>
           </section>
-
+            ) },
+            { key: "farms", title: t("농장별 카드"), w: 12, node: (
           <div className="gp-farms">
             {d.farms.map((f, i) => {
               const dev = vsStd(f.week);
@@ -118,7 +122,8 @@ export default function GroupPage() {
               );
             })}
           </div>
-
+            ) },
+            { key: "trend", title: t("농장별 산란율"), w: 12, node: (
           <section className="panel">
             <div className="panel-head">
               <div>
@@ -129,6 +134,8 @@ export default function GroupPage() {
             <LineChart dates={d.trend.map((r) => String(r.date))} series={series} highlight={hi} onHighlight={setHi} height={280} unit="%" />
             <ul className="fc-legend">{series.map((x) => <li key={x.id}><i style={{ background: x.color }} />{x.name}</li>)}</ul>
           </section>
+            ) },
+          ]} />
         </>
       )}
     </div>

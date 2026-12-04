@@ -781,3 +781,29 @@ export type FarmSignals = FarmSignal & {
   houses: { house_id: number; house: string; kind: string; age_weeks: number; birds: number | null; last_record: string | null; entered_today: boolean; level: SignalLevel; cells: SignalCell[] }[];
 };
 export const signalsApi = { get: (t: string, farmId: number, days = 14) => request<FarmSignals>(`/api/farms/${farmId}/signals?days=${days}`, {}, t) };
+
+/* ---------- 대시보드 편집 ---------- */
+export type CatalogMetric = {
+  key: string; label: string; unit: string; group: string; kind: "num" | "text"; digits: number; core: boolean;
+  agg: string; help: string | null; kpi: "last" | "sum7" | "avg7" | "none"; better: "up" | "down" | null;
+  available: boolean; days: number; last: string | null;
+};
+export type MetricCatalog = { as_of: string | null; metrics: CatalogMetric[]; groups: string[] };
+export type SeriesData = {
+  as_of?: string; dates: string[]; houses: { id: number; name: string; kind: string }[];
+  data: Record<string, { farm: (number | string | null)[]; houses: Record<string, (number | string | null)[]> }>;
+};
+export type DashItem = { i: string; type: "kpi" | "trend" | "houses" | "grades" | "texts" | "section"; x: number; y: number; w: number; h: number; metric?: string; section?: string; opts?: Record<string, unknown> };
+export type DashLayout = { v: number; items: DashItem[] };
+export type DashLayouts = { default: DashLayout | null; mine: DashLayout | null; can_edit_default: boolean };
+
+export const boardApi = {
+  catalog: (t: string, farmId: number) => request<MetricCatalog>(`/api/farms/${farmId}/catalog`, {}, t),
+  series: (t: string, farmId: number, keys: string[], days = 90) =>
+    request<SeriesData>(`/api/farms/${farmId}/series?keys=${encodeURIComponent(keys.join(","))}&days=${days}`, {}, t),
+  layout: (t: string, board: string, scope: string) => request<DashLayouts>(`/api/dashboards/${board}?scope=${encodeURIComponent(scope)}`, {}, t),
+  save: (t: string, board: string, scope: string, target: "default" | "mine", layout: DashLayout) =>
+    request<DashLayouts>(`/api/dashboards/${board}?scope=${encodeURIComponent(scope)}&target=${target}`, { method: "PUT", body: JSON.stringify(layout) }, t),
+  reset: (t: string, board: string, scope: string, target: "default" | "mine") =>
+    request<DashLayouts>(`/api/dashboards/${board}?scope=${encodeURIComponent(scope)}&target=${target}`, { method: "DELETE" }, t),
+};

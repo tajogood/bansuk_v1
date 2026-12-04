@@ -1,6 +1,7 @@
 "use client";
 
 /* 경영 대시보드 (농장주 전용): 이번 달 얼마 남나, 어디서 벌고 어디로 나가나. */
+import SimpleBoard from "@/components/dash/SimpleBoard";
 import { useEffect, useMemo, useState } from "react";
 import Columns from "@/components/viz/Columns";
 import { dashApi, loadSession, type ExecDash, type ExecPeriod } from "@/lib/api";
@@ -73,6 +74,8 @@ export default function ExecPage() {
         d && !k ? <p className="sh-empty">{t("아직 일일 기록이 없습니다.")}</p> : <div className="bh-skeleton" style={{ height: 420 }} />
       ) : (
         <>
+          <SimpleBoard board="exec" scope={`farm:${farmId}`} token={session.token} farmId={farmId} kpisAfter="kpi" blocks={[
+            { key: "kpi", title: t("이번 달 요약"), w: 12, node: (
           <section className="bh-stats kpi dx-kpi" aria-label={t("이번 달 요약")}>
             {card(t("이번 달 생산"), Math.round(k.this.eggs / 30).toLocaleString(), t("판"), <Delta a={k.this.eggs} b={k.prev.eggs} label={t("전월")} />)}
             {card(t("생산액"), won(k.this.revenue), t("원"), <Delta a={k.this.revenue} b={k.prev.revenue} label={t("전월")} />)}
@@ -83,8 +86,8 @@ export default function ExecPage() {
             {card(t("실제 출고 매출"), k.this.sales ? won(k.this.sales) : "–", k.this.sales ? t("원") : "",
               <em>{k.this.avg_price ? t("평균 {v}원/판", { v: k.this.avg_price.toLocaleString() }) : t("출하 단가를 넣으면 보입니다")}</em>)}
           </section>
-
-          <div className="dx-grid">
+            ) },
+            { key: "trend", title: t("월별 생산액·비용·마진"), w: 12, node: (
             <section className="panel dx-wide">
               <div className="panel-head">
                 <div>
@@ -104,7 +107,8 @@ export default function ExecPage() {
                 height={260}
               />
             </section>
-
+            ) },
+            { key: "monthly", title: t("월별 생산량과 산란율"), w: 6, node: (
             <section className="panel">
               <div className="panel-head"><h2>{t("월별 생산량과 산란율")}</h2></div>
               <Columns
@@ -123,8 +127,8 @@ export default function ExecPage() {
                 </tbody>
               </table>
             </section>
-
-            <div className="dx-col">
+            ) },
+            { key: "buyers", title: t("거래처별 매출과 규격 구성"), w: 6, node: (
             <section className="panel">
               <div className="panel-head"><h2>{t("거래처별 매출 (최근 90일)")}</h2></div>
               {d.buyers.length === 0 ? (
@@ -152,7 +156,8 @@ export default function ExecPage() {
                 ))}
               </ul>
             </section>
-
+            ) },
+            { key: "capacity", title: t("계사 가동률"), w: 6, node: (
             <section className="panel">
               <div className="panel-head"><h2>{t("계사 가동률")}</h2></div>
               {d.capacity && (
@@ -170,8 +175,8 @@ export default function ExecPage() {
                 </div>
               )}
             </section>
-
-            </div>
+            ) },
+            { key: "flocks", title: t("계군별 수익성"), w: 12, node: (
             <section className="panel dx-wide">
               <div className="panel-head">
                 <div>
@@ -202,7 +207,8 @@ export default function ExecPage() {
                 </table>
               </div>
             </section>
-          </div>
+            ) },
+          ]} />
         </>
       )}
     </div>

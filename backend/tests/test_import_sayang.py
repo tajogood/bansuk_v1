@@ -102,3 +102,46 @@ def test_new_flock_detected_when_age_resets():
     fl = infer_flocks(rows)
     assert len(fl) == 2
     assert fl[1]["first"] == start + dt.timedelta(days=40)
+
+
+def test_build_flocks_links_rearing_to_laying_and_is_rerunnable():
+    """육성사 → 산란계사로 옮긴 계군은 한 계군의 이동으로, 다시 돌려도 계군이 늘지 않는다."""
+    import os
+
+    os.environ["DATABASE_URL"] = "sqlite:///./test_bansuk.db"
+    from app.db import Base, SessionLocal, engine
+    from app.importers.sayang import DayRow, build_flocks
+    from app.models import Farm, Flock, FlockLocation, House
+
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+    db = SessionLocal()
+    farm = Farm(name="사양농장")
+    db.add(farm)
+    db.flush()
+    rh = House(farm_id=farm.id, name="육성사", kind="rearing")
+    lh = House(farm_id=farm.id, name="1동", kind="laying")
+    db.add_all([rh, lh])
+    db.flush()
+    houses = {"육성사": rh, "1동": lh}
+    start = dt.date(2025, 1, 1)
+    rows = []
+    for i in range(100):  # 육성 0~99일령; 첫날 수수 칸은 비어 있음
+        vals = {"mortality": 2} if i == 0 else {"bird_count": 50000 - i, "mortality": 1}
+        rows.append(DayRow(date=start + dt.timedelta(days=i), house="육성사", values=vals, age_days=i + 1))
+    for i in range(100, 200):  # 같은 계군이 산란계사로 (입추일 같음)
+        rows.append(DayRow(date=start + dt.timedelta(days=i), house="1동", values={"bird_count": 49800, "mortality": 1}, age_days=i + 1))
+    fl = infer_flocks(rows)
+    m1 = build_flocks(db, farm, houses, rows, fl)
+    assert db.query(Flock).count() == 1
+    flock = db.query(Flock).one()
+    assert flock.placed_count == 49999 + 1  # 처음 적힌 수수 + 그날 폐사
+    assert flock.status == "laying"
+    locs = db.query(FlockLocation).order_by(FlockLocation.from_date).all()
+    assert [l.house_id for l in locs] == [rh.id, lh.id] and locs[0].to_date is not None
+    assert set(m1.values()) == {flock.id}
+    # 다시 돌려도 같은 계군을 쓴다
+    fl2 = infer_flocks(rows)
+    m2 = build_flocks(db, farm, houses, rows, fl2)
+    assert db.query(Flock).count() == 1 and set(m2.values()) == {flock.id}
+    db.close()

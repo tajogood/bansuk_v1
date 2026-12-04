@@ -125,6 +125,7 @@ def original(batch_id: int, user: User = Depends(current_user), db: Session = De
     b = _batch(db, user, batch_id)
     return Response(
         storage.get(b.file_key),
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        media_type="application/vnd.ms-excel" if b.file_key.endswith(".xls") else
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(b.filename)}"},
     )

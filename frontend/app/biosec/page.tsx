@@ -1,6 +1,7 @@
 "use client";
 
 /* 방역 현황 (반석 수의 책임자): 무엇이 돌고 있나, 우리가 제때 대응하나, 어느 농장이 위험한가. */
+import SimpleBoard from "@/components/dash/SimpleBoard";
 import { useEffect, useState } from "react";
 import Columns from "@/components/viz/Columns";
 import { dashApi, loadSession, type BiosecDash } from "@/lib/api";
@@ -48,6 +49,8 @@ export default function BiosecPage() {
               <ul>{d.notifiable.map((n, i) => <li key={i}><strong>{n.farm}</strong><span>{n.disease}</span><span>{md(n.date)}</span><span className={`rc-pill ${n.confirmed ? "is-bad" : "is-warn"}`}>{n.confirmed ? t("확인") : t("의심")}</span></li>)}</ul>
             </section>
           )}
+          <SimpleBoard board="biosecurity" scope={"all"} token={session.token} blocks={[
+            { key: "summary", title: t("방역 요약"), w: 12, node: (
           <section className="bh-stats kpi dx-kpi">
             <div className="kpi-cell"><span className="kpi-label">{t("질병 발생 (90일)")}</span><span className="kpi-row"><strong>{k.events_90}<small>{t("건")}</small></strong></span>
               <em className={k.events_90 > k.events_prev ? "down" : "up"}>{t("이전 90일 {n}건 · {f}개 농장", { n: k.events_prev, f: k.farms_affected })}</em></div>
@@ -59,14 +62,16 @@ export default function BiosecPage() {
             <div className={`kpi-cell${k.overdue ? " is-neg" : ""}`}><span className="kpi-label">{t("접종 지연")}</span><span className="kpi-row"><strong>{k.overdue}<small>{t("건")}</small></strong></span>
               <em>{t("{n}개 농장 · 폐사 급증 {s}곳", { n: k.overdue_farms, s: k.spikes })}</em></div>
           </section>
-
-          <div className="dx-grid">
+            ) },
+            { key: "monthly", title: t("월별 질병 발생"), w: 6, node: (
             <section className="panel">
               <div className="panel-head"><div><h2>{t("월별 질병 발생")}</h2><p className="muted-s">{t("많이 나온 질병 5개와 그 밖")}</p></div></div>
               <Columns stacked labels={d.months} fmtLabel={ml} height={240} fmt={(v) => String(Math.round(v))}
                 bars={[...d.trend_keys.map((x, i) => ({ id: x.code, name: x.label, color: DIS_C[i % DIS_C.length], values: d.trend.map((m) => Number(m[x.code] ?? 0)) })),
                   { id: "other", name: t("그 밖"), color: "#c9cfc8", values: d.trend.map((m) => Number(m.other ?? 0)) }]} />
             </section>
+            ) },
+            { key: "diseases", title: t("질병별"), w: 6, node: (
             <section className="panel">
               <div className="panel-head"><h2>{t("질병별 (최근 90일)")}</h2></div>
               {d.diseases.length === 0 ? <p className="sh-empty">{t("최근 90일 동안 진단·양성 기록이 없습니다.")}</p> : (
@@ -86,7 +91,8 @@ export default function BiosecPage() {
                 </table>
               )}
             </section>
-
+            ) },
+            { key: "lab", title: t("부검·검사 처리량"), w: 12, node: (
             <section className="panel dx-wide">
               <div className="panel-head"><div><h2>{t("부검·검사 처리량")}</h2><p className="muted-s">{t("신고 들어온 건, 부검한 건, 검사 건과 그중 양성")}</p></div></div>
               <Columns labels={d.work.map((w) => w.month)} fmtLabel={ml} height={220} fmt={(v) => String(Math.round(v))}
@@ -97,7 +103,8 @@ export default function BiosecPage() {
                   { id: "pos", name: t("양성"), color: "#b0502f", values: d.work.map((w) => w.positive) },
                 ]} />
             </section>
-
+            ) },
+            { key: "vaccines", title: t("접종이 밀린 농장"), w: 6, node: (
             <section className="panel">
               <div className="panel-head"><h2>{t("접종이 밀린 농장")}</h2></div>
               {d.overdue.length === 0 ? <p className="sh-empty">{t("밀린 접종이 없습니다.")}</p> : (
@@ -110,6 +117,8 @@ export default function BiosecPage() {
               )}
               <a className="bs-more" href="/vaccines/">{t("백신 프로그램·접종으로")}</a>
             </section>
+            ) },
+            { key: "spikes", title: t("폐사가 늘어난 농장"), w: 6, node: (
             <section className="panel">
               <div className="panel-head"><h2>{t("폐사가 늘어난 농장")}</h2></div>
               {d.spikes.length === 0 ? <p className="sh-empty">{t("최근 7일 폐사가 평소보다 크게 늘어난 농장이 없습니다.")}</p> : (
@@ -131,7 +140,8 @@ export default function BiosecPage() {
               <h3 className="dx-sub">{t("소독 기록이 3일 넘게 없는 농장")} <small>{d.no_disinfect.length}/{k.farms}</small></h3>
               <p className="bs-chips">{d.no_disinfect.map((x) => <a key={x.farm_id} href={`/records/?farm=${x.farm_id}&tab=disinfect`}>{x.farm}{x.last ? ` (${md(x.last)})` : ""}</a>)}</p>
             </section>
-          </div>
+            ) },
+          ]} />
         </>
       )}
     </div>

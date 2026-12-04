@@ -109,7 +109,9 @@ def setup_group(db: Session, group: str, farms: list[tuple[str, str, str]], file
         db.flush()
         log.append(f"그룹 '{group}' 만듦")
     admin = db.query(User).filter(User.role == "admin", User.active.is_(True)).order_by(User.id).first()
-    for name, region, importer in farms:
+    for spec in farms:
+        name, region, importer = spec[:3]
+        since = dt.date.fromisoformat(spec[3]) if len(spec) > 3 and spec[3] else None
         f = db.query(Farm).filter_by(name=name).one_or_none()
         if not f:
             f = Farm(name=name, region=region, contract_type="program", active=True, importer=importer, group_id=g.id)
@@ -117,19 +119,27 @@ def setup_group(db: Session, group: str, farms: list[tuple[str, str, str]], file
             db.flush()
             log.append(f"농장 '{name}' 만듦")
         f.group_id, f.importer = g.id, importer
+        if since:
+            f.import_since = since  # 이 날짜 이전 기록은 넣지 않는다 (업로드에도 적용)
         if not f.region:
             f.region = region
         key = name.replace("농장", "")
-        paths = files.get(key, []) + files.get(name, [])
+        paths = list(dict.fromkeys(files.get(key, []) + files.get(name, [])))  # 이름에 '농장'이 없으면 같은 키
         adapter = get_adapter(importer)
         parsed = []
         for p in paths:
             days, rep = adapter.parse_workbook(p)
+            if since:
+                days = [d for d in days if d.date >= since]
+                if importer == "sayang_monthly":
+                    from .importers import sayang as _sy
+                    rep.flocks = _sy.infer_flocks(days)
             parsed.append((p, days, rep))
         # 계사
         houses = {h.name: h for h in f.houses}
-        all_houses = sorted({d.house for _, ds, _ in parsed for d in ds}, key=lambda h: int(re.sub(r"\D", "", h) or 0))
-        rearing = {fl["house"] for _, _, rep in parsed for fl in rep.flocks if fl["kind"] == "rearing"}
+        all_houses = sorted({d.house for _, ds, _ in parsed for d in ds}, key=lambda h: int(re.sub(r"\D", "", h) or 99))
+        rearing = {fl["house"] for _, _, rep in parsed for fl in rep.flocks if fl.get("kind") == "rearing"}
+        rearing |= {hn for hn in all_houses if hn.startswith(("육성",))}
         fac: dict[str, dict] = {}
         for p, _, _ in parsed:
             fac.update(_facility(p))
@@ -145,11 +155,21 @@ def setup_group(db: Session, group: str, farms: list[tuple[str, str, str]], file
                 h.capacity = h.capacity or fac[hn].get("capacity")
                 h.housing = h.housing or "floor"
         if not f.config:
-            grades = ["pass", "light", "double", "dirty", "broken"] if importer == "house_ledger" else ["jumbo", "fertile", "smallmed", "dirty", "blood"]
+            grades = {"house_ledger": ["pass", "light", "double", "dirty", "broken"],
+                      "sayang_monthly": ["jumbo", "xl", "l", "m", "s", "double", "mudae", "muzung", "crack", "broken"],
+                      }.get(importer, ["jumbo", "fertile", "smallmed", "dirty", "blood"])
             db.add(FarmInputConfig(farm_id=f.id, egg_unit="egg", eggs_per_tray=30, grades=grades, show_cull=True))
         db.flush()
         # 계군: 파일에서 읽은 입식일·이동일로
-        for _, days, rep in parsed:
+        if importer == "sayang_monthly":
+            from .importers import sayang as _sy
+            for _, days, rep in parsed:
+                _sy.build_flocks(db, f, houses, days, rep.flocks)
+                log.append(f"{name} 계군 {len({id(x) for x in rep.flocks})}개 구간 (주령으로 입추일 추정)")
+            parsed_for_flocks = []
+        else:
+            parsed_for_flocks = parsed
+        for _, days, rep in parsed_for_flocks:
             last_by_house: dict[str, dt.date] = {}
             for d in days:
                 last_by_house[d.house] = max(last_by_house.get(d.house, d.date), d.date)
@@ -252,14 +272,16 @@ def main(argv: list[str] | None = None) -> None:
             import json
 
             cfg = json.load(open(os.path.join(a.dir, "group.json"), encoding="utf-8"))
-            farms = [(f["name"], f.get("region", ""), f["importer"]) for f in cfg["farms"]]
-            files = {f["name"]: [os.path.join(a.dir, x) for x in f.get("files", [])] for f in cfg["farms"]}
-            for line in setup_group(db, cfg["group"], farms, files):
-                print(line)
+            # 그룹 하나({"group","farms"}) 또는 여러 개({"groups": [{"group","farms"}, ...]})
+            for gcfg in cfg.get("groups") or [cfg]:
+                farms = [(f["name"], f.get("region", ""), f["importer"], f.get("since")) for f in gcfg["farms"]]
+                files = {f["name"]: [os.path.join(a.dir, x) for x in f.get("files", [])] for f in gcfg["farms"]}
+                for line in setup_group(db, gcfg["group"], farms, files):
+                    print(line)
             # 계정: {"name","phone","role","farms":[...],"pin_hash"} (평문 비밀번호는 두지 않는다)
             for acc in cfg.get("accounts", []):
                 print(ensure_account(db, acc["name"], acc["phone"], acc.get("role", "farm_owner"),
-                                     acc.get("farms") or [f["name"] for f in cfg["farms"]],
+                                     acc.get("farms") or [f["name"] for g in (cfg.get("groups") or [cfg]) for f in g["farms"]],
                                      pin=acc.get("pin"), pin_hash=acc.get("pin_hash"),
                                      display_aliases=acc.get("display_aliases")))
         elif a.cmd == "purge-virtual":

@@ -2,6 +2,7 @@
 
 /* 생산 통계: 계사별 평소 범위(관리도), 앞으로 8주 생산 예측, 같은 날 들어온 계사끼리 비교.
    사장·관리자·반석이 주 1회 "어느 동이 평소와 다르게 가는가, 앞으로 얼마나 나오나"를 보는 화면. */
+import SimpleBoard from "@/components/dash/SimpleBoard";
 import { useEffect, useMemo, useState } from "react";
 import BandChart from "@/components/viz/BandChart";
 import Columns from "@/components/viz/Columns";
@@ -89,6 +90,8 @@ export default function StatsPage() {
       </header>
       {!d ? <div className="bh-skeleton" style={{ height: 480 }} /> : !d.as_of ? <p className="sh-empty">{t("아직 일일 기록이 없습니다.")}</p> : (
         <>
+          <SimpleBoard board="stats" scope={`farm:${farmId}`} token={session.token} farmId={farmId} blocks={[
+            { key: "summary", title: t("예측 요약"), w: 12, node: (<>
           {kpi && fc && (
             <section className="bh-stats kpi dx-kpi stx-kpi">
               <div className="kpi-cell"><span className="kpi-label">{t("다음 4주 예상 산란")}</span><span className="kpi-row"><strong>{big(kpi.next4)}<small>{t("개")}</small></strong></span>
@@ -101,7 +104,8 @@ export default function StatsPage() {
                 <em>{t("최근 28일, 같은 날 들어온 동끼리")}</em></div>
             </section>
           )}
-
+            </>) },
+            { key: "ranges", title: t("동별 평소 범위"), w: 12, node: (<>
           <section className="panel">
             <div className="panel-head">
               <div>
@@ -139,9 +143,11 @@ export default function StatsPage() {
               </table>
             </div>
           </section>
-
+            </>) },
+            { key: "house", title: t("선택한 동 그래프"), w: 12, node: (<>
           {house && series && sel && <HouseChart house={house} metric={sel.metric} s={series} onMetric={(m) => setSel({ house: house.house_id, metric: m })} status={STATUS} />}
-
+            </>) },
+            { key: "forecast", title: t("앞으로 8주 생산 예측"), w: 12, node: (<>
           {fc && (
             <section className="panel">
               <div className="panel-head">
@@ -193,7 +199,8 @@ export default function StatsPage() {
               )}
             </section>
           )}
-
+            </>) },
+            { key: "siblings", title: t("같은 날 들어온 동끼리 비교"), w: 12, node: (<>
           <section className="panel">
             <div className="panel-head">
               <div>
@@ -236,6 +243,8 @@ export default function StatsPage() {
               </div>
             )}
           </section>
+            </>) },
+          ]} />
         </>
       )}
     </div>

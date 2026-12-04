@@ -248,7 +248,7 @@ export default function UploadPage() {
                 <button type="button" className="btn-primary" onClick={() => input.current?.click()} disabled={!!busy}>
                   {busy ?? t("엑셀 파일 고르기")}
                 </button>
-                <input ref={input} type="file" accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={(e) => pick(e.target.files?.[0])} />
+                <input ref={input} type="file" accept=".xlsx,.xlsm,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden onChange={(e) => pick(e.target.files?.[0])} />
               </section>
             )}
             {preview && (

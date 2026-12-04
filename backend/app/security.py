@@ -175,7 +175,7 @@ def session_user(authorization: str | None = Header(default=None), db: Session =
     return user
 
 
-VIEWER_WRITE_OK = ("/api/auth/", "/api/notifications")
+VIEWER_WRITE_OK = ("/api/auth/", "/api/notifications", "/api/dashboards/")  # 대시보드는 내 화면 배치만 (기본 배치는 라우터에서 막음)
 
 
 def current_user(request: Request, user: User = Depends(session_user)) -> User:

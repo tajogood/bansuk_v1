@@ -4,6 +4,7 @@ sqlalchemy>=2.0
 pydantic>=2.7
 python-multipart>=0.0.9
 openpyxl>=3.1
+xlrd>=2.0  # 예전 엑셀(.xls) 읽기
 cryptography>=42
 pillow>=10
 # 부검 사진 장기 자동 인식 (모델 파일이 있을 때만 씀)
