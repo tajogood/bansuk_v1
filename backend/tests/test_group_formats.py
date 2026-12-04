@@ -9,7 +9,7 @@ import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.db import Base, SessionLocal, engine  # noqa: E402
-from app.importers import nonsan, uiseong  # noqa: E402
+from app.importers import feed_prod_book as uiseong, house_ledger as nonsan  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import DailyRecord, EggShipment, Farm, UserFarm  # noqa: E402
 from app.realfarms import purge_farm, setup_group  # noqa: E402

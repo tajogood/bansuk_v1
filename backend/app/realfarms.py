@@ -3,8 +3,8 @@
   python -m app.realfarms purge-virtual            # '가상농장 …' 지우기 (데모농장은 남김)
   python -m app.realfarms setup-dir data/real      # 폴더의 group.json 대로 그룹·농장을 만들고 엑셀을 넣는다
   python -m app.realfarms setup-group 그룹이름 \\
-      --farm "논산농장:충남 논산:house_ledger" --file 논산=1·2동.xlsx --file 논산=3·4·5동.xlsx \\
-      --farm "의성농장:경북 의성:feed_prod_book" --file 의성=의성.xlsm
+      --farm "가농장:지역:house_ledger" --file 가=파일1.xlsx --file 가=파일2.xlsx \\
+      --farm "나농장:지역:feed_prod_book" --file 나=파일3.xlsm
 
 setup-group 은 여러 번 돌려도 된다: 이미 있는 그룹·농장·계사·계군은 그대로 두고 빠진 것만 만들고,
 일일 기록은 업로드와 같은 길(미리보기 → 반영)로 넣어 바뀐 날만 고친다.
