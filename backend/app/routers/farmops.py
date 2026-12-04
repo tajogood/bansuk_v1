@@ -23,6 +23,7 @@ def require_sales(db: Session, user: User, farm_id: int) -> None:
     if user.role not in ("farm_owner", "farm_manager"):
         raise HTTPException(403, "출하 기록은 농장주나 관리인만 할 수 있습니다")
 from ..services import farmops, stats
+from ..services.vaccines import local_today
 from ..services.records import active_withdrawals
 from ..services.flocks import age_days, current_location, flock_location_at, last_bird_count, relink_records
 
@@ -327,4 +328,15 @@ def get_stats(farm_id: int, days: int = 90, user: User = Depends(current_user), 
     db.commit()
     out["farm"] = {"id": farm.id, "name": farm.name}
     out["can_edit"] = user.role not in ("farm_viewer", "farm_worker")
+    return out
+
+
+@router.get("/farms/{farm_id}/signals")
+def get_signals(farm_id: int, days: int = 14, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """계사×날짜 상태(정상·관찰·주의·긴급·미입력)와 농장 등급·근거·다음 조치."""
+    farm = _farm(db, user, farm_id)
+    e = farmops.economics(db, farm_id)
+    out = stats.farm_signals(db, farm, e.breed, stats.settings_of(e.alert_settings), local_today(),
+                             days=max(7, min(days, 28)))
+    db.commit()
     return out

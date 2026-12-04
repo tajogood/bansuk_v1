@@ -5,14 +5,17 @@
    가운데: 핵심 숫자 한 줄
    아래: 농장 표 (필터, 정렬, 미니 추이). 표에 마우스를 올리면 차트에서 그 농장이 강조된다. */
 import { useEffect, useMemo, useState } from "react";
-import LineChart, { Sparkline } from "./viz/LineChart";
+import LineChart from "./viz/LineChart";
 import OsmMap, { esc } from "./viz/OsmMap";
 import ScopeSwitch from "./ScopeSwitch";
-import { overviewApi, type Overview, type OverviewFarm } from "@/lib/api";
+import { overviewApi, type Overview, type OverviewFarm, type SignalLevel } from "@/lib/api";
+import { LEVEL_LABEL } from "@/lib/status";
 import { useLang, useT } from "@/lib/i18n";
-import { useCountUp, usePref } from "@/lib/usePref";
+import { usePref } from "@/lib/usePref";
 
-type SortKey = "name" | "lay_rate_7d" | "lay_rate_change" | "mortality_7d" | "open_cases";
+type SortKey = "risk" | "name" | "lay_rate_7d" | "lay_rate_change" | "mortality_7d" | "open_cases";
+// 위험 순서: 긴급 → 주의 → 판정 보류(기록 없음) → 관찰 → 정상
+const RISK: Record<SignalLevel, number> = { danger: 4, warn: 3, missing: 2, observe: 1, ok: 0 };
 type Filter = "all" | "attention" | "missing" | "cases";
 
 function daysBetween(a: string, b: string) {
@@ -27,13 +30,14 @@ export default function BansukHome({ token }: { token: string }) {
   const [range, setRange] = usePref("home_range", 90);
   const [d, setD] = useState<Overview | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [sort, setSort] = usePref<{ k: SortKey; desc: boolean }>("home_sort", { k: "lay_rate_change", desc: false });
+  const [sort, setSort] = usePref<{ k: SortKey; desc: boolean }>("home_sort2", { k: "risk", desc: true });
   const [q, setQ] = useState("");
   const [filter, setFilter] = usePref<Filter>("home_filter", "all");
   const [loadedAt, setLoadedAt] = useState<Date | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [hi, setHi] = useState<string | number | null>(null);
   const [pinned, setPinned] = useState<number | null>(null);
+  const [fullY, setFullY] = usePref("home_full_y", false);
 
   const load = (quiet = false) => {
     if (quiet) setRefreshing(true);
@@ -60,15 +64,17 @@ export default function BansukHome({ token }: { token: string }) {
   }, [token, lang, range]);
 
   const missingDays = (f: OverviewFarm) => (d && f.houses ? (f.last_input ? daysBetween(f.last_input, d.today) : 99) : 0);
+  // 주의 필요: 이상 신호(주의·긴급, 계사별 평소 범위 기준), 부검 답변 대기, 밀린 접종, 이틀 넘게 기록 없음
   const needsAttention = (f: OverviewFarm) =>
-    (f.lay_rate_change ?? 0) <= -2 || f.vacc_overdue > 0 || f.cases_awaiting_bansuk > 0 || missingDays(f) >= 2;
+    f.signal.level === "warn" || f.signal.level === "danger" || f.vacc_overdue > 0 || f.cases_awaiting_bansuk > 0 || missingDays(f) >= 2;
 
   const alerts = useMemo<Alert[]>(() => {
     if (!d) return [];
     const out: Alert[] = [];
     for (const f of d.farms) {
-      if ((f.lay_rate_change ?? 0) <= -2)
-        out.push({ farm: f, level: "high", title: t("{farm} 산란율 하락", { farm: f.name }), detail: t("지난주보다 {n}%p 낮음", { n: Math.abs(f.lay_rate_change!) }), href: `/?farm=${f.id}` });
+      // 이상 신호: 농장 운영 화면의 경보와 같은 판정 (계사별 평소 범위)
+      for (const e of f.signal.evidence.filter((e) => e.level === "danger" || e.level === "warn").slice(0, 2))
+        out.push({ farm: f, level: e.level === "danger" ? "high" : "mid", title: `${f.name} ${e.house ?? ""} · ${t(e.title)}`, detail: e.action ? t(e.action) : "", href: `/stats/?farm=${f.id}` });
       if (missingDays(f) >= 2)
         out.push({ farm: f, level: "mid", title: t("{farm} {n}일째 입력 없음", { farm: f.name, n: missingDays(f) }), detail: t("마지막 입력 {d}", { d: f.last_input ?? "-" }), href: `/?farm=${f.id}` });
     }
@@ -89,7 +95,10 @@ export default function BansukHome({ token }: { token: string }) {
       if (filter === "cases") return f.open_cases > 0;
       return true;
     });
-    const v = (f: OverviewFarm) => (sort.k === "name" ? f.name : ((f[sort.k] as number | null) ?? (sort.desc ? -1e9 : 1e9)));
+    const v = (f: OverviewFarm) =>
+      sort.k === "name" ? f.name
+      : sort.k === "risk" ? RISK[f.signal.level] * 100 + (f.cases_awaiting_bansuk ? 10 : 0) + (f.vacc_overdue ? 5 : 0) + Math.min(9, missingDays(f))
+      : ((f[sort.k] as number | null) ?? (sort.desc ? -1e9 : 1e9));
     return [...list].sort((a, b) => {
       const x = v(a), y = v(b);
       const c = typeof x === "string" ? x.localeCompare(y as string, "ko") : (x as number) - (y as number);
@@ -98,11 +107,6 @@ export default function BansukHome({ token }: { token: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [d, q, sort, filter]);
 
-  // 요약 숫자 (처음 나타날 때 한 번 올라가는 효과)
-  const activeFarms = d ? d.farms.filter((f) => f.houses > 0) : [];
-  const lay7 = activeFarms.map((f) => f.lay_rate_7d).filter((x): x is number => x !== null);
-  const cuLay = useCountUp(d ? (lay7.length ? lay7.reduce((a, b) => a + b, 0) / lay7.length : null) : null);
-  const cuDeaths = useCountUp(d ? activeFarms.reduce((a, f) => a + f.mortality_7d, 0) : null);
 
   if (err && !d) return <div className="bh"><p className="bh-err">{err}</p></div>;
   if (!d)
@@ -118,16 +122,15 @@ export default function BansukHome({ token }: { token: string }) {
     );
 
   const active = d.farms.filter((f) => f.houses > 0);
-  const lays = active.map((f) => f.lay_rate_7d).filter((x): x is number => x !== null);
-  const avgLay = lays.length ? lays.reduce((a, b) => a + b, 0) / lays.length : null;
-  const chg = active.map((f) => f.lay_rate_change).filter((x): x is number => x !== null);
-  const avgChg = chg.length ? chg.reduce((a, b) => a + b, 0) / chg.length : null;
   const overdue = d.todo.vaccinations.filter((v) => v.status === "overdue").length;
   const totalHouses = active.reduce((a, f) => a + f.houses, 0);
   const enteredHouses = active.reduce((a, f) => a + f.entered_today, 0);
-  const deaths = active.reduce((a, f) => a + f.mortality_7d, 0);
+  const hot = active.filter((f) => f.signal.level === "danger" || f.signal.level === "warn");
+  const lvCount = (lv: SignalLevel) => active.filter((f) => f.signal.level === lv).length;
 
-  const chartSeries = active.map((f) => ({ id: f.id, name: f.name, values: f.series }));
+  // 농장 색은 농장 번호로 고정한다 (목록이 바뀌어도 같은 농장은 같은 색)
+  const farmColor = (f: OverviewFarm) => `var(--bs-c${f.id % 8})`;
+  const chartSeries = active.map((f) => ({ id: f.id, name: f.name, values: f.series, color: farmColor(f) }));
   // 최근 2주 농장별 산란율: 최근 14일 평균과 그 전 14일 평균
   const avg = (xs: (number | null)[]) => {
     const v = xs.filter((x): x is number => x !== null);
@@ -143,6 +146,8 @@ export default function BansukHome({ token }: { token: string }) {
   const allVals = chartSeries.flatMap((s) => s.values).filter((v): v is number => v !== null).sort((a, b) => a - b);
   const yFloor = allVals.length ? Math.max(0, Math.floor((allVals[Math.floor(allVals.length * 0.05)] - 6) / 5) * 5) : undefined;
   const focus = pinned ?? hi;
+  // 눈금 아래로 잘린 값이 있으면 알려 준다 (낮은 이상값이 숨지 않도록)
+  const clipped = !fullY && yFloor !== undefined ? allVals.filter((v) => v < yFloor).length : 0;
   const counts: Record<Filter, number> = {
     all: d.farms.length,
     attention: d.farms.filter(needsAttention).length,
@@ -189,19 +194,19 @@ export default function BansukHome({ token }: { token: string }) {
 
       <section className="bh-stats" aria-label={t("요약")}>
         <div>
-          <span>{t("평균 산란율 7일")}</span>
-          <strong>{avgLay !== null && cuLay !== null ? cuLay.toFixed(1) : "–"}<small>%</small></strong>
-          {avgChg !== null && <em className={avgChg < 0 ? "down" : "up"}>{avgChg > 0 ? "+" : ""}{avgChg.toFixed(1)}%p {t("지난주 대비")}</em>}
+          <span>{t("담당 농장")}</span>
+          <strong>{active.length}<small>{t("곳")}</small></strong>
+          <em>{t("계사 {n}동", { n: totalHouses })}</em>
+        </div>
+        <div className={hot.length ? "is-alert" : ""}>
+          <span>{t("긴급·주의 농장")}</span>
+          <strong>{hot.length}<small>{t("곳")}</small></strong>
+          <em>{t("관찰 {a} · 판정 보류 {b}", { a: lvCount("observe"), b: lvCount("missing") })}</em>
         </div>
         <div>
           <span>{t("오늘 입력")}</span>
           <strong>{enteredHouses}<small>/{totalHouses}{t("동")}</small></strong>
           <div className="meter"><i style={{ width: `${totalHouses ? (enteredHouses / totalHouses) * 100 : 0}%` }} /></div>
-        </div>
-        <div>
-          <span>{t("7일 폐사")}</span>
-          <strong>{Math.round(cuDeaths ?? deaths).toLocaleString()}<small>{t("수")}</small></strong>
-          <em>{t("계군 있는 농장 {n}곳", { n: active.length })}</em>
         </div>
         <div className={d.todo.cases.length ? "is-alert" : ""}>
           <span>{t("부검 답변 대기")}</span>
@@ -231,9 +236,15 @@ export default function BansukHome({ token }: { token: string }) {
               ))}
             </div>
           </div>
-          <LineChart dates={d.dates} series={chartSeries} highlight={focus} onHighlight={pinned === null ? setHi : undefined} height={340} unit="%" yMin={yFloor} label={t("농장별 산란율 추이")} />
+          <LineChart dates={d.dates} series={chartSeries} highlight={focus} onHighlight={pinned === null ? setHi : undefined} height={340} unit="%" yMin={fullY ? 0 : yFloor} label={t("농장별 산란율 추이")} />
+          <p className="muted-s bh-yaxis">
+            {clipped > 0 && <span>{t("눈금 아래 값 {n}개는 잘려 보입니다.", { n: clipped })} </span>}
+            <button type="button" className="link-s" onClick={() => setFullY(!fullY)} aria-pressed={fullY}>
+              {fullY ? t("확대해서 보기") : t("전체 범위 보기 (0%부터)")}
+            </button>
+          </p>
           <div className="legend">
-            {active.map((f, i) => (
+            {active.map((f) => (
               <button
                 key={f.id}
                 type="button"
@@ -243,7 +254,7 @@ export default function BansukHome({ token }: { token: string }) {
                 onClick={() => setPinned((p) => (p === f.id ? null : f.id))}
                 aria-pressed={pinned === f.id}
               >
-                <i style={{ background: `var(--bs-c${i % 8})` }} />
+                <i style={{ background: farmColor(f) }} />
                 {f.name}
               </button>
             ))}
@@ -294,7 +305,7 @@ export default function BansukHome({ token }: { token: string }) {
         <section className="panel bh-map">
           <div className="panel-head">
             <h2>{t("농장 위치")}</h2>
-            <span className="muted-s">{t("빨강 주의, 노랑 오늘 미입력")}</span>
+            <span className="muted-s">{t("빨강 긴급, 주황 주의, 회색 판정 보류")}</span>
           </div>
           <OsmMap
             height={250}
@@ -313,9 +324,9 @@ export default function BansukHome({ token }: { token: string }) {
                   lng: f.lng as number,
                   approx: f.approx,
                   radius: f.houses ? 6 + Math.min(6, f.houses * 1.5) : 5,
-                  color: !f.houses ? "#9aa8a0" : att ? "#e0442f" : miss ? "#f0b400" : "#2f9a6a",
+                  color: !f.houses ? "#94a3b8" : f.signal.level === "danger" ? "#b91c1c" : f.signal.level === "warn" || att ? "#c2410c" : f.signal.level === "missing" || miss ? "#94a3b8" : f.signal.level === "observe" ? "#a16207" : "#15803d",
                   tooltip:
-                    `<strong>${esc(f.name)}</strong><span>${esc(f.region ?? "")}</span>` +
+                    `<strong>${esc(f.name)}</strong><span>${esc(f.region ?? "")} · ${esc(t(LEVEL_LABEL[f.signal.level]))}</span>` +
                     (f.lay_rate_7d !== null ? `<span>${esc(t("산란율 7일"))} ${f.lay_rate_7d.toFixed(1)}%</span>` : "") +
                     (f.houses ? `<span>${esc(t("오늘 입력"))} ${f.entered_today}/${f.houses}</span>` : `<span>${esc(t("계군 없음"))}</span>`),
                 };
@@ -364,13 +375,15 @@ export default function BansukHome({ token }: { token: string }) {
           </div>
           <input className="field-search" placeholder={t("농장·지역 검색")} value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
+        <div className="bh-tscroll">
         <table className="dt">
           <thead>
             <tr>
               {th("name", t("농장"))}
-              <th>{t("지역")}</th>
+              {th("risk", t("상태"))}
+              <th>{t("근거")}</th>
+              <th>{t("다음 조치")}</th>
               <th>{t("오늘 입력")}</th>
-              <th>{t("추이")}</th>
               {th("lay_rate_7d", t("산란율 7일"), true)}
               {th("lay_rate_change", t("지난주 대비"), true)}
               {th("mortality_7d", t("폐사 7일"), true)}
@@ -382,7 +395,7 @@ export default function BansukHome({ token }: { token: string }) {
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={10} className="empty-row">{t("조건에 맞는 농장이 없습니다")}</td>
+                <td colSpan={11} className="empty-row">{t("조건에 맞는 농장이 없습니다")}</td>
               </tr>
             )}
             {rows.map((f) => {
@@ -399,8 +412,23 @@ export default function BansukHome({ token }: { token: string }) {
                     <a href={`/?farm=${f.id}`} className="farm-link" onClick={(e) => e.stopPropagation()}>
                       {f.name}
                     </a>
+                    {f.region && <small className="bh-region">{f.region}</small>}
                   </td>
-                  <td className="muted-c">{f.region ?? ""}</td>
+                  <td>
+                    <span className={`st-pill is-${f.signal.level}`}>{t(LEVEL_LABEL[f.signal.level])}</span>
+                    {f.signal.level === "missing" && f.signal.stale_days != null && f.signal.stale_days > 0 && (
+                      <small className="bh-region">{t("{n}일째 기록 없음", { n: f.signal.stale_days })}</small>
+                    )}
+                  </td>
+                  <td className="bh-evid">
+                    {f.signal.evidence.length ? (
+                      <>
+                        <span>{f.signal.evidence[0].house} {t(f.signal.evidence[0].title)}</span>
+                        {f.signal.evidence.length > 1 && <small>{t("외 {n}건", { n: f.signal.evidence.length - 1 })}</small>}
+                      </>
+                    ) : <span className="muted-c">{f.signal.level === "missing" ? t("판정 보류") : t("평소 범위 안")}</span>}
+                  </td>
+                  <td className="bh-next">{f.signal.action ? <a href={f.signal.level === "missing" ? `/?farm=${f.id}` : `/stats/?farm=${f.id}`} onClick={(e) => e.stopPropagation()}>{t(f.signal.action)}</a> : <span className="muted-c">–</span>}</td>
                   <td>
                     {f.houses ? (
                       <span className="bs-entry">
@@ -415,7 +443,6 @@ export default function BansukHome({ token }: { token: string }) {
                       <span className="muted-c">{t("계군 없음")}</span>
                     )}
                   </td>
-                  <td>{f.houses ? <Sparkline values={f.series.slice(-30)} color={(f.lay_rate_change ?? 0) <= -2 ? "var(--bs-bad)" : "var(--bs-barn)"} /> : null}</td>
                   <td className="num strong">{f.lay_rate_7d !== null ? `${f.lay_rate_7d.toFixed(1)}%` : "–"}</td>
                   <td className="num">
                     {f.lay_rate_change === null ? "–" : (
@@ -435,6 +462,7 @@ export default function BansukHome({ token }: { token: string }) {
             })}
           </tbody>
         </table>
+        </div>
       </section>
     </div>
   );

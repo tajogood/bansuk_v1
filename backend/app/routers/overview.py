@@ -71,6 +71,17 @@ def overview(days: int = 90, user: User = Depends(_bansuk), db: Session = Depend
         vals = [_lay(by_day[d]) if d in by_day else None for d in dates]
         series[f.id] = [v if v is not None and 0 < v <= 100 else None for v in vals]  # 육성기(0%)는 빼서 눈금이 눌리지 않게
 
+    # 이상 신호: 계사별 평소 범위로 본 농장 등급·근거·다음 조치 (services.stats)
+    from ..services import farmops as _fo, stats as _st
+
+    def _signal(f: Farm) -> dict:
+        e = _fo.economics(db, f.id)
+        s = _st.farm_signals(db, f, e.breed, _st.settings_of(e.alert_settings), today)
+        return {"level": s["level"], "stale_days": s["stale_days"], "as_of": s["as_of"], "action": s["action"],
+                "counts": s["counts"],
+                "evidence": [{"level": a["level"], "house": a["house"], "kind": a["kind"], "title": a["title"],
+                              "action": _st.NEXT_ACTION.get(a["kind"])} for a in s["evidence"][:3]]}
+
     rows = []
     for f in farms:
         houses = [h for h in db.query(House).filter(House.farm_id == f.id, House.active.is_(True))]
@@ -98,6 +109,7 @@ def overview(days: int = 90, user: User = Depends(_bansuk), db: Session = Depend
                 "vacc_overdue": sum(1 for v in fv if v["status"] == "overdue"),
                 "vacc_week": sum(1 for v in fv if v["status"] != "overdue"),
                 "series": series[f.id],
+                "signal": _signal(f),
                 **(lambda pt: {"lat": pt[0], "lng": pt[1], "approx": pt[2]} if pt else {"lat": None, "lng": None, "approx": True})(farm_point(f)),
             }
         )

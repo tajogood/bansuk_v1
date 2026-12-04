@@ -535,6 +535,14 @@ export type OverviewFarm = {
   lay_rate_7d: number | null; lay_rate_change: number | null; mortality_7d: number; open_cases: number;
   cases_awaiting_bansuk: number; vacc_overdue: number; vacc_week: number; series: (number | null)[];
   lat: number | null; lng: number | null; approx: boolean;
+  signal: FarmSignal;
+};
+/* 이상 신호 등급: 정상·관찰·주의·긴급, 기록이 없으면 판정 보류(missing) */
+export type SignalLevel = "ok" | "observe" | "warn" | "danger" | "missing";
+export type FarmSignal = {
+  level: SignalLevel; stale_days: number | null; as_of: string | null; action: string | null;
+  counts: Partial<Record<SignalLevel, number>>;
+  evidence: { level: string; house: string | null; kind: string; title: string; action?: string | null }[];
 };
 export type Overview = {
   today: string;
@@ -751,7 +759,8 @@ export type AlertPreview = Record<StatMetric, { alerts: number; house_days: numb
 export type AlertSettingsPayload = { settings: AlertSettings; defaults: AlertSettings; preview: AlertPreview | null; preview_days: number; as_of: string | null; labels: Record<StatMetric, string> };
 export type StatPoint = { date: string; value: number; expected?: number | null; lo?: number; hi?: number; z?: number; flag?: "warn" | "danger" | "drift"; drift_gap?: number; drift_since?: string | null };
 export type StatSeries = { label: string; unit: string; status: "ok" | "warn" | "danger" | "drift" | "fixed" | "learning" | "none" | "off"; sigma: number | null; mode: AlertMode; points: StatPoint[]; flags: number };
-export type StatHouse = { house_id: number; house: string; kind: string; flock: string | null; age_weeks: number; birds: number | null; metrics: Partial<Record<StatMetric, StatSeries>>; alerts: { level: string; kind: string; title: string; detail: string }[] };
+export type StatEvent = { date: string; end?: string; kind: "vacc" | "med" | "move"; label: string };
+export type StatHouse = { house_id: number; house: string; kind: string; events: StatEvent[]; flock: string | null; age_weeks: number; birds: number | null; metrics: Partial<Record<StatMetric, StatSeries>>; alerts: { level: string; kind: string; title: string; detail: string }[] };
 export type StatForecast = { week_starts: string[]; total: number[]; history_starts: string[]; history: number[]; houses: { house: string; house_id: number; weeks: number[]; last_week: number; age_weeks: number; onset: boolean }[]; checks: { origin: string; predicted: number; actual: number; error_pct: number; houses: number }[]; mape: number | null; last_week_total: number };
 export type StatSiblingRow = { house: string; house_id: number; lay: number | null; lay_vs_std: number | null; feed_g: number | null; water_ml: number | null; mort28_pct: number | null; loss_pct: number | null; birds: number | null };
 export type StatSiblings = { placed_on: string; age_weeks: number; houses: StatSiblingRow[]; flags: { house: string; key: string; text: string }[] };
@@ -765,3 +774,10 @@ export const statsApi = {
   saveAlerts: (t: string, farmId: number, body: AlertSettings) =>
     request<AlertSettingsPayload>(`/api/farms/${farmId}/alert-settings`, { method: "PUT", body: JSON.stringify(body) }, t),
 };
+
+export type SignalCell = { date: string; level: SignalLevel; why?: string[] | null };
+export type FarmSignals = FarmSignal & {
+  dates: string[];
+  houses: { house_id: number; house: string; kind: string; age_weeks: number; birds: number | null; last_record: string | null; entered_today: boolean; level: SignalLevel; cells: SignalCell[] }[];
+};
+export const signalsApi = { get: (t: string, farmId: number, days = 14) => request<FarmSignals>(`/api/farms/${farmId}/signals?days=${days}`, {}, t) };

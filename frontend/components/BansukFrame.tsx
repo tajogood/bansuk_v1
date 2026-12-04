@@ -12,6 +12,7 @@ import { useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
 import { getViewMode, setViewMode, type ViewMode } from "@/lib/viewMode";
 import "../app/bansuk.css";
+import "../app/theme.css";
 
 const BANSUK = new Set(["bansuk_vet", "bansuk_staff", "admin"]);
 const ROLE: Record<string, string> = { admin: "반석 관리자", bansuk_vet: "수의사", bansuk_staff: "반석 연구원" };
@@ -113,6 +114,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
   const [path, setPath] = useState("");
   const [pal, setPal] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [mini, setMini] = useState(false);
   const [view, setView] = useState<ViewMode>("mobile");
   useEffect(() => {
     const sync = () => setView(getViewMode());
@@ -125,6 +127,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
       const saved = localStorage.getItem("bansuk_theme");
       if (saved === "light" || saved === "dark") setTheme(saved);
       else if (window.matchMedia?.("(prefers-color-scheme: dark)").matches) setTheme("dark");
+      setMini(localStorage.getItem("bansuk_side") === "mini");
     } catch {
       /* 무시 */
     }
@@ -158,11 +161,14 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
   const on = !!s && !s.user.must_change_pin && (isBansuk || farmPc);
   useEffect(() => {
     document.body.classList.toggle("bs-on", on);
+    // 역할별 테마: 반석은 네이비·틸, 농장은 포레스트 그린 (상태 색의 뜻은 같다)
+    document.body.classList.toggle("bs-role-bansuk", on && isBansuk);
+    document.body.classList.toggle("bs-role-farm", on && !isBansuk);
     // 어두운 테마는 반석 화면에서만 (농장주·로그인 화면은 항상 밝게)
     if (on && theme === "dark") document.documentElement.dataset.theme = "dark";
     else delete document.documentElement.dataset.theme;
     window.dispatchEvent(new Event("bansuk-theme"));
-  }, [on, theme]);
+  }, [on, theme, isBansuk]);
   const toggleTheme = () => {
     const next = theme === "dark" ? "light" : "dark";
     setTheme(next);
@@ -224,10 +230,25 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
   const active = (href: string) =>
     href === "/" || (href.startsWith("/?farm=") && !href.includes("mode=")) ? path === "/" || (path.startsWith("/?") && !path.includes("mode=input")) : href.startsWith("/?") ? path === href : path.startsWith(href.split("?")[0]);
   const groups = [...new Set(items.map((i) => i.group))];
+  const toggleMini = () => {
+    const next = !mini;
+    setMini(next);
+    try {
+      localStorage.setItem("bansuk_side", next ? "mini" : "full");
+    } catch {
+      /* 무시 */
+    }
+  };
 
   return (
-    <div className="bs-app">
+    <div className={`bs-app${mini ? " is-mini" : ""}`}>
       <aside className="bs-side">
+        <button type="button" className="bs-collapse" onClick={toggleMini} aria-expanded={!mini}
+          aria-label={mini ? t("메뉴 펼치기") : t("메뉴 접기")} title={mini ? t("메뉴 펼치기") : t("메뉴 접기")}>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M15 6l-6 6 6 6" />
+          </svg>
+        </button>
         <a className="bs-brand" href="/">
           <span className="bs-mark" aria-hidden>
             <svg viewBox="0 0 32 32" width="32" height="32">
@@ -264,9 +285,10 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
               {items
                 .filter((i) => i.group === g)
                 .map((i) => (
-                  <a key={i.href} href={i.href} className={active(i.href) ? "is-on" : ""} aria-current={active(i.href) ? "page" : undefined}>
+                  <a key={i.href} href={i.href} className={active(i.href) ? "is-on" : ""} aria-current={active(i.href) ? "page" : undefined}
+                    title={mini ? i.label : undefined} aria-label={mini ? i.label : undefined}>
                     <Icon name={i.icon} />
-                    {i.label}
+                    <span className="bs-label">{i.label}</span>
                   </a>
                 ))}
             </div>
@@ -275,7 +297,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
         {farmPc && (
           <button type="button" className="bs-viewbtn" onClick={() => setViewMode("mobile")}>
             <Icon name="phone" />
-            {t("모바일 화면으로 보기")}
+            <span>{t("모바일 화면으로 보기")}</span>
           </button>
         )}
         <div className="bs-user">

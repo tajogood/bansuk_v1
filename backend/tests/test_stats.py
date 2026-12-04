@@ -160,3 +160,30 @@ def test_alert_settings_permissions_and_preview(client):
     assert total(hi) >= total(lo) >= 2  # 마지막 날 급락·폐사는 둔감하게도 잡힌다
     # 미리보기는 저장하지 않는다
     assert client.get(f"/api/farms/{fid}/alert-settings", headers=h).json()["settings"]["sensitivity"] == "normal"
+
+
+def test_signals_heatmap_and_overview(client):
+    fid = client.farm_id
+    s = client.get(f"/api/farms/{fid}/signals?days=14", headers=_h(client, "01000000000")).json()
+    assert len(s["dates"]) == 14 and s["stale_days"] == 1
+    h1 = next(h for h in s["houses"] if h["house"] == "1동")
+    assert h1["level"] == "danger" and h1["cells"][-2]["level"] == "danger"  # 어제(마지막 기록) 급락·폐사
+    assert h1["cells"][-1]["level"] == "missing"  # 오늘은 아직 기록 없음
+    assert any("폐사" in w for w in h1["cells"][-2]["why"])
+    assert s["level"] == "danger" and s["action"]
+    assert s["evidence"][0]["level"] == "danger"
+    # 남의 농장은 볼 수 없다
+    assert client.get(f"/api/farms/{fid}/signals", headers=_h(client, "01000000002")).status_code == 403
+
+    # 반석 홈: 농장마다 같은 판정이 붙는다
+    from app.db import SessionLocal
+    from tests.helpers import make_user
+
+    db = SessionLocal()
+    db.add(make_user("수의사", "01000000009", "bansuk_vet"))
+    db.commit()
+    db.close()
+    ov = client.get("/api/bansuk/overview", headers=_h(client, "01000000009")).json()
+    row = next(f for f in ov["farms"] if f["id"] == fid)
+    assert row["signal"]["level"] == "danger"
+    assert row["signal"]["evidence"][0]["action"]

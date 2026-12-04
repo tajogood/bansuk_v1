@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Dashboard from "./Dashboard";
 import HomeCases from "./HomeCases";
 import UpcomingVaccinations from "./UpcomingVaccinations";
+import HouseSignalMap from "./HouseSignalMap";
 import LineChart, { Sparkline } from "./viz/LineChart";
 import ScopeSwitch from "./ScopeSwitch";
 import { BriefingPanel, FeedStockPanel, MoneyPanel, useBriefing } from "./FarmBriefing";
@@ -57,7 +58,9 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
     return hs.map((h) => {
       const vals: (number | null)[] = dates.map(() => null);
       for (const r of recs) if (r.house_id === h.house.id && idx.has(r.date)) vals[idx.get(r.date)!] = dayValue(r, metric);
-      return { id: h.house.id, name: h.house.name, values: vals };
+      // 동 색은 농장 전체 동 순서로 고정한다 (지표를 바꿔 동 목록이 달라져도 같은 동은 같은 색)
+      const ci = Math.max(0, allHouses.findIndex((x) => x.house.id === h.house.id));
+      return { id: h.house.id, name: h.house.name, values: vals, color: `var(--bs-c${ci % 8})` };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recs, dates, day, metric]);
@@ -173,6 +176,8 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
         })}
       </section>
 
+      <HouseSignalMap token={token} farmId={farmId} who={who === "farm" ? "farm" : "bansuk"} canInput={who === "farm" && myRole !== "farm_viewer"} />
+
       <div className="bh-top">
         <section className="panel bh-chart">
           <div className="panel-head">
@@ -201,7 +206,7 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
             <div className="bh-skeleton" style={{ height: 400 }} />
           )}
           <div className="legend">
-            {series.map((s, i) => (
+            {series.map((s) => (
               <button
                 key={s.id}
                 type="button"
@@ -209,7 +214,7 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
                 onMouseEnter={() => setHi(s.id)}
                 onMouseLeave={() => setHi(null)}
               >
-                <i style={{ background: `var(--bs-c${i % 8})` }} />
+                <i style={{ background: s.color }} />
                 {s.name}
               </button>
             ))}

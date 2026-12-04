@@ -1,0 +1,198 @@
+/* ==========================================================================
+   역할별 테마와 상태 색 (bansuk.css 위에 마지막으로 얹는다)
+
+   - 같은 제품, 다른 업무: 반석(질병관리·컨설팅)은 네이비·틸, 농장은 포레스트 그린.
+     바뀌는 것은 메뉴 띠와 강조색뿐이고, 상태 색의 뜻은 두 역할이 똑같다.
+   - 상태는 여섯 단계: 정상 · 관찰 · 주의 · 긴급 · 정보 · 미입력.
+     미입력은 '정상'이 아니라 '판정 보류'다. 색만으로 구분하지 않고 항상 글자를 같이 쓴다.
+   ========================================================================== */
+:root {
+  --st-ok: #15803d;      --st-ok-soft: #e7f5ec;
+  --st-observe: #a16207; --st-observe-soft: #fdf4d7;
+  --st-warn: #c2410c;    --st-warn-soft: #fdeee4;
+  --st-danger: #b91c1c;  --st-danger-soft: #fde8e8;
+  --st-info: #1d4ed8;    --st-info-soft: #e8eefc;
+  --st-missing: #64748b; --st-missing-soft: #eef1f5;
+  --bs-side-w: 232px;
+  --bs-side-mini: 68px;
+}
+html[data-theme="dark"] {
+  --st-ok: #4ade80;      --st-ok-soft: rgba(74, 222, 128, 0.14);
+  --st-observe: #facc15; --st-observe-soft: rgba(250, 204, 21, 0.14);
+  --st-warn: #fdba74;    --st-warn-soft: rgba(253, 186, 116, 0.15);
+  --st-danger: #f87171;  --st-danger-soft: rgba(248, 113, 113, 0.16);
+  --st-info: #60a5fa;    --st-info-soft: rgba(96, 165, 250, 0.15);
+  --st-missing: #94a3b8; --st-missing-soft: rgba(148, 163, 184, 0.14);
+}
+
+/* ---------- 공통 바탕: 밝고 차가운 회색, 흰 면, 1px 경계 ---------- */
+body.bs-on {
+  --bs-canvas: #f4f6f8;
+  --bs-canvas-paint: #f4f6f8;
+  --bs-line: #dfe5eb;
+  --bs-line-2: #edf1f4;
+  --bs-hover: #f5f7f9;
+}
+html[data-theme="dark"] body.bs-on {
+  --bs-canvas: #101820;
+  --bs-canvas-paint: #101820;
+  --bs-surface: #192630;
+  --bs-surface-solid: #192630;
+  --bs-line: #2c3b48;
+  --bs-line-2: #22313c;
+  --bs-hover: #1e2c37;
+  --bs-ink: #f1f5f9;
+  --bs-ink-2: #cbd5e1;
+  --bs-ink-3: #94a3b8;
+}
+
+/* ---------- 반석: 네이비 메뉴 띠 + 틸 강조 ---------- */
+body.bs-on.bs-role-bansuk {
+  --bs-side-paint: #142b36;
+  --bs-barn-deep: #142b36;
+  --bs-barn: #087f73;
+  --bs-barn-soft: #e0f1ee;
+  --bs-focus: #087f73;
+  --bs-ink: #172b36;
+  --bs-ink-2: #475569;
+  --bs-ink-3: #64748b;
+  --bs-c0: #087f73;
+}
+html[data-theme="dark"] body.bs-on.bs-role-bansuk {
+  --bs-side-paint: #0b141c;
+  --bs-barn-deep: #0b141c;
+  --bs-barn: #38c6ad;
+  --bs-barn-soft: rgba(56, 198, 173, 0.14);
+  --bs-focus: #38c6ad;
+  --bs-ink: #f1f5f9;
+  --bs-ink-2: #cbd5e1;
+  --bs-ink-3: #94a3b8;
+  --bs-c0: #38c6ad;
+}
+body.bs-role-bansuk .bs-brand small,
+body.bs-role-bansuk .bs-user-id small { color: #8ea6b4; }
+body.bs-role-bansuk .bs-group p { color: #7d97a6; }
+body.bs-role-bansuk .bs-group a { color: #c5d3db; }
+body.bs-role-bansuk .bs-find { color: #a9bcc7; }
+body.bs-role-bansuk .bs-avatar { background: #24414f; color: #e6eef2; }
+body.bs-role-bansuk .bs-group a.is-on { background: #087f73; color: #fff; }
+body.bs-role-bansuk .bs-group a.is-on svg { color: #fff; }
+body.bs-role-bansuk .bs-group a.is-on::before { display: none; }
+
+/* ---------- 농장: 포레스트 그린 메뉴 띠 ---------- */
+body.bs-on.bs-role-farm {
+  --bs-side-paint: #143d2d;
+  --bs-barn-deep: #143d2d;
+  --bs-barn: #17614a;
+}
+html[data-theme="dark"] body.bs-on.bs-role-farm { --bs-side-paint: #0a1512; --bs-barn-deep: #0a1512; }
+
+/* ---------- 상태 알약: 어느 화면에서나 같은 뜻 ---------- */
+.st-pill {
+  display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+  padding: 2px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 700; line-height: 1.5;
+  background: var(--st-missing-soft); color: var(--st-missing);
+}
+.st-pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.st-pill.is-ok { background: var(--st-ok-soft); color: var(--st-ok); }
+.st-pill.is-observe { background: var(--st-observe-soft); color: var(--st-observe); }
+.st-pill.is-warn { background: var(--st-warn-soft); color: var(--st-warn); }
+.st-pill.is-danger { background: var(--st-danger-soft); color: var(--st-danger); }
+.st-pill.is-info { background: var(--st-info-soft); color: var(--st-info); }
+.st-pill.is-missing { background: var(--st-missing-soft); color: var(--st-missing); }
+.st-pill.is-missing::before { background: transparent; border: 1.5px solid currentColor; width: 5px; height: 5px; }
+
+/* ---------- 접이식 메뉴 (PC 232px ↔ 68px) ---------- */
+.bs-app { grid-template-columns: var(--bs-side-w) minmax(0, 1fr); transition: grid-template-columns 0.18s ease; }
+.bs-app.is-mini { grid-template-columns: var(--bs-side-mini) minmax(0, 1fr); }
+@media (prefers-reduced-motion: reduce) { .bs-app { transition: none; } }
+.bs-collapse {
+  display: flex; align-items: center; justify-content: center; align-self: flex-end;
+  width: 30px; height: 30px; margin: -6px -2px 2px 0; padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.1); border-radius: var(--bs-r-ctl);
+  background: transparent; color: rgba(255, 255, 255, 0.72); cursor: pointer;
+}
+.bs-collapse:hover { color: #fff; background: rgba(255, 255, 255, 0.06); }
+.bs-collapse svg { transition: transform 0.18s ease; }
+.is-mini .bs-collapse { align-self: center; margin: 0 0 4px; }
+.is-mini .bs-collapse svg { transform: rotate(180deg); }
+.is-mini .bs-side { padding-left: 10px; padding-right: 10px; overflow: visible; }
+.is-mini .bs-brand { justify-content: center; padding-left: 0; padding-right: 0; }
+.is-mini .bs-brand > span:not(.bs-mark),
+.is-mini .bs-group p,
+.is-mini .bs-label,
+.is-mini .bs-farmpick,
+.is-mini .bs-user-id,
+.is-mini .bs-user-tools,
+.is-mini .bs-find kbd,
+.is-mini .bs-viewbtn span { display: none; }
+.is-mini .bs-find { font-size: 0; justify-content: center; gap: 0; padding-left: 0; padding-right: 0; }
+.is-mini .bs-find svg { width: 18px; height: 18px; }
+.is-mini .bs-group a { justify-content: center; padding-left: 0; padding-right: 0; }
+.is-mini .bs-group a svg { width: 20px; height: 20px; }
+.is-mini .bs-group { gap: 2px; }
+.is-mini .bs-nav { gap: 8px; }
+.is-mini .bs-group + .bs-group { border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 8px; }
+.is-mini .bs-user { justify-content: center; padding-left: 0; padding-right: 0; flex-wrap: wrap; gap: 8px; }
+.is-mini .bs-viewbtn { justify-content: center; font-size: 0; }
+@media (max-width: 900px) {
+  .bs-app, .bs-app.is-mini { grid-template-columns: minmax(0, 1fr); }
+  .bs-collapse { display: none; }
+}
+
+/* ---------- 반석 홈: 농장 표의 상태·근거·다음 조치 ---------- */
+.bh-farms .bh-region { display: block; margin-top: 2px; font-size: 12px; color: var(--bs-ink-3); font-weight: 400; }
+.bh-evid { max-width: 280px; white-space: normal; line-height: 1.35; }
+.bh-evid span { font-size: 13.5px; }
+.bh-evid small { display: block; color: var(--bs-ink-3); font-size: 12px; }
+.bh-next { white-space: nowrap; font-size: 13.5px; }
+.bh-next a { color: var(--bs-barn); font-weight: 600; text-decoration: none; }
+.bh-next a:hover { text-decoration: underline; }
+
+/* ---------- 계사별 상태 히트맵 ---------- */
+.hsm .panel-head { align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.hsm-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 4px 0 0; padding: 0; list-style: none; font-size: 12.5px; color: var(--bs-ink-2); }
+.hsm-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.hsm-legend .hsm-c { width: 14px; height: 14px; }
+.hsm-wrap { overflow-x: auto; }
+.hsm-t { border-collapse: separate; border-spacing: 3px 4px; font-size: 13px; min-width: 100%; }
+.hsm-t thead th { font-size: 11.5px; font-weight: 600; color: var(--bs-ink-3); text-align: center; padding: 0 0 2px; white-space: nowrap; }
+.hsm-t thead th:first-child { text-align: left; }
+.hsm-t thead th.is-today { color: var(--bs-ink); }
+.hsm-t tbody th { text-align: left; white-space: nowrap; padding-right: 10px; font-weight: 400; }
+.hsm-t tbody th b { font-weight: 700; margin-right: 6px; }
+.hsm-t tbody th small { color: var(--bs-ink-3); font-size: 12px; }
+.hsm-t td { padding: 0; text-align: center; }
+.hsm-c {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 100%; min-width: 26px; height: 24px; border-radius: 5px;
+  font-size: 12px; font-weight: 800; color: #fff;
+  background: var(--st-ok-soft); box-shadow: inset 0 0 0 1px rgba(21, 128, 61, 0.18);
+}
+.hsm-c.is-observe { background: #f6d77a; box-shadow: none; }
+.hsm-c.is-warn { background: #f59e66; box-shadow: none; }
+.hsm-c.is-danger { background: var(--st-danger); box-shadow: none; }
+.hsm-c.is-missing { background: transparent; box-shadow: inset 0 0 0 1.5px var(--bs-line); background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--bs-line-2) 4px 6px); }
+html[data-theme="dark"] .hsm-c.is-observe { background: #a17d12; }
+html[data-theme="dark"] .hsm-c.is-warn { background: #b4552a; }
+.hsm-t td.is-today .hsm-c { outline: 2px solid var(--bs-ink-3); outline-offset: 1px; }
+.hsm-in { text-align: left !important; padding-left: 8px !important; white-space: nowrap; }
+.hsm-done { color: var(--st-ok); font-weight: 700; font-size: 13px; }
+.hsm-go { display: inline-block; padding: 4px 10px; border-radius: var(--bs-r-ctl); background: var(--bs-barn); color: #fff; font-weight: 700; font-size: 12.5px; text-decoration: none; }
+.hsm-go:hover { filter: brightness(1.08); }
+.hsm-note { margin-top: 8px; }
+.bh-tscroll { overflow-x: auto; }
+.bh-yaxis { margin: 2px 0 0; display: flex; gap: 6px; flex-wrap: wrap; align-items: baseline; }
+.bh-yaxis .link-s { background: none; border: 0; padding: 0; font: inherit; color: var(--bs-barn); font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+
+/* 좁은 화면: 두 칸 배치를 한 칸으로 (그래프 패널이 화면 밖으로 밀리지 않도록) */
+@media (max-width: 1100px) {
+  .bh-top { grid-template-columns: minmax(0, 1fr); }
+  .bh-top > * { min-width: 0; }
+}
+@media (max-width: 1100px) {
+  .bh-chart { min-width: 0; overflow: hidden; }
+  .bh-chart .tabs-line { max-width: 100%; }
+  .fb-money { overflow-x: auto; }
+}
+.fb-mscroll { overflow-x: auto; }

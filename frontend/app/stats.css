@@ -18,25 +18,25 @@
   background: var(--bs-line-2); color: var(--bs-ink-2);
 }
 .stx-cell small { font-size: 11.5px; font-weight: 500; color: var(--bs-ink-3); }
-.stx-cell.is-ok { background: var(--bs-barn-soft); color: var(--bs-barn); }
-.stx-cell.is-warn, .stx-cell.is-drift { background: var(--bs-yolk-soft); color: var(--bs-warn); }
-.stx-cell.is-danger { background: var(--bs-bad-soft); color: var(--bs-bad); }
-.stx-cell.is-fixed, .stx-cell.is-learning, .stx-cell.is-off, .stx-cell.is-none { color: var(--bs-ink-3); }
+.stx-cell.is-ok { background: var(--st-ok-soft); color: var(--st-ok); }
+.stx-cell.is-warn, .stx-cell.is-drift { background: var(--st-warn-soft); color: var(--st-warn); }
+.stx-cell.is-danger { background: var(--st-danger-soft); color: var(--st-danger); }
+.stx-cell.is-fixed, .stx-cell.is-learning, .stx-cell.is-off, .stx-cell.is-none { background: var(--st-missing-soft); color: var(--st-missing); }
 .stx-cell.is-on { border-color: currentColor; box-shadow: 0 0 0 1px currentColor inset; }
 .stx-cell:focus-visible { outline: 2px solid var(--bs-barn); outline-offset: 2px; }
 
 .stx-pill { display: inline-block; margin-left: 6px; padding: 1px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 700; vertical-align: 2px; background: var(--bs-line-2); color: var(--bs-ink-3); }
-.stx-pill.is-ok { background: var(--bs-barn-soft); color: var(--bs-barn); }
-.stx-pill.is-warn, .stx-pill.is-drift { background: var(--bs-yolk-soft); color: var(--bs-warn); }
-.stx-pill.is-danger { background: var(--bs-bad-soft); color: var(--bs-bad); }
+.stx-pill.is-ok { background: var(--st-ok-soft); color: var(--st-ok); }
+.stx-pill.is-warn, .stx-pill.is-drift { background: var(--st-warn-soft); color: var(--st-warn); }
+.stx-pill.is-danger { background: var(--st-danger-soft); color: var(--st-danger); }
 
 .stx-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
 .stx-tabs button { padding: 6px 12px; font-size: 13.5px; font: inherit; border: 1px solid var(--bs-line); background: var(--bs-surface-solid, #fff); color: var(--bs-ink); border-radius: 8px; cursor: pointer; }
 .stx-tabs button[aria-checked="true"] { background: var(--bs-barn); border-color: var(--bs-barn); color: #fff; }
 
 .stx-alerts { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.stx-alerts li { padding: 8px 12px; border-radius: var(--bs-r-ctl, 8px); background: var(--bs-yolk-soft); font-size: 14px; }
-.stx-alerts li.is-danger { background: var(--bs-bad-soft); }
+.stx-alerts li { padding: 8px 12px; border-radius: var(--bs-r-ctl, 8px); background: var(--st-warn-soft); font-size: 14px; border-left: 3px solid var(--st-warn); }
+.stx-alerts li.is-danger { background: var(--st-danger-soft); border-left-color: var(--st-danger); }
 .stx-alerts li b { margin-right: 6px; }
 .stx-alerts li span { color: var(--bs-ink-2); }
 
@@ -52,9 +52,9 @@
 .stx-legend i.stx-k-act { background: var(--bs-barn); height: 3px !important; }
 .stx-legend i.stx-k-exp { background: repeating-linear-gradient(90deg, var(--bs-ink-3) 0 5px, transparent 5px 9px); height: 2px !important; }
 .stx-legend i.stx-k-band { background: var(--bs-barn); opacity: 0.18; }
-.stx-legend i.stx-k-warn { background: var(--bs-yolk); width: 10px !important; border-radius: 50% !important; }
-.stx-legend i.stx-k-danger { background: var(--bs-bad); width: 10px !important; border-radius: 50% !important; }
-.stx-legend i.stx-k-drift { border: 2px solid var(--bs-yolk); width: 8px !important; height: 8px !important; border-radius: 50% !important; background: transparent; }
+.stx-legend i.stx-k-warn { background: var(--st-warn); width: 10px !important; border-radius: 50% !important; }
+.stx-legend i.stx-k-danger { background: var(--st-danger); width: 10px !important; border-radius: 50% !important; }
+.stx-legend i.stx-k-drift { border: 2px solid var(--st-warn); width: 8px !important; height: 8px !important; border-radius: 50% !important; background: transparent; }
 .stx-note { margin-top: 8px; }
 
 /* 표 */
@@ -65,7 +65,7 @@
 .stx-table tbody th small { font-weight: 500; color: var(--bs-warn); }
 .stx-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .stx-total th, .stx-total td { border-top: 1.5px solid var(--bs-line); font-weight: 700; }
-.stx-bad { color: var(--bs-bad); font-weight: 700; background: var(--bs-bad-soft); }
+.stx-bad { color: var(--st-danger); font-weight: 700; background: var(--st-danger-soft); }
 .stx-check { margin-top: 10px; }
 
 .stx-sibs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
@@ -77,3 +77,25 @@
 .stx-flags b { color: var(--bs-ink); margin-right: 4px; }
 
 @media (max-width: 900px) { .stx-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* 차트 위 일 표시: 접종(파랑 세모), 투약(기간 음영), 전입(회색) */
+.bc-ev-line { stroke: var(--st-info); stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.7; }
+.bc-ev-mark { fill: var(--st-info); }
+.bc-ev-span { fill: var(--st-info); opacity: 0.07; }
+.bc-ev-move .bc-ev-line { stroke: var(--bs-ink-3); }
+.bc-ev-move .bc-ev-mark { fill: var(--bs-ink-3); }
+.bc-ev-med .bc-ev-mark { fill: #6d28d9; }
+.bc-ev-med .bc-ev-line { stroke: #6d28d9; }
+.bc-ev-med .bc-ev-span { fill: #6d28d9; }
+.bc-tip-ev { margin-top: 4px; color: #bcd3ff; font-size: 12.5px; }
+
+/* 함께 보기: 4지표를 같은 날짜 축으로 위아래 */
+.stx-linked { display: grid; gap: 4px; }
+.stx-linked-row { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: center; gap: 8px; }
+.stx-linked-row > div:first-child { font-size: 13px; }
+.stx-linked-row > div:first-child b { display: block; font-size: 14px; }
+.stx-linked-row > div:first-child span { font-variant-numeric: tabular-nums; font-size: 17px; font-weight: 700; }
+.stx-linked-row > div:first-child small { display: block; color: var(--bs-ink-3); font-size: 12px; }
+.stx-view { display: flex; gap: 6px; }
+@media (max-width: 720px) { .stx-linked-row { grid-template-columns: minmax(0, 1fr); } }
+.stx-legend i.stx-k-ev { width: 0 !important; height: 0 !important; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 7px solid var(--st-info); border-radius: 0 !important; background: none; }

@@ -54,6 +54,7 @@ FLOOR = {"lay": 1.0, "water": 3.0, "feed": 2.5}
 DEFAULT_SIGMA = {"lay": 1.5, "water": 6.0, "feed": 4.0}  # 기록이 짧을 때
 MIN_HIST = 14
 MIN_MORT = 5  # 이보다 적은 폐사는 경보하지 않는다
+OBSERVE_Z = 2.0  # 관찰: 경보는 아니지만 평소 흔들림의 2배를 넘는 날 (화면 표시용)
 
 
 def settings_of(raw: dict | None) -> dict:
@@ -240,6 +241,8 @@ def analyze(recs: list[DailyRecord], flock: Flock, breed: str, metric: str, cfg:
                 cusum, run_start = 0.0, None
         if flag:
             p["flag"] = flag
+        elif mc["mode"] == "auto" and not learning and z <= -OBSERVE_Z:
+            p["observe"] = True  # 경보는 아니고 지켜볼 정도 (평소 흔들림의 2배 넘게 낮음)
         pts.append(p)
     out["points"] = pts
     last = pts[-1]
@@ -296,6 +299,8 @@ def _mort_point(prior, x: float, r: DailyRecord, breed: str, week: float, mc: di
            "p": p_tail, "learning": False}
     if flag:
         out["flag"] = flag
+    elif mc["mode"] == "auto" and xi >= 3 and z >= OBSERVE_Z:
+        out["observe"] = True
     return out
 
 
@@ -579,6 +584,28 @@ def siblings(db: Session, items: list[dict], breed: str, as_of: dt.date) -> list
 
 # ---------------------------------------------------------------- 대시보드
 
+def _events(db: Session, it: dict, cut: str, as_of: dt.date) -> list[dict]:
+    """차트에 표시할 일: 접종, 투약(시작~끝), 전입. 범위 밖 변동의 원인을 함께 보려고."""
+    from ..models import MedicationLog, Vaccination, Vaccine
+
+    start = dt.date.fromisoformat(cut)
+    out = []
+    hid, fid = it["house"].id, it["flock"].id
+    vs = (db.query(Vaccination, Vaccine.name).join(Vaccine, Vaccine.id == Vaccination.vaccine_id)
+          .filter(Vaccination.flock_id == fid, Vaccination.date >= start, Vaccination.date <= as_of).all())
+    for v, name in vs:
+        if v.house_id in (None, hid):
+            out.append({"date": v.date.isoformat(), "kind": "vacc", "label": name})
+    for m in db.query(MedicationLog).filter(MedicationLog.farm_id == it["house"].farm_id,
+                                            MedicationLog.end_date >= start, MedicationLog.start_date <= as_of).all():
+        if hid in (m.house_ids or []):
+            out.append({"date": max(m.start_date, start).isoformat(), "end": m.end_date.isoformat(), "kind": "med",
+                        "label": m.medicine_name})
+    if it["loc"].from_date >= start:
+        out.append({"date": it["loc"].from_date.isoformat(), "kind": "move", "label": "전입"})
+    return sorted(out, key=lambda e: e["date"])
+
+
 def dashboard(db: Session, farm: Farm, breed: str, cfg: dict, today: dt.date, days: int = 90) -> dict:
     as_of = as_of_date(db, farm, today)
     if not as_of:
@@ -593,14 +620,138 @@ def dashboard(db: Session, farm: Farm, breed: str, cfg: dict, today: dt.date, da
         for m, a in res.items():
             pts = [p for p in a["points"] if p["date"] >= cut]
             for p in pts:
-                for k in ("learning", "sigma", "p"):
+                for k in ("learning", "sigma", "p", "observe"):
                     p.pop(k, None)
             metrics[m] = {"label": a["label"], "unit": a["unit"], "status": a["status"], "sigma": a["sigma"],
                           "mode": a["mode"], "points": pts,
                           "flags": sum(1 for p in pts if p.get("flag"))}
         houses.append({"house_id": it["house"].id, "house": it["house"].name, "kind": it["house"].kind,
+                       "events": _events(db, it, cut, as_of),
                        "flock": it["flock"].name, "age_weeks": age_days(it["flock"], as_of) // 7,
                        "birds": it["recs"][-1].bird_count if it["recs"] else None, "metrics": metrics,
                        "alerts": alerts})
     return {"as_of": as_of.isoformat(), "days": days, "houses": houses, "forecast": forecast(items, breed, as_of),
             "siblings": siblings(db, items, breed, as_of), "settings": cfg}
+
+
+# ---------------------------------------------------------------- 이상 신호 요약 (농장 홈 히트맵, 반석 홈 우선순위)
+# 상태 단계: 정상 → 관찰 → 주의 → 긴급. 미입력은 정상이 아니라 '판정 보류'다.
+LEVELS = ("ok", "observe", "warn", "danger")
+RANK = {"missing": -1, "ok": 0, "observe": 1, "warn": 2, "danger": 3}
+NEXT_ACTION = {
+    "mort": "폐사 원인 확인, 부검 의뢰 검토",
+    "water": "급수 라인·음수기 점검",
+    "feed_intake": "급이기·사료 상태 점검",
+    "lay": "산란 추이·사료·환기 확인",
+    "lay_drift": "최근 2~6주 추세 검토",
+    "data": "수수(분모) 기록 확인",
+    "missing": "기록 입력 요청",
+}
+
+
+def _point_level(p: dict) -> str:
+    f = p.get("flag")
+    if f == "danger":
+        return "danger"
+    if f in ("warn", "drift"):
+        return "warn"
+    if p.get("observe"):
+        return "observe"
+    return "ok"
+
+
+_cache: dict = {}
+
+
+def farm_signals(db: Session, farm: Farm, breed: str, cfg: dict, today: dt.date, days: int = 14) -> dict:
+    """농장의 계사별 최근 days 일 상태와 농장 등급·근거·다음 조치.
+
+    같은 농장·같은 마지막 기록·같은 설정이면 1분 동안 다시 계산하지 않는다 (반석 홈이 농장 수만큼 부른다)."""
+    import json
+    import time
+
+    last = db.query(func.max(DailyRecord.updated_at), func.count(DailyRecord.id)).filter(DailyRecord.farm_id == farm.id).one()
+    key = (farm.id, today, days, json.dumps(cfg, sort_keys=True), str(last))
+    hit = _cache.get(key)
+    if hit and time.time() - hit[0] < 60:
+        return hit[1]
+    out = _farm_signals(db, farm, breed, cfg, today, days)
+    if len(_cache) > 200:
+        _cache.clear()
+    _cache[key] = (time.time(), out)
+    return out
+
+
+def _farm_signals(db: Session, farm: Farm, breed: str, cfg: dict, today: dt.date, days: int) -> dict:
+    as_of = as_of_date(db, farm, today)
+    dates = [(today - dt.timedelta(days=days - 1 - i)).isoformat() for i in range(days)]
+    if not as_of:
+        return {"as_of": None, "stale_days": None, "dates": dates, "houses": [], "level": "missing",
+                "evidence": [], "action": NEXT_ACTION["missing"], "counts": {}}
+    items = current_houses(db, farm, as_of, lookback=days + 110)
+    houses = []
+    evidence: list[dict] = []
+    for it in items:
+        res = house_metrics(it, breed, cfg)
+        by_date: dict[str, str] = {}
+        why: dict[str, list[str]] = defaultdict(list)
+        recorded = {r.date.isoformat() for r in it["recs"]}
+        for m, a in res.items():
+            for p in a["points"]:
+                if p["date"] < dates[0]:
+                    continue
+                lv = _point_level(p)
+                if RANK[lv] > RANK[by_date.get(p["date"], "ok")]:
+                    by_date[p["date"]] = lv
+                if lv != "ok":
+                    why[p["date"]].append(f"{LABEL[m]} {_short(m, p)}")
+        cells = []
+        for d in dates:
+            if d not in recorded:
+                cells.append({"date": d, "level": "missing"})
+            else:
+                cells.append({"date": d, "level": by_date.get(d, "ok"), "why": why.get(d) or None})
+        alerts = alerts_for(it, res, as_of)
+        for a in alerts:
+            evidence.append({**a, "house_id": it["house"].id})
+        last_rec = it["recs"][-1].date if it["recs"] else None
+        today_cell = next((c for c in cells if c["date"] == as_of.isoformat()), None)
+        h_level = today_cell["level"] if today_cell else "missing"
+        # 이 동의 기록이 이틀 넘게 없으면 '판정 보류' (마지막 기록이 긴급이면 그대로)
+        if (not last_rec or (today - last_rec).days >= 2) and h_level != "danger":
+            h_level = "missing"
+        houses.append({"house_id": it["house"].id, "house": it["house"].name, "kind": it["house"].kind,
+                       "age_weeks": age_days(it["flock"], as_of) // 7,
+                       "birds": it["recs"][-1].bird_count if it["recs"] else None,
+                       "last_record": last_rec.isoformat() if last_rec else None,
+                       "entered_today": bool(last_rec and last_rec == today),
+                       "level": h_level, "last_level": today_cell["level"] if today_cell else None,
+                       "cells": cells})
+    stale = (today - as_of).days
+    order = {"danger": 0, "warn": 1}
+    evidence.sort(key=lambda a: (order.get(a["level"], 2), a["house"]))
+    worst = max((RANK[h["level"]] for h in houses), default=-1)
+    level = {v: k for k, v in RANK.items()}[worst] if houses else "missing"
+    # 기록이 이틀 넘게 없으면 '판정 보류'. 마지막 기록에 긴급 신호가 있으면 그대로 둔다
+    if stale >= 2 and level != "danger":
+        level = "missing"
+    if level == "missing":
+        action = NEXT_ACTION["missing"]
+    elif evidence:
+        action = NEXT_ACTION.get(evidence[0]["kind"], "추세 확인")
+    else:
+        action = None
+    counts = {lv: sum(1 for h in houses if h["level"] == lv) for lv in ("danger", "warn", "observe", "ok", "missing")}
+    return {"as_of": as_of.isoformat(), "stale_days": stale, "dates": dates, "houses": houses, "level": level,
+            "evidence": evidence[:6], "action": action, "counts": counts}
+
+
+def _short(m: str, p: dict) -> str:
+    v, exp = p.get("value"), p.get("expected")
+    if m == "mort":
+        return f"{v:.0f}수" + (f" (평소 {exp:.0f})" if exp is not None else "")
+    if exp:
+        if m == "lay":
+            return f"{v:.1f}% ({v - exp:+.1f}%p)"
+        return f"{(v / exp - 1) * 100:+.0f}%"
+    return f"{v:.0f}"

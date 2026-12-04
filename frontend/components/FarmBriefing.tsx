@@ -104,6 +104,7 @@ export function MoneyPanel({ brief, token, farmId, onChanged, compact = false }:
             <div><span>{t("기타 비용")}</span><strong>{man(f.other_cost)}</strong></div>
             <div className={f.profit >= 0 ? "is-pos" : "is-neg"}><span>{t("하루 이익")}</span><strong>{man(f.profit)}</strong></div>
           </div>
+<div className="fb-mscroll">
           <table className={compact ? "md-days fb-mtable" : "dt fb-mtable"}>
             <thead>
               <tr>
@@ -136,6 +137,7 @@ export function MoneyPanel({ brief, token, farmId, onChanged, compact = false }:
               })}
             </tbody>
           </table>
+          </div>
           {!compact && (
             <p className="fb-note">
               {t("손익분기 산란율은 계란 매출이 사료비와 기타 비용을 겨우 덮는 산란율입니다. 예상 시점은 최근 8주 산란율 추세로 계산합니다.")}

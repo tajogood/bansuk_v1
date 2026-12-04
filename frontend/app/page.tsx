@@ -135,6 +135,19 @@ export default function Page() {
     else setHouseId(null);
   };
 
+  // ?house=<id>: 대시보드의 '지금 입력'에서 왔으면 그 동 입력을 바로 연다 (한 번만)
+  const [houseFromUrl, setHouseFromUrl] = useState<number | null>(null);
+  useEffect(() => {
+    const h = Number(new URLSearchParams(window.location.search).get("house"));
+    if (h) setHouseFromUrl(h);
+  }, []);
+  useEffect(() => {
+    if (houseFromUrl && day?.houses.some((h) => h.house.id === houseFromUrl)) {
+      setHouseId(houseFromUrl);
+      setHouseFromUrl(null);
+    }
+  }, [day, houseFromUrl]);
+
   const nextTodo = (afterId: number, d: DayView, q: Set<number>): number | null => {
     const hs = d.houses;
     const i = hs.findIndex((h) => h.house.id === afterId);

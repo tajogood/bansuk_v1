@@ -244,6 +244,14 @@ export default function StatsPage() {
 
 function HouseChart({ house, metric, s, onMetric, status }: { house: StatHouse; metric: StatMetric; s: StatSeries; onMetric: (m: StatMetric) => void; status: Record<StatSeries["status"], string> }) {
   const t = useT();
+  const [linked, setLinked] = useState(false);
+  const [hd, setHd] = useState<string | null>(null);
+  const evLabel = { vacc: t("접종"), med: t("투약"), move: t("전입") };
+  const chartLabels = { actual: t("실제"), expected: t("예상"), range: t("평소 범위"), event: evLabel,
+    flag: { warn: t("주의: 평소 범위 밖"), danger: t("위험: 평소 범위에서 크게 벗어남"), drift: t("서서히 하락 중") } };
+  const present = METRICS.filter((m) => (house.metrics[m]?.points.length ?? 0) > 1);
+  const allDates = present.flatMap((m) => house.metrics[m]!.points.map((p) => p.date)).sort();
+  const span: [string, string] | undefined = allDates.length ? [allDates[0], allDates[allDates.length - 1]] : undefined;
   const pts = s.points;
   const flagged = pts.filter((p) => p.flag).length;
   const note = (() => {
@@ -264,18 +272,48 @@ function HouseChart({ house, metric, s, onMetric, status }: { house: StatHouse; 
           <h2>{house.house} · {t(s.label)} <span className={`stx-pill is-${s.status}`}>{status[s.status]}</span></h2>
           <p className="muted-s">{house.flock} · {house.age_weeks}{t("주령")}{house.birds ? ` · ${house.birds.toLocaleString()}${t("수")}` : ""} · {t("최근 {n}일 중 범위 밖 {k}일", { n: pts.length, k: flagged })}</p>
         </div>
-        <div className="sh-seg stx-tabs" role="tablist">
-          {METRICS.filter((m) => house.metrics[m]).map((m) => (
-            <button key={m} type="button" role="tab" aria-checked={m === metric} aria-selected={m === metric} onClick={() => onMetric(m)}>{t(house.metrics[m]!.label)}</button>
-          ))}
+        <div className="stx-view">
+          {!linked && (
+            <div className="sh-seg stx-tabs" role="tablist">
+              {METRICS.filter((m) => house.metrics[m]).map((m) => (
+                <button key={m} type="button" role="tab" aria-checked={m === metric} aria-selected={m === metric} onClick={() => onMetric(m)}>{t(house.metrics[m]!.label)}</button>
+              ))}
+            </div>
+          )}
+          <div className="sh-seg stx-tabs" role="group" aria-label={t("보기")}>
+            <button type="button" aria-checked={!linked} onClick={() => setLinked(false)}>{t("한 지표")}</button>
+            <button type="button" aria-checked={linked} onClick={() => setLinked(true)}>{t("함께 보기")}</button>
+          </div>
         </div>
       </div>
       {house.alerts.length > 0 && (
         <ul className="stx-alerts">{house.alerts.map((a, i) => <li key={i} className={`is-${a.level}`}><b>{t(a.title)}</b> <span>{t(a.detail)}</span></li>)}</ul>
       )}
-      {pts.length > 1 ? (
-        <BandChart points={pts} unit={s.unit} digits={DIGITS[metric]} height={300} label={`${house.house} ${s.label}`}
-          labels={{ actual: t("실제"), expected: t("예상"), range: t("평소 범위"), flag: { warn: t("주의: 평소 범위 밖"), danger: t("위험: 평소 범위에서 크게 벗어남"), drift: t("서서히 하락 중") } }} />
+      {linked ? (
+        <>
+          <p className="muted-s">{t("같은 날짜 축으로 위아래에 놓았습니다. 한 그래프에 마우스를 올리면 네 그래프가 같은 날을 가리킵니다. 함께 움직인다고 원인이 확정되는 것은 아닙니다.")}</p>
+          <div className="stx-linked">
+            {present.map((m) => {
+              const ms = house.metrics[m]!;
+              const at = (hd ? ms.points.find((p) => p.date === hd) : null) ?? ms.points[ms.points.length - 1];
+              return (
+                <div key={m} className="stx-linked-row">
+                  <div>
+                    <b>{t(ms.label)}</b>
+                    <span style={{ color: at?.flag ? (at.flag === "danger" ? "var(--st-danger)" : "var(--st-warn)") : undefined }}>
+                      {at ? `${at.value.toFixed(DIGITS[m])}${ms.unit}` : "–"}
+                    </span>
+                    <small>{at ? at.date.slice(5).replace("-", "/") : ""}{at?.expected != null ? ` · ${t("예상")} ${at.expected.toFixed(DIGITS[m])}${ms.unit}` : ""}</small>
+                  </div>
+                  <BandChart points={ms.points} unit={ms.unit} digits={DIGITS[m]} height={140} compact span={span} events={house.events}
+                    hoverDate={hd} onHoverDate={setHd} label={`${house.house} ${ms.label}`} labels={chartLabels} />
+                </div>
+              );
+            })}
+          </div>
+        </>
+      ) : pts.length > 1 ? (
+        <BandChart points={pts} unit={s.unit} digits={DIGITS[metric]} height={300} label={`${house.house} ${s.label}`} events={house.events} labels={chartLabels} />
       ) : <p className="sh-empty">{t("기록이 없습니다.")}</p>}
       <ul className="fc-legend stx-legend">
         <li><i className="stx-k-act" />{t("실제")}</li>
@@ -284,6 +322,7 @@ function HouseChart({ house, metric, s, onMetric, status }: { house: StatHouse; 
         <li><i className="stx-k-warn" />{t("주의")}</li>
         <li><i className="stx-k-danger" />{t("위험")}</li>
         {metric === "lay" && <li><i className="stx-k-drift" />{t("서서히 하락")}</li>}
+        {house.events.length > 0 && <li><i className="stx-k-ev" />{t("접종·투약·전입")}</li>}
       </ul>
       {note && <p className="muted-s stx-note">{note}</p>}
     </section>
