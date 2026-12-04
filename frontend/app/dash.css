@@ -1,0 +1,45 @@
+/* 상급자용 대시보드 공통 */
+.dx-kpi { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin-bottom: 18px; }
+.dx-kpi .kpi-cell.is-neg .kpi-row strong { color: var(--bs-bad, #b42318); }
+.dx-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.dx-wide { grid-column: 1 / -1; }
+.cols-read { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; margin: 0 0 6px; font-size: 13px; color: var(--bs-ink-2, #48554e); min-height: 22px; }
+.cols-read strong { font-size: 14px; color: var(--bs-ink, #18221d); }
+.cols-read i { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 2px; vertical-align: 0; }
+.cols-read b { color: var(--bs-ink, #18221d); font-variant-numeric: tabular-nums; }
+.dx-mini { margin-top: 10px; }
+.dx-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.dx-bars li { display: grid; grid-template-columns: 96px minmax(0, 1fr) 150px; grid-template-rows: auto auto; column-gap: 12px; align-items: center; }
+.dx-bars-name { font-weight: 600; font-size: 14px; }
+.dx-bars-track { position: relative; height: 10px; border-radius: 5px; background: var(--bs-line-2, #eef1ec); overflow: hidden; }
+.dx-bars-track > i { position: absolute; inset: 0 auto 0 0; border-radius: 5px; background: var(--bs-barn, #17614a); }
+.dx-bars-track.is-big { height: 14px; border-radius: 7px; margin: 8px 0 10px; display: block; }
+.dx-bars-v { text-align: right; font-size: 13px; color: var(--bs-ink-2, #48554e); font-variant-numeric: tabular-nums; }
+.dx-bars-v b { color: var(--bs-ink, #18221d); margin-right: 6px; }
+.dx-bars small { grid-column: 2 / -1; font-size: 12px; color: var(--bs-ink-3, #7b8780); }
+.dx-warn { margin: 12px 0 0; padding: 8px 12px; border-radius: 8px; background: var(--bs-warn-soft, #fdf3dc); color: var(--bs-warn, #9a5b06); font-size: 13px; }
+.dx-sub { margin: 20px 0 8px; font-size: 13.5px; font-weight: 700; }
+.dx-stack { display: flex; height: 16px; border-radius: 6px; overflow: hidden; background: var(--bs-line-2, #eef1ec); }
+.dx-stack i { height: 100%; }
+.dx-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; margin: 8px 0 0; padding: 0; font-size: 12.5px; color: var(--bs-ink-2, #48554e); }
+.dx-legend i { display: inline-block; width: 9px; height: 9px; margin-right: 5px; border-radius: 2px; }
+.dx-cap strong { font-size: 40px; font-weight: 700; letter-spacing: -0.03em; color: var(--bs-barn, #17614a); font-variant-numeric: tabular-nums; }
+.dx-cap p { margin: 2px 0; font-size: 13.5px; color: var(--bs-ink-2, #48554e); }
+.dx-flocks td, .dx-flocks th { text-align: right; }
+.dx-flocks td:first-child, .dx-flocks th:first-child { text-align: left; }
+.dt td.neg, .sh-table td.neg { color: var(--bs-bad, #b42318); font-weight: 600; }
+.fc-std { color: var(--bs-ink-3, #7b8780); }
+.rc-pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 600; background: var(--bs-line-2, #eef1ec); color: var(--bs-ink-3, #7b8780); }
+.rc-pill.is-bad { background: var(--bs-bad-soft, #fcebe9); color: var(--bs-bad, #b42318); }
+.rc-pill.is-ok { background: var(--bs-barn-soft, #e5efe9); color: var(--bs-ok, #1f7a4d); }
+.rc-pill.is-warn { background: var(--bs-warn-soft, #fdf3dc); color: var(--bs-warn, #9a5b06); }
+@media (max-width: 1200px) { .dx-kpi { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 900px) { .dx-grid { grid-template-columns: 1fr; } .dx-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)); } .bh.dx { padding: 16px; } }
+.dx-kpi > .kpi-cell { border-right: 1px solid var(--bs-line-2, #eef1ec) !important; }
+.dx-kpi > .kpi-cell:last-child { border-right: 0 !important; }
+.cols { width: 100%; overflow: hidden; }
+.dx-mini td, .dx-mini th { text-align: right; }
+.dx-mini td:first-child, .dx-mini th:first-child { text-align: left; }
+.dx-col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.dx .ph-meta a { color: var(--bs-barn, #17614a); font-weight: 600; text-decoration: none; }
+.dx .ph-meta a:hover { text-decoration: underline; }

@@ -666,3 +666,24 @@ export type FlockCard = {
   peers: { id: number; name: string; placed_on: string; weeks: Record<string, { lay: number | null; hh_eggs: number | null; mort_cum_pct: number | null }>; at_same_week: { hh_eggs: number | null; mort_cum_pct: number | null; lay: number | null } | null }[];
 };
 export const cardApi = { get: (t: string, flockId: number) => request<FlockCard>(`/api/flocks/${flockId}/card`, {}, t) };
+
+// ---------- 대시보드 (경영) ----------
+export type ExecMonth = {
+  month: string; eggs: number | null; days?: number; trays?: number; lay?: number | null; feed_kg?: number; deaths?: number; trays_sold?: number;
+  egg_revenue?: number; bird_revenue?: number; revenue?: number; sales?: number; feed_cost?: number; other_cost?: number; margin?: number; feed_cost_per_egg?: number | null;
+};
+export type ExecPeriod = { eggs: number; revenue: number; sales: number; cost: number; feed_cost: number; margin: number; avg_price: number | null; days: number };
+export type ExecDash = {
+  as_of: string | null; months: ExecMonth[];
+  kpi: { this: ExecPeriod; prev: ExecPeriod; last_year: ExecPeriod; label_this: string; label_prev: string } | null;
+  buyers: { buyer: string; trays: number; revenue: number; share: number; avg_price: number | null }[];
+  capacity: { birds: number; capacity: number | null; rate: number | null; houses: number; occupied: number } | null;
+  flocks: { house: string; age_weeks: number | null; birds: number | null; lay: number | null; std_lay: number | null;
+    money: { revenue: number; feed_cost: number; other_cost: number; profit: number; feed_cost_per_tray: number | null; breakeven_lay: number | null } | null;
+    cull: { days: number; date: string; slope_week: number } | null }[];
+  grades: Record<string, number>;
+  prices?: { feed_price: number; other_cost: number };
+};
+export const dashApi = {
+  exec: (t: string, f: number) => request<ExecDash>(`/api/farms/${f}/exec`, {}, t),
+};

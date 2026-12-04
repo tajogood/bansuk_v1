@@ -241,3 +241,14 @@ def add_bird(farm_id: int, body: BirdIn, user: User = Depends(current_user), db:
     audit(db, user.id, "birds_shipped", target_farm_id=farm_id, detail={"flock_id": f.id, "count": body.count, "full": body.full})
     db.commit()
     return _bird_dict(db, s)
+
+
+@router.get("/farms/{farm_id}/exec")
+def exec_dash(farm_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """사장용 경영 대시보드. 돈이 들어 있어 농장주만."""
+    from ..services.execdash import exec_dashboard
+
+    require_owner(db, user, farm_id)
+    out = exec_dashboard(db, db.get(Farm, farm_id))
+    db.commit()
+    return out

@@ -177,7 +177,8 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
   const role = s.user.role;
   const manage = role === "farm_owner" || role === "farm_manager";
   const farmItems: Item[] = [
-    { href: "/", label: t("농장 대시보드"), group: t("우리 농장"), icon: "home" },
+    { href: "/", label: t("운영 대시보드"), group: t("대시보드"), icon: "home" },
+    ...(role === "farm_owner" ? [{ href: `/exec/?farm=${fid}`, label: t("경영 대시보드"), group: t("대시보드"), icon: "chart" }] : []),
     ...(role !== "farm_viewer" ? [{ href: `/?farm=${fid}&mode=input`, label: t("일일 기록 입력"), group: t("우리 농장"), icon: "pencil" }] : []),
     { href: "/cases/", label: t("폐사·부검"), group: t("우리 농장"), icon: "case" },
     ...(role !== "farm_worker" ? [{ href: `/shipping/?farm=${fid}`, label: t("출하"), group: t("우리 농장"), icon: "truck" }] : []),

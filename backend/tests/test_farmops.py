@@ -39,6 +39,11 @@ def client():
     db.add(owner)
     db.flush()
     db.add(UserFarm(user_id=owner.id, farm_id=farm.id))
+    mgr = make_user("관리인", "01000000001", "farm_manager")
+    vet = make_user("반석", "01000000009", "bansuk_vet")
+    db.add_all([mgr, vet])
+    db.flush()
+    db.add(UserFarm(user_id=mgr.id, farm_id=farm.id))
     db.commit()
     ids = {"farm": farm.id}
     db.close()
@@ -99,3 +104,20 @@ def test_flock_card(client):
     assert abs(s["mort_cum_pct"] - 14 * 3 / 19003 * 100) < 0.01
     assert c["weeks"][-1]["std_lay"] and c["weeks"][-1]["lay"] > 80
     assert s["fcr"] and 2 < s["fcr"] < 3
+
+
+def test_exec_dashboard(client):
+    tok = lambda p: {"Authorization": "Bearer " + client.post("/api/auth/login", json={"phone": p, "pin": "1234"}).json()["token"]}  # noqa: E731
+    fid = client.ids["farm"]
+    o = tok("01000000000")
+    r = client.get(f"/api/farms/{fid}/exec", headers=o)
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["as_of"] and len(d["months"]) == 13
+    cur = [m for m in d["months"] if m.get("eggs")][-1]
+    assert cur["eggs"] > 0 and cur["feed_cost"] > 0 and cur["revenue"] > 0
+    assert d["kpi"]["this"]["eggs"] > 0
+    assert d["capacity"]["birds"] > 0 and d["flocks"]
+    # 돈이 있으니 관리인·반석은 못 본다
+    for phone in ("01000000001", "01000000009"):
+        assert client.get(f"/api/farms/{fid}/exec", headers=tok(phone)).status_code in (403, 401)
