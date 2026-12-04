@@ -98,7 +98,8 @@ class FarmInfoIn(BaseModel):
 def put_info(farm_id: int, body: FarmInfoIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     require_manage(db, user, farm_id)
     f = _farm(db, farm_id)
-    for k, v in body.model_dump().items():
+    # 보낸 칸만 바꾼다 (보내지 않은 칸을 비우지 않도록)
+    for k, v in body.model_dump(exclude_unset=True).items():
         setattr(f, k, v.strip() or None if isinstance(v, str) else v)
     audit(db, user.id, "farm_info_updated", target_farm_id=farm_id)
     db.commit()

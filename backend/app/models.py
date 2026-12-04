@@ -167,6 +167,9 @@ class User(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     # 관리자가 만든 임시 비밀번호 상태. 첫 로그인에서 새 비밀번호를 정해야 다른 화면을 쓸 수 있다.
     must_change_pin: Mapped[bool] = mapped_column(Boolean, default=True)
+    # 이 계정에서만 쓰는 표시 이름 가리기: {"replace": {"실제 이름": "보일 이름"}, "mask": ["address", ...]}
+    # (시연용 계정에서 농장·지역이 드러나지 않게. 실제 데이터는 바꾸지 않는다 — services/aliases.py)
+    display_aliases: Mapped[dict | None] = mapped_column(JSON)
     temp_expires_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
     failed_count: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[dt.datetime | None] = mapped_column(DateTime)

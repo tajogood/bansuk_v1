@@ -98,7 +98,7 @@ export default function GroupPage() {
                   <header>
                     <div>
                       <h2>{f.farm}</h2>
-                      <p>{f.region} · {t("계사 {a}동 (산란 {b})", { a: f.houses, b: f.laying_houses })} · {t("계군 {n}개", { n: f.flocks })}</p>
+                      <p>{[f.region, t("계사 {a}동 (산란 {b})", { a: f.houses, b: f.laying_houses }), t("계군 {n}개", { n: f.flocks })].filter(Boolean).join(" · ")}</p>
                     </div>
                     <button type="button" className="btn-ghost" onClick={() => open(f.farm_id)}>{t("농장 대시보드")}</button>
                   </header>

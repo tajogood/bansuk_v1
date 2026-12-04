@@ -37,6 +37,8 @@ async def lifespan(_: FastAPI):
         task.cancel()
 
 
+from .services.aliases import AliasMiddleware  # noqa: E402
+
 app = FastAPI(
     title="반석 가금 생산·방역 관리 API",
     version="0.1.0",
@@ -53,6 +55,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# 시연용 계정의 표시 이름 가리기 (설정이 있는 계정에만 작동, services/aliases.py)
+app.add_middleware(AliasMiddleware)
 
 
 @app.get("/api/health")

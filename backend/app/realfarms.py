@@ -189,7 +189,7 @@ def setup_group(db: Session, group: str, farms: list[tuple[str, str, str]], file
 
 
 def ensure_account(db: Session, name: str, phone: str, role: str, farm_names: list[str],
-                   pin: str | None = None, pin_hash: str | None = None) -> str:
+                   pin: str | None = None, pin_hash: str | None = None, display_aliases: dict | None = None) -> str:
     """계정을 만들거나 고친다 (휴대폰 번호 기준). 연결 농장은 farm_names 로 맞춘다.
     pin 은 평문 비밀번호, pin_hash 는 미리 만든 scrypt 해시 (group.json 에 평문을 두지 않으려고)."""
     from .models import User, UserFarm
@@ -211,6 +211,8 @@ def ensure_account(db: Session, name: str, phone: str, role: str, farm_names: li
         db.add(u)
     before = None if made else f"{u.name}({u.role})"
     u.name, u.role, u.active = name, role, True
+    if display_aliases is not None:
+        u.display_aliases = display_aliases or None
     if pin_hash:
         u.pin_hash = pin_hash
     elif pin:
@@ -258,7 +260,8 @@ def main(argv: list[str] | None = None) -> None:
             for acc in cfg.get("accounts", []):
                 print(ensure_account(db, acc["name"], acc["phone"], acc.get("role", "farm_owner"),
                                      acc.get("farms") or [f["name"] for f in cfg["farms"]],
-                                     pin=acc.get("pin"), pin_hash=acc.get("pin_hash")))
+                                     pin=acc.get("pin"), pin_hash=acc.get("pin_hash"),
+                                     display_aliases=acc.get("display_aliases")))
         elif a.cmd == "purge-virtual":
             gone = purge_virtual(db)
             print("지운 농장:", ", ".join(gone) or "없음")

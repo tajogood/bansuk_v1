@@ -1,0 +1,170 @@
+"""계정별 표시 이름 가리기 (시연용 계정에서 농장·지역이 드러나지 않게).
+
+User.display_aliases = {
+    "replace": {"대상그룹": "XX그룹", "논산농장": "S농장", "충남 논산": "", "nonsan": "S", ...},
+    "mask": ["address", "owner_name", "farm_no", "egg_code", "lat", "lng"],
+}
+
+- 응답(JSON·CSV): 그 계정에 나가는 글자에서 실제 이름을 보일 이름으로 바꾸고, mask 칸은 '비공개'(좌표는 null)로.
+- 요청(JSON): 거꾸로 바꿔서 저장한다. 화면에 보인 'S농장'을 그대로 저장해도 실제 이름이 바뀌지 않는다.
+  '비공개'인 칸은 요청에서 빼서 원래 값을 지킨다.
+- 실제 데이터는 바꾸지 않는다. 다른 계정(반석 등)에는 실제 이름이 그대로 보인다.
+"""
+from __future__ import annotations
+
+import json
+import time
+from typing import Any
+
+MASKED = "비공개"
+_cache: dict[str, tuple[float, dict | None]] = {}
+TTL = 30.0
+
+
+def lookup_by_token(token: str) -> dict | None:
+    """로그인 토큰 → 그 계정의 가리기 설정 (30초 캐시)."""
+    from ..db import SessionLocal
+    from ..models import AuthToken, User
+    from ..security import _token_hash
+
+    h = _token_hash(token)
+    hit = _cache.get(h)
+    if hit and time.time() - hit[0] < TTL:
+        return hit[1]
+    db = SessionLocal()
+    try:
+        row = db.get(AuthToken, h)
+        u = db.get(User, row.user_id) if row else None
+        val = _normalize(u.display_aliases) if u else None
+    finally:
+        db.close()
+    if len(_cache) > 5000:
+        _cache.clear()
+    _cache[h] = (time.time(), val)
+    return val
+
+
+def _normalize(raw: dict | None) -> dict | None:
+    if not raw or not (raw.get("replace") or raw.get("mask")):
+        return None
+    rep = {k: v for k, v in (raw.get("replace") or {}).items() if k}
+    # 긴 이름부터 바꾼다 ('논산농장'을 '논산'보다 먼저)
+    fwd = sorted(rep.items(), key=lambda kv: -len(kv[0]))
+    # 거꾸로 바꾸기는 3글자 이상 이름만 ('S' 같은 짧은 글자가 메모의 다른 글자를 바꾸지 않도록)
+    back = sorted(((v, k) for k, v in rep.items() if v and len(v) >= 3), key=lambda kv: -len(kv[0]))
+    return {"fwd": fwd, "back": back, "mask": set(raw.get("mask") or [])}
+
+
+def _sub(s: str, pairs: list[tuple[str, str]]) -> str:
+    for a, b in pairs:
+        if a in s:
+            s = s.replace(a, b)
+    return s
+
+
+def outgoing(obj: Any, al: dict) -> Any:
+    if isinstance(obj, str):
+        return _sub(obj, al["fwd"])
+    if isinstance(obj, list):
+        return [outgoing(x, al) for x in obj]
+    if isinstance(obj, dict):
+        out = {}
+        for k, v in obj.items():
+            nk = _sub(k, al["fwd"]) if isinstance(k, str) else k
+            if k in al["mask"] and v not in (None, ""):
+                out[nk] = None if isinstance(v, (int, float)) else MASKED
+            else:
+                out[nk] = outgoing(v, al)
+        return out
+    return obj
+
+
+def incoming(obj: Any, al: dict) -> Any:
+    if isinstance(obj, str):
+        return _sub(obj, al["back"])
+    if isinstance(obj, list):
+        return [incoming(x, al) for x in obj]
+    if isinstance(obj, dict):
+        # '비공개'로 보인 칸은 보내지 않은 것으로 (원래 값을 지킨다)
+        return {k: incoming(v, al) for k, v in obj.items() if not (k in al["mask"] and v == MASKED)}
+    return obj
+
+
+class AliasMiddleware:
+    """가리기 설정이 있는 계정의 /api 요청·응답만 바꾼다. 나머지는 그대로 통과."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not scope["path"].startswith("/api/"):
+            return await self.app(scope, receive, send)
+        headers = {k.lower(): v for k, v in scope.get("headers", [])}
+        auth = headers.get(b"authorization", b"").decode("latin-1")
+        token = auth.split(" ", 1)[1].strip() if auth.lower().startswith("bearer ") else None
+        al = lookup_by_token(token) if token else None
+        is_login = scope["path"] == "/api/auth/login"
+        if not al and not is_login:
+            return await self.app(scope, receive, send)
+
+        # 요청: JSON 이면 거꾸로 바꿔서 넘긴다
+        if al and scope["method"] in ("POST", "PUT", "PATCH") and b"json" in headers.get(b"content-type", b""):
+            chunks = []
+            while True:
+                msg = await receive()
+                chunks.append(msg.get("body", b""))
+                if not msg.get("more_body"):
+                    break
+            body = b"".join(chunks)
+            try:
+                body = json.dumps(incoming(json.loads(body), al), ensure_ascii=False).encode()
+            except (ValueError, UnicodeDecodeError):
+                pass
+            sent = False
+
+            async def replay():
+                nonlocal sent
+                if not sent:
+                    sent = True
+                    return {"type": "http.request", "body": body, "more_body": False}
+                return await receive()
+
+            receive_ = replay
+            scope = dict(scope)
+            scope["headers"] = [(k, v) for k, v in scope["headers"] if k.lower() != b"content-length"] + [
+                (b"content-length", str(len(body)).encode())]
+        else:
+            receive_ = receive
+
+        start: dict = {}
+        parts: list[bytes] = []
+
+        async def send_(msg):
+            if msg["type"] == "http.response.start":
+                start.update(msg)
+                return
+            if msg["type"] != "http.response.body":
+                return await send(msg)
+            parts.append(msg.get("body", b""))
+            if msg.get("more_body"):
+                return
+            body = b"".join(parts)
+            hs = list(start.get("headers", []))
+            ctype = next((v for k, v in hs if k.lower() == b"content-type"), b"")
+            use = al
+            try:
+                if b"json" in ctype:
+                    data = json.loads(body)
+                    if is_login and not use and isinstance(data, dict) and data.get("token"):
+                        use = lookup_by_token(data["token"])
+                    if use:
+                        body = json.dumps(outgoing(data, use), ensure_ascii=False).encode()
+                elif use and (b"text/csv" in ctype or b"text/plain" in ctype):
+                    body = _sub(body.decode("utf-8"), use["fwd"]).encode("utf-8")
+            except (ValueError, UnicodeDecodeError):
+                pass
+            hs = [(k, v) for k, v in hs if k.lower() != b"content-length"] + [(b"content-length", str(len(body)).encode())]
+            await send({**start, "headers": hs})
+            await send({"type": "http.response.body", "body": body, "more_body": False})
+
+        await self.app(scope, receive_, send_)
