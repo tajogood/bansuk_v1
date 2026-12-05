@@ -71,7 +71,7 @@ export const HELP: HelpTopic[] = [
         title: l("화면 설정", "Display settings"),
         steps: [
           l("한국어/English 버튼으로 화면 언어를 바꿉니다.", "Switch the display language with the 한국어/English button."),
-          l("PC 화면 왼쪽 아래 '어둡게'로 어두운 화면을 쓸 수 있습니다.", "On the PC layout, use Dark at the bottom left for a dark theme."),
+          l("PC 화면 왼쪽 아래 '테마'에서 밝기(밝게·어둡게·자동)와 색 테마(숲·바다·황토·먹색·고대비)를 고를 수 있습니다.", "On the PC layout, use Theme at the bottom left to pick brightness (light, dark, auto) and a color theme."),
           l("농장주 계정은 휴대폰 화면이 기본이고, PC에서는 'PC 화면으로 보기'로 넓게 볼 수 있습니다.", "Farm accounts default to the phone layout; on a PC choose PC view for a wider layout."),
         ],
       },

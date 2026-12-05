@@ -13,6 +13,8 @@ import type { Session } from "@/lib/types";
 import { getViewMode, setViewMode, type ViewMode } from "@/lib/viewMode";
 import "../app/bansuk.css";
 import "../app/theme.css";
+import "../app/palettes.css";
+import ThemePicker, { PALETTES, type Mode, type Palette } from "./ThemePicker";
 
 const BANSUK = new Set(["bansuk_vet", "bansuk_staff", "admin"]);
 const ROLE: Record<string, string> = { admin: "반석 관리자", bansuk_vet: "수의사", bansuk_staff: "반석 연구원" };
@@ -113,7 +115,11 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
   const [s, setS] = useState<Session | null>(null);
   const [path, setPath] = useState("");
   const [pal, setPal] = useState(false);
-  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [mode, setModeState] = useState<Mode>("auto");
+  const [palette, setPaletteState] = useState<Palette>("default");
+  const [sysDark, setSysDark] = useState(false);
+  const [picker, setPicker] = useState(false);
+  const theme: "light" | "dark" = mode === "auto" ? (sysDark ? "dark" : "light") : mode;
   const [mini, setMini] = useState(false);
   const [view, setView] = useState<ViewMode>("mobile");
   useEffect(() => {
@@ -125,8 +131,9 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
   useEffect(() => {
     try {
       const saved = localStorage.getItem("bansuk_theme");
-      if (saved === "light" || saved === "dark") setTheme(saved);
-      else if (window.matchMedia?.("(prefers-color-scheme: dark)").matches) setTheme("dark");
+      if (saved === "light" || saved === "dark" || saved === "auto") setModeState(saved);
+      const pal = localStorage.getItem("bansuk_palette");
+      if (pal && PALETTES.some((p) => p.id === pal)) setPaletteState(pal as Palette);
       setMini(localStorage.getItem("bansuk_side") === "mini");
     } catch {
       /* 무시 */
@@ -167,17 +174,29 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
     // 어두운 테마는 반석 화면에서만 (농장주·로그인 화면은 항상 밝게)
     if (on && theme === "dark") document.documentElement.dataset.theme = "dark";
     else delete document.documentElement.dataset.theme;
+    // 색 테마: '기본'이면 역할별 색 그대로
+    if (on && palette !== "default") document.documentElement.dataset.palette = palette;
+    else delete document.documentElement.dataset.palette;
     window.dispatchEvent(new Event("bansuk-theme"));
-  }, [on, theme, isBansuk]);
-  const toggleTheme = () => {
-    const next = theme === "dark" ? "light" : "dark";
-    setTheme(next);
+  }, [on, theme, isBansuk, palette]);
+  // '자동'은 기기의 밝기 설정을 따른다 (바뀌면 바로)
+  useEffect(() => {
+    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
+    if (!mq) return;
+    const sync = () => setSysDark(mq.matches);
+    sync();
+    mq.addEventListener?.("change", sync);
+    return () => mq.removeEventListener?.("change", sync);
+  }, []);
+  const save = (k: string, v: string) => {
     try {
-      localStorage.setItem("bansuk_theme", next);
+      localStorage.setItem(k, v);
     } catch {
       /* 무시 */
     }
   };
+  const setMode = (m: Mode) => { setModeState(m); save("bansuk_theme", m); };
+  const setPalette = (p: Palette) => { setPaletteState(p); save("bansuk_palette", p); };
   if (!on || !s) return <>{children}</>;
 
   const urlFarm = Number(new URLSearchParams(path.split("?")[1] ?? "").get("farm")) || null;
@@ -310,19 +329,14 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
         </div>
         <div className="bs-user-tools">
           <LangToggle className="link" />
-          <button type="button" className="bs-theme" onClick={toggleTheme} aria-label={theme === "dark" ? t("밝은 화면으로") : t("어두운 화면으로")}>
-            {theme === "dark" ? (
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
-                <circle cx="12" cy="12" r="4" />
-                <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
-              </svg>
-            ) : (
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
-                <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
-              </svg>
-            )}
-            {theme === "dark" ? t("밝게") : t("어둡게")}
+          <button type="button" className="bs-theme" onClick={() => setPicker((v) => !v)} aria-expanded={picker} aria-haspopup="dialog" aria-label={t("테마 고르기")}>
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.9 1.8-1.9 0-.5-.2-.9-.5-1.3-.3-.3-.5-.8-.5-1.3 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4c0-4.3-4-7.7-9-7.7z" />
+              <circle cx="7.5" cy="11" r="1" fill="currentColor" /><circle cx="10.5" cy="7.5" r="1" fill="currentColor" /><circle cx="15" cy="7.5" r="1" fill="currentColor" />
+            </svg>
+            {t("테마")}
           </button>
+          {picker && <ThemePicker mode={mode} palette={palette} setMode={setMode} setPalette={setPalette} onClose={() => setPicker(false)} />}
           <button
             type="button"
             className="link"

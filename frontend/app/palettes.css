@@ -1,0 +1,113 @@
+/* ==========================================================================
+   색 테마 (theme.css 다음에 얹는다)
+
+   html[data-palette] 가 있으면 역할별 기본색(반석 네이비·틸 / 농장 포레스트 그린)을 덮는다.
+   밝게·어둡게(html[data-theme])와 따로 고르며, 둘을 조합해 쓴다.
+   바뀌는 것: 메뉴 띠, 강조색, 바탕 색조, 차트 첫 색. 상태 색(정상·관찰·주의·긴급)의 뜻과 색은 그대로.
+   ========================================================================== */
+
+/* ---------- 숲: 짙은 초록 ---------- */
+html[data-palette="forest"] body.bs-on {
+  --bs-side-paint: #143d2d; --bs-barn-deep: #143d2d;
+  --bs-barn: #17614a; --bs-barn-soft: #e2efe7; --bs-focus: #17614a; --bs-c0: #17614a;
+  --bs-canvas: #f2f6f3; --bs-canvas-paint: #f2f6f3;
+  --bs-ink: #17241d; --bs-ink-2: #4a5b51; --bs-ink-3: #6f7f75;
+}
+html[data-palette="forest"][data-theme="dark"] body.bs-on {
+  --bs-side-paint: #0a1512; --bs-barn-deep: #0a1512;
+  --bs-barn: #56c592; --bs-barn-soft: rgba(86, 197, 146, 0.14); --bs-focus: #56c592; --bs-c0: #56c592;
+  --bs-canvas: #0d1813; --bs-canvas-paint: #0d1813; --bs-surface: #15241d; --bs-surface-solid: #15241d;
+  --bs-line: #263a30; --bs-line-2: #1d2e26; --bs-hover: #1a2b23;
+  --bs-ink: #e9f2ec; --bs-ink-2: #b9cbc0; --bs-ink-3: #8aa093;
+}
+
+/* ---------- 바다: 남색 메뉴 + 파랑 강조 ---------- */
+html[data-palette="sea"] body.bs-on {
+  --bs-side-paint: #12263f; --bs-barn-deep: #12263f;
+  --bs-barn: #1d5fa8; --bs-barn-soft: #e3edf8; --bs-focus: #1d5fa8; --bs-c0: #1d5fa8; --bs-c2: #2a9d8f;
+  --bs-canvas: #f3f6fa; --bs-canvas-paint: #f3f6fa; --bs-line: #dbe3ee; --bs-line-2: #eaf0f6; --bs-hover: #f1f5fa;
+  --bs-ink: #14243a; --bs-ink-2: #46566b; --bs-ink-3: #66768b;
+}
+html[data-palette="sea"][data-theme="dark"] body.bs-on {
+  --bs-side-paint: #0a1422; --bs-barn-deep: #0a1422;
+  --bs-barn: #6aa8ec; --bs-barn-soft: rgba(106, 168, 236, 0.15); --bs-focus: #6aa8ec; --bs-c0: #6aa8ec; --bs-c2: #4fd1c5;
+  --bs-canvas: #0e1724; --bs-canvas-paint: #0e1724; --bs-surface: #162130; --bs-surface-solid: #162130;
+  --bs-line: #283749; --bs-line-2: #1e2b3b; --bs-hover: #1b2738;
+  --bs-ink: #eef3fa; --bs-ink-2: #c3cfdd; --bs-ink-3: #8fa0b5;
+}
+
+/* ---------- 황토: 흙빛 메뉴 + 호박색 강조 ---------- */
+html[data-palette="earth"] body.bs-on {
+  --bs-side-paint: #3a2817; --bs-barn-deep: #3a2817;
+  --bs-barn: #93530f; --bs-barn-soft: #f6ebdc; --bs-focus: #93530f; --bs-c0: #93530f; --bs-c1: #4f7d3a;
+  --bs-canvas: #f7f4ef; --bs-canvas-paint: #f7f4ef; --bs-line: #e6ddd1; --bs-line-2: #f0eae2; --bs-hover: #f6f1ea;
+  --bs-ink: #2a1f15; --bs-ink-2: #5d4e40; --bs-ink-3: #7d6d5e;
+}
+html[data-palette="earth"][data-theme="dark"] body.bs-on {
+  --bs-side-paint: #170f08; --bs-barn-deep: #170f08;
+  --bs-barn: #e0a458; --bs-barn-soft: rgba(224, 164, 88, 0.15); --bs-focus: #e0a458; --bs-c0: #e0a458; --bs-c1: #a7d96e;
+  --bs-canvas: #15110c; --bs-canvas-paint: #15110c; --bs-surface: #211a13; --bs-surface-solid: #211a13;
+  --bs-line: #3a2f24; --bs-line-2: #2c241b; --bs-hover: #2a2118;
+  --bs-ink: #f5ede3; --bs-ink-2: #d4c5b4; --bs-ink-3: #a8977f;
+}
+
+/* ---------- 먹색: 무채색 메뉴 + 남보라 강조 ---------- */
+html[data-palette="graphite"] body.bs-on {
+  --bs-side-paint: #1c1f24; --bs-barn-deep: #1c1f24;
+  --bs-barn: #4553c6; --bs-barn-soft: #ebedfb; --bs-focus: #4553c6; --bs-c0: #4553c6;
+  --bs-canvas: #f5f5f6; --bs-canvas-paint: #f5f5f6; --bs-line: #e1e2e5; --bs-line-2: #eeeff1; --bs-hover: #f3f3f5;
+  --bs-ink: #1b1d21; --bs-ink-2: #50545c; --bs-ink-3: #71757d;
+}
+html[data-palette="graphite"][data-theme="dark"] body.bs-on {
+  --bs-side-paint: #0d0f12; --bs-barn-deep: #0d0f12;
+  --bs-barn: #8b98ff; --bs-barn-soft: rgba(139, 152, 255, 0.15); --bs-focus: #8b98ff; --bs-c0: #8b98ff;
+  --bs-canvas: #121316; --bs-canvas-paint: #121316; --bs-surface: #1b1d21; --bs-surface-solid: #1b1d21;
+  --bs-line: #2e3137; --bs-line-2: #24272c; --bs-hover: #23262b;
+  --bs-ink: #f2f3f5; --bs-ink-2: #c6c9cf; --bs-ink-3: #959aa3;
+}
+
+/* ---------- 고대비: 밝은 곳·작은 화면에서 잘 보이게 (경계와 글자를 진하게) ---------- */
+html[data-palette="contrast"] body.bs-on {
+  --bs-side-paint: #000000; --bs-barn-deep: #000000;
+  --bs-barn: #005c34; --bs-barn-soft: #dff3e8; --bs-focus: #b45309; --bs-c0: #005c34;
+  --bs-canvas: #ffffff; --bs-canvas-paint: #ffffff; --bs-surface: #ffffff; --bs-surface-solid: #ffffff;
+  --bs-line: #6b7280; --bs-line-2: #9ca3af; --bs-hover: #f3f4f6;
+  --bs-ink: #000000; --bs-ink-2: #1f2937; --bs-ink-3: #374151;
+}
+html[data-palette="contrast"][data-theme="dark"] body.bs-on {
+  --bs-side-paint: #000000; --bs-barn-deep: #000000;
+  --bs-barn: #4cf09a; --bs-barn-soft: rgba(76, 240, 154, 0.18); --bs-focus: #ffd34d; --bs-c0: #4cf09a;
+  --bs-canvas: #000000; --bs-canvas-paint: #000000; --bs-surface: #0b0b0b; --bs-surface-solid: #0b0b0b;
+  --bs-line: #8a8f98; --bs-line-2: #5b6068; --bs-hover: #1a1a1a;
+  --bs-ink: #ffffff; --bs-ink-2: #e5e7eb; --bs-ink-3: #c9cdd3;
+}
+
+/* 메뉴에서 고른 항목: 역할별 고정색 대신 테마 강조색 */
+html[data-palette] body.bs-on .bs-group a.is-on { background: var(--bs-barn); color: #fff; }
+html[data-palette][data-theme="dark"] body.bs-on .bs-group a.is-on { color: var(--bs-barn-deep); }
+html[data-palette] body.bs-on .bs-group a.is-on svg { color: inherit; }
+html[data-palette] body.bs-on .bs-group a.is-on::before { display: none; }
+
+/* ---------- 테마 고르기 창 ---------- */
+.bs-user-tools { position: relative; }
+.tp {
+  position: absolute; left: -6px; bottom: calc(100% + 8px); z-index: 70; width: 228px; padding: 12px;
+  background: var(--bs-surface-solid); color: var(--bs-ink); border: 1px solid var(--bs-line);
+  border-radius: 12px; box-shadow: 0 18px 40px rgba(0, 0, 0, 0.28);
+}
+.tp h4 { margin: 0 0 6px; font-size: 12px; font-weight: 700; color: var(--bs-ink-3); }
+.tp h4 + .seg { margin-bottom: 12px; }
+.tp .seg { display: flex; width: 100%; }
+.tp .seg button { flex: 1; }
+.tp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.tp-list button {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 8px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--bs-ink); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer;
+}
+.tp-list button:hover { background: var(--bs-hover); }
+.tp-list button[aria-pressed="true"] { background: var(--bs-barn-soft); font-weight: 700; }
+.tp-list button:focus-visible { outline: 2px solid var(--bs-focus); outline-offset: 1px; }
+.tp-sw { display: inline-flex; flex: none; width: 34px; height: 22px; border-radius: 6px; overflow: hidden; border: 1px solid rgba(0, 0, 0, 0.12); }
+.tp-sw i { flex: 1; }
+.tp-list small { display: block; font-size: 11.5px; font-weight: 400; color: var(--bs-ink-3); }
+.tp-check { margin-left: auto; color: var(--bs-barn); }
