@@ -256,8 +256,10 @@ def vaccine_fit(body: FitIn, user: User = Depends(_bansuk), db: Session = Depend
     out = []
     for v in sorted(vac.values(), key=lambda x: x.name):
         cand = rules.item_dict(v, age, None, None, v.id)  # 경로는 백신 기본 경로로 본다
+        # 그 일령이 걸린 경고만 이 백신 탓으로 본다. '마렉 없음'·'산란 전 EDS 없음'처럼 일정 전체에서 빠진 것을
+        # 알리는 경고(일령 없음)는 다른 줄 문제라, 작성 중인 일정에서 모든 백신이 '맞지 않음'이 되지 않게 뺀다
         new = [w for w in check_engine.validate(sorted(others + [cand], key=lambda x: x["age_days"]), rules=rule_list)
-               if key(w) not in base and (not w["ages"] or age in w["ages"])]
+               if key(w) not in base and w["ages"] and age in w["ages"]]
         bad = [w for w in new if w["level"] in ("error", "warn")]
         why: list[str] = []
         ranges = typical_range(cand["diseases"], v.kind)
@@ -265,7 +267,9 @@ def vaccine_fit(body: FitIn, user: User = Depends(_bansuk), db: Session = Depend
         # 150일보다 넓은 시기(예: IB 1일령~산란기 내내)는 '언제든'이라 추천 근거로 쓰지 않는다
         narrow_in = [r for r in in_any if r[2] - r[1] <= 150]
         outside = [r for r in ranges if r not in in_any]
-        fills = sorted(set(cand["diseases"]) & missing)
+        # 빠진 질병을 채운다고 보는 건 그 성분이 지금 일령에 맞을 때만 (1일령 혼합사독이 EDS를 '채운다'고 하지 않게)
+        off_d = {r[0] for r in outside}
+        fills = sorted((set(cand["diseases"]) & missing) - off_d)
 
         def rng(d, lo, hi, ok):
             if en:
@@ -276,6 +280,8 @@ def vaccine_fit(body: FitIn, user: User = Depends(_bansuk), db: Session = Depend
             status = "off"
         elif ranges and not in_any:  # 혼합백신은 성분 하나라도 시기 안이면 맞지 않음으로 보지 않는다
             status = "off"
+        elif outside:  # 혼합백신 성분 일부만 시기 안 → 넣을 수는 있지만 추천은 아님
+            status = "ok"
         elif narrow_in or fills:
             status = "good"
         else:

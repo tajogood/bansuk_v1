@@ -42,9 +42,9 @@ export default function VaccinePicker({ token, vaccines, value, age, items, inde
     return () => {
       alive = false;
     };
-    // 열 때 한 번
+    // 열 때, 그리고 열려 있는 동안 일령이 바뀌면 다시 매긴다
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, age]);
 
   useLayoutEffect(() => {
     if (!open || !btn.current) return;

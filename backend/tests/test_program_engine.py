@@ -208,3 +208,27 @@ def test_vaccine_fit(client):
     r2 = c.post("/api/programs/vaccine-fit", headers=h, json={"items": items, "age_days": 105}).json()
     o = next(x for x in r2["vaccines"] if x["vaccine_id"] == v["oil"])
     assert o["dose"] == "0.3 mL" and o["status"] == "good"
+
+
+def test_vaccine_fit_on_empty_draft_follows_age(client):
+    """새 프로그램 첫 줄: 일정 전체에서 빠진 것(마렉·EDS 없음) 때문에 모든 백신이 '맞지 않음'이 되면 안 되고,
+    일령을 바꾸면 추천도 바뀐다. 혼합사독은 성분이 모두 시기 안일 때만 추천."""
+    c, h = client, client.h
+    v = catalog(c)
+    mk = vac(c, "마렉", "live", "injection_sc", ["marek"])
+    c.put(f"/api/vaccines/{v['oil']}", headers=h, json={"name": "ND+IB+EDS 사독", "kind": "inactivated", "route": "injection_im",
+                                                      "components": [{"disease": d} for d in ("nd", "ib", "eds")]})
+
+    def fit(age):
+        r = c.post("/api/programs/vaccine-fit", headers=h, json={"items": [{"age_days": age}], "index": 0, "age_days": age}).json()
+        return {x["vaccine_id"]: x["status"] for x in r["vaccines"]}
+
+    d1, d40 = fit(1), fit(40)
+    assert "good" in d1.values() and "good" in d40.values()
+    assert d1[mk] == "good" and d40[mk] == "off"  # 마렉은 0~1일령
+    assert d1[v["nd"]] == "good"
+    assert d1[v["oil"]] == "ok"  # ND는 시기 안이지만 EDS·IB는 아직 → 가능
+    # 생독 기초접종이 앞에 있으면 105일령 혼합사독은 추천
+    pre = [{"age_days": 7, "vaccine_id": v["nd"]}, {"age_days": 50, "vaccine_id": v["ib"]}, {"age_days": 105}]
+    r = c.post("/api/programs/vaccine-fit", headers=h, json={"items": pre, "index": 2, "age_days": 105}).json()
+    assert next(x for x in r["vaccines"] if x["vaccine_id"] == v["oil"])["status"] == "good"
