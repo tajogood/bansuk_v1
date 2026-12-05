@@ -126,3 +126,6 @@
 .dw-weekly .tabs-line { margin: 0 0 6px; }
 .dw-weekly td.dw-delta { font-size: 13px; }
 .dw-foot { margin: 8px 0 0; font-size: 12px; }
+.dw-flow .dw-head, .dw-tree .dw-head { flex-wrap: wrap; }
+.dw-flow .tabs-line, .dw-tree .tabs-line { margin: 0 0 6px; overflow-x: auto; white-space: nowrap; }
+.echart { width: 100%; }

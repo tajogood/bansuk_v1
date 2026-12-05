@@ -312,7 +312,10 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
       S("chart", 0, ky + 10, 8, 18),
       S("vaccines", 8, ky + 10, 4, 9),
       S("cases", 8, ky + 19, 4, 9),
-      ...(who === "farm" ? [S("money", 0, ky + 28, 12, 10)] : []),
+      // 연결로 보는 흐름(생키)과 계사 한눈에(트리맵)
+      { i: "flow", type: "flow" as const, x: 0, y: ky + 28, w: 7, h: 14 },
+      { i: "treemap", type: "treemap" as const, x: 7, y: ky + 28, w: 5, h: 14 },
+      ...(who === "farm" ? [S("money", 0, ky + 42, 12, 10)] : []),
       S("table", 0, ky + 38, 12, 12),
       S("feedstock", 0, ky + 50, 5, 10),
       S("feed", 5, ky + 50, 7, 10),

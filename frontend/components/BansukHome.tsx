@@ -5,6 +5,7 @@
    가운데: 핵심 숫자 한 줄
    아래: 농장 표 (필터, 정렬, 미니 추이). 표에 마우스를 올리면 차트에서 그 농장이 강조된다. */
 import SimpleBoard from "./dash/SimpleBoard";
+import HouseTreemap from "./dash/HouseTreemap";
 import { useEffect, useMemo, useState } from "react";
 import LineChart from "./viz/LineChart";
 import { rolling7 } from "@/lib/rolling";
@@ -361,6 +362,9 @@ export default function BansukHome({ token }: { token: string }) {
             </ul>
           )}
         </section>
+        ) },
+        { key: "treemap", title: t("전체 농장 한눈에"), w: 12, node: (
+          <HouseTreemap token={token} scope="all" height={560} title={t("전체 농장 한눈에")} />
         ) },
         { key: "farms", title: t("농장 목록"), w: 12, node: (
       <section className="panel bh-farms">

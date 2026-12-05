@@ -809,7 +809,7 @@ export type SeriesData = {
   as_of?: string; dates: string[]; houses: { id: number; name: string; kind: string }[];
   data: Record<string, { farm: (number | string | null)[]; houses: Record<string, (number | string | null)[]> }>;
 };
-export type DashItem = { i: string; type: "kpi" | "trend" | "houses" | "grades" | "texts" | "weekly" | "section"; x: number; y: number; w: number; h: number; metric?: string; section?: string; opts?: Record<string, unknown> };
+export type DashItem = { i: string; type: "kpi" | "trend" | "houses" | "grades" | "texts" | "weekly" | "flow" | "treemap" | "section"; x: number; y: number; w: number; h: number; metric?: string; section?: string; opts?: Record<string, unknown> };
 export type DashLayout = { v: number; items: DashItem[] };
 export type DashLayouts = { default: DashLayout | null; mine: DashLayout | null; can_edit_default: boolean };
 
@@ -822,4 +822,23 @@ export const boardApi = {
     request<DashLayouts>(`/api/dashboards/${board}?scope=${encodeURIComponent(scope)}&target=${target}`, { method: "PUT", body: JSON.stringify(layout) }, t),
   reset: (t: string, board: string, scope: string, target: "default" | "mine") =>
     request<DashLayouts>(`/api/dashboards/${board}?scope=${encodeURIComponent(scope)}&target=${target}`, { method: "DELETE" }, t),
+};
+
+/* ---------- 시각화 (흐름·트리맵) ---------- */
+export type FlowLink = { source: string; target: string; value: number; layer?: number };
+export type BirdFlow = { house_id: number; house: string; kind: string; since: string; basis: string; start: number; alive: number; died: number; culled: number; shipped: number; gap: number };
+export type Flows = {
+  as_of: string | null;
+  eggs: { since: string; links: FlowLink[]; totals: Record<string, number> } | null;
+  birds: BirdFlow[];
+  causes: { days: number; links: FlowLink[]; house_days: number } | null;
+};
+export type VizHouse = {
+  group_id: number | null; group: string; farm_id: number; farm: string; house_id: number; house: string; kind: string;
+  age_weeks: number | null; birds: number | null; lay7: number | null; lay_prev: number | null; lay_change: number | null;
+  mort7: number; mort_rate7: number | null; level: SignalLevel; stale?: boolean; last_record?: string | null; as_of: string | null;
+};
+export const vizApi = {
+  flows: (t: string, farmId: number, days = 30) => request<Flows>(`/api/farms/${farmId}/flows?days=${days}`, {}, t),
+  houses: (t: string, scope: string) => request<{ as_of: string; houses: VizHouse[] }>(`/api/viz/houses?scope=${encodeURIComponent(scope)}`, {}, t),
 };

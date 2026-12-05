@@ -135,3 +135,28 @@ def test_group_and_all_scopes(client):
     # 반석 전체 화면은 농장 계정에 안 보인다
     assert client.get("/api/dashboards/bansuk_home?scope=all", headers=own).status_code == 403
     assert client.get("/api/dashboards/bansuk_home?scope=all", headers=adm).json()["can_edit_default"] is True
+
+
+def test_flows_and_treemap_data(client):
+    own, st, adm = _h(client, "01000000010"), _h(client, "01000000012"), _h(client, "01000000013")
+    r = client.get(f"/api/farms/{client.a}/flows", headers=own).json()
+    assert r["as_of"] and any(l["target"] == "특란" for l in r["eggs"]["links"])
+    assert sum(l["value"] for l in r["eggs"]["links"]) == 9000 * 7
+    assert client.get(f"/api/farms/{client.a}/flows", headers=st).status_code == 403
+    # 트리맵: 반석 전체는 반석만, 그룹은 그 그룹에 내 농장이 있으면 내 농장만
+    assert client.get("/api/viz/houses?scope=all", headers=own).status_code == 403
+    from app.models import Flock, FlockLocation, House
+    db = SessionLocal()
+    for fid in (client.a, client.b):
+        h = db.query(House).filter_by(farm_id=fid).first()
+        fl = Flock(farm_id=fid, placed_on=local_today() - dt.timedelta(days=300), placed_count=10000, status="laying")
+        db.add(fl)
+        db.flush()
+        db.add(FlockLocation(flock_id=fl.id, house_id=h.id, from_date=fl.placed_on))
+    db.commit()
+    db.close()
+    allh = client.get("/api/viz/houses?scope=all", headers=adm).json()["houses"]
+    assert {h["farm_id"] for h in allh} == {client.a, client.b}
+    mine = client.get(f"/api/viz/houses?scope=group:{client.g}", headers=own).json()["houses"]
+    assert {h["farm_id"] for h in mine} == {client.a}
+    assert client.get(f"/api/viz/houses?scope=farm:{client.a}", headers=st).status_code == 403

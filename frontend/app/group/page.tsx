@@ -2,6 +2,7 @@
 
 /* 그룹(회사) 현황: 한 회사의 농장들을 한 화면에서 나란히. 사장·본사가 보는 첫 화면. */
 import SimpleBoard from "@/components/dash/SimpleBoard";
+import HouseTreemap from "@/components/dash/HouseTreemap";
 import { useEffect, useMemo, useState } from "react";
 import LineChart, { type Series } from "@/components/viz/LineChart";
 import SmoothToggle, { useSmooth } from "@/components/viz/SmoothToggle";
@@ -95,6 +96,9 @@ export default function GroupPage() {
             <div className="kpi-cell"><span className="kpi-label">{t("사료 사용 (7일)")}</span><span className="kpi-row"><strong>{(k.week.feed / 1000).toFixed(1)}<small>t</small></strong></span><Delta a={k.week.feed} b={k.prev.feed} label={t("전주")} good="down" /></div>
             <div className="kpi-cell"><span className="kpi-label">{t("사육 수수")}</span><span className="kpi-row"><strong>{k.birds.toLocaleString()}<small>{t("수")}</small></strong></span><em>{t("마지막 기록 {d}", { d: (d.as_of ?? "").slice(5).replace("-", "/") })}</em></div>
           </section>
+            ) },
+            { key: "treemap", title: t("그룹 한눈에"), w: 12, node: (
+              <HouseTreemap token={session!.token} scope={`group:${gid}`} height={480} title={t("그룹 한눈에")} />
             ) },
             { key: "farms", title: t("농장별 카드"), w: 12, node: (
           <div className="gp-farms">

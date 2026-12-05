@@ -14,7 +14,7 @@ from .bootstrap import ensure_admin
 from .crypto import check_key
 from .db import Base, SessionLocal, engine
 from .services import reminders
-from .routers import admin, analysis, auth, cases, daily, dashboards, epidemic, farmops, flocks, setup, records, groups, imports, lab, labeling, overview, reports, vaccine_advice, vaccines
+from .routers import admin, analysis, auth, cases, daily, dashboards, viz, epidemic, farmops, flocks, setup, records, groups, imports, lab, labeling, overview, reports, vaccine_advice, vaccines
 
 
 @asynccontextmanager
@@ -86,6 +86,7 @@ app.include_router(setup.router)
 app.include_router(records.router)
 app.include_router(groups.router)
 app.include_router(dashboards.router)
+app.include_router(viz.router)
 
 
 # 운영: 빌드한 화면(frontend/out)을 같은 서버에서 내보낸다 (포트 하나, CORS 불필요).

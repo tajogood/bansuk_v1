@@ -16,6 +16,8 @@ import "react-resizable/css/styles.css";
 import { boardApi, type MetricCatalog, type CatalogMetric, type DashItem, type DashLayout, type DashLayouts, type SeriesData } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import { GradesWidget, HousesWidget, KpiWidget, TextsWidget, TrendWidget, WeeklyWidget } from "./widgets";
+import FlowWidget from "./FlowWidget";
+import HouseTreemap from "./HouseTreemap";
 import "./board.css";
 
 export type Section = { title: string; render: () => ReactNode; w?: number; h?: number; minW?: number };
@@ -186,6 +188,9 @@ export default function Board({ board, scope, token, farmId, sections, builtin, 
 
   const render = (it: DashItem, hPx: number) => {
     if (it.type === "section") return sections[it.section!]?.render() ?? null;
+    // 흐름·트리맵은 자기 데이터를 따로 받는다 (항목 값 묶음과 무관)
+    if (it.type === "flow" && farmId) return <FlowWidget token={token} farmId={farmId} height={hPx} />;
+    if (it.type === "treemap") return <HouseTreemap token={token} scope={farmId ? `farm:${farmId}` : scope} height={hPx} />;
     if (!series) return <div className="bh-skeleton" style={{ height: Math.max(60, hPx - 20) }} />;
     const m = it.metric ? metricOf.get(it.metric) : undefined;
     if (it.type === "kpi" && m) return <KpiWidget m={m} data={series} />;
@@ -204,7 +209,7 @@ export default function Board({ board, scope, token, farmId, sections, builtin, 
     const m = it.metric ? metricOf.get(it.metric) : undefined;
     if (it.type === "kpi") return t(m?.label ?? "");
     if (it.type === "trend") return t("{m} 추이", { m: t(m?.label ?? "") });
-    return { houses: t("동별 현황"), grades: t("계란 규격·등급"), texts: t("사료 회사·종류"), weekly: t("7일 평균 비교") }[it.type] ?? "";
+    return { houses: t("동별 현황"), grades: t("계란 규격·등급"), texts: t("사료 회사·종류"), weekly: t("7일 평균 비교"), flow: t("흐름 보기"), treemap: t("계사 한눈에") }[it.type] ?? "";
   };
   const ordered = [...items].sort((a, b) => a.y - b.y || a.x - b.x);
   const scopeName = scopeLabel ?? (scope.startsWith("farm") ? t("이 농장") : scope.startsWith("group") ? t("이 그룹") : t("반석 전체"));
@@ -376,6 +381,14 @@ function AddPanel({ cat, items, sections, hasFarm, onAdd, onClose }: {
           <section>
             <h4>{t("묶어 보기")}</h4>
             <ul className="ap-list">
+              <li>
+                <span className="ap-name">{t("흐름 보기 (생키)")}<small className="ap-help"> · {t("계란 동→규격, 수수 생존·폐사, 이상 원인→조치")}</small></span>
+                <span className="ap-btns"><button type="button" disabled={on.has("flow")} onClick={() => onAdd({ i: "flow", type: "flow", w: 7, h: 14 })}>{on.has("flow") ? t("넣음 ✓") : t("넣기")}</button></span>
+              </li>
+              <li>
+                <span className="ap-name">{t("계사 한눈에 (트리맵)")}<small className="ap-help"> · {t("칸 크기 = 수수, 색 = 상태·산란율·폐사율")}</small></span>
+                <span className="ap-btns"><button type="button" disabled={on.has("treemap")} onClick={() => onAdd({ i: "treemap", type: "treemap", w: 5, h: 14 })}>{on.has("treemap") ? t("넣음 ✓") : t("넣기")}</button></span>
+              </li>
               <li>
                 <span className="ap-name">{t("7일 평균 비교")}<small className="ap-help"> · {t("이번 주·지난주·4주 전, 동별")}</small></span>
                 <span className="ap-btns"><button type="button" disabled={on.has("weekly")} onClick={() => onAdd({ i: "weekly", type: "weekly", w: 12, h: 12, opts: { auto: true } })}>{on.has("weekly") ? t("넣음 ✓") : t("넣기")}</button></span>

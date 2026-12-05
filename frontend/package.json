@@ -9,6 +9,7 @@
     "check-i18n": "node scripts/check-i18n.mjs"
   },
   "dependencies": {
+    "echarts": "^5.6.0",
     "leaflet": "1.9",
     "next": "^15.5.29",
     "react": "^19.3.1",
