@@ -785,7 +785,13 @@ export const statsApi = {
     request<AlertSettingsPayload>(`/api/farms/${farmId}/alert-settings`, { method: "PUT", body: JSON.stringify(body) }, t),
 };
 
-export type SignalCell = { date: string; level: SignalLevel; why?: string[] | null };
+/** 계사별 상태 칸의 근거 한 줄: 지표·값·평소 값과 범위·판정 (글은 화면에서 만든다) */
+export type SignalReason = {
+  m: "lay" | "water" | "feed" | "mort"; level: SignalLevel; kind: "drop" | "drift" | "spike" | "observe";
+  v: number | null; exp: number | null; lo: number | null; hi: number | null; z: number | null; learning: boolean;
+  drift_gap?: number | null; since?: string | null; action: string;
+};
+export type SignalCell = { date: string; level: SignalLevel; why?: string[] | null; reasons?: SignalReason[] | null };
 export type FarmSignals = FarmSignal & {
   dates: string[];
   houses: { house_id: number; house: string; kind: string; age_weeks: number; birds: number | null; last_record: string | null; entered_today: boolean; level: SignalLevel; cells: SignalCell[] }[];

@@ -695,6 +695,7 @@ def _farm_signals(db: Session, farm: Farm, breed: str, cfg: dict, today: dt.date
         res = house_metrics(it, breed, cfg)
         by_date: dict[str, str] = {}
         why: dict[str, list[str]] = defaultdict(list)
+        reasons: dict[str, list[dict]] = defaultdict(list)
         recorded = {r.date.isoformat() for r in it["recs"]}
         for m, a in res.items():
             for p in a["points"]:
@@ -705,12 +706,14 @@ def _farm_signals(db: Session, farm: Farm, breed: str, cfg: dict, today: dt.date
                     by_date[p["date"]] = lv
                 if lv != "ok":
                     why[p["date"]].append(f"{LABEL[m]} {_short(m, p)}")
+                    reasons[p["date"]].append(_reason(m, p, lv))
         cells = []
         for d in dates:
             if d not in recorded:
                 cells.append({"date": d, "level": "missing"})
             else:
-                cells.append({"date": d, "level": by_date.get(d, "ok"), "why": why.get(d) or None})
+                rs = sorted(reasons.get(d, []), key=lambda r: -RANK[r["level"]])
+                cells.append({"date": d, "level": by_date.get(d, "ok"), "why": why.get(d) or None, "reasons": rs or None})
         alerts = alerts_for(it, res, as_of)
         for a in alerts:
             evidence.append({**a, "house_id": it["house"].id})
@@ -744,6 +747,19 @@ def _farm_signals(db: Session, farm: Farm, breed: str, cfg: dict, today: dt.date
     counts = {lv: sum(1 for h in houses if h["level"] == lv) for lv in ("danger", "warn", "observe", "ok", "missing")}
     return {"as_of": as_of.isoformat(), "stale_days": stale, "dates": dates, "houses": houses, "level": level,
             "evidence": evidence[:6], "action": action, "counts": counts}
+
+
+def _reason(m: str, p: dict, lv: str) -> dict:
+    """계사별 상태 칸에 마우스를 올렸을 때 보여 줄 근거 한 줄 (글은 화면에서 만든다)."""
+    f = p.get("flag")
+    kind = "drift" if f == "drift" else "spike" if m == "mort" else "observe" if lv == "observe" else "drop"
+    out = {"m": m, "level": lv, "kind": kind, "v": p.get("value"), "exp": p.get("expected"),
+           "lo": p.get("lo"), "hi": p.get("hi"), "z": p.get("z"), "learning": bool(p.get("learning"))}
+    if kind == "drift":
+        out["drift_gap"] = p.get("drift_gap")
+        out["since"] = p.get("drift_since")
+    out["action"] = NEXT_ACTION["lay_drift" if kind == "drift" else {"feed": "feed_intake"}.get(m, m)]
+    return out
 
 
 def _short(m: str, p: dict) -> str:

@@ -4,17 +4,96 @@
    판정은 계사별 평소 범위 기준(services.stats)이라 경보·생산 통계 화면과 같다.
    농장 화면은 동 순서, 반석은 상태가 나쁜 동부터. 오른쪽에 오늘 입력 여부와 바로가기. */
 import { useEffect, useState } from "react";
-import { signalsApi, type FarmSignals, type SignalLevel } from "@/lib/api";
+import { createPortal } from "react-dom";
+import { signalsApi, type FarmSignals, type SignalCell, type SignalLevel, type SignalReason } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import { LEVEL_LABEL } from "@/lib/status";
 
 const RANK: Record<SignalLevel, number> = { danger: 4, warn: 3, missing: 2, observe: 1, ok: 0 };
 const md = (d: string) => d.slice(5).replace("-", "/");
+const M_LABEL: Record<SignalReason["m"], string> = { lay: "산란율", water: "수당 음수", feed: "수당 사료", mort: "폐사" };
+const M_UNIT: Record<SignalReason["m"], string> = { lay: "%", water: "mL", feed: "g", mort: "수" };
+const num = (v: number | null | undefined, d = 0) => (v == null ? "–" : v.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }));
+
+type Tip = { house: string; age: number; cell: SignalCell; x: number; y: number; above: boolean };
+
+/** 칸에 마우스를 올리면 뜨는 카드: 그날 판정과 지표별 이유, 확인할 것 */
+function CellTip({ tip }: { tip: Tip }) {
+  const t = useT();
+  const c = tip.cell;
+  const line = (r: SignalReason) => {
+    const L = t(M_LABEL[r.m]);
+    const u = r.m === "lay" ? "%" : t(M_UNIT[r.m]);
+    const dg = r.m === "lay" ? 1 : 0;
+    if (r.kind === "spike") {
+      return {
+        head: `${L} ${num(r.v)}${u}`,
+        body: t("평소 {e}{u}, 보통 {hi}{u}까지 → 평소보다 많음", { e: num(r.exp, 1), hi: num(r.hi), u }),
+      };
+    }
+    if (r.kind === "drift") {
+      return {
+        head: `${L} ${num(r.v, 1)}%`,
+        body: t("2~6주 전 수준보다 {g}%p 낮은 상태가 {s}부터 이어짐. 하루하루는 평소 범위 안이라도 서서히 떨어지는 중", {
+          g: num(Math.abs(r.drift_gap ?? 0), 1), s: r.since ? md(r.since) : "–",
+        }),
+      };
+    }
+    const diff = r.v != null && r.exp ? (r.m === "lay" ? `${r.v - r.exp > 0 ? "+" : ""}${num(r.v - r.exp, 1)}%p` : `${r.v / r.exp - 1 > 0 ? "+" : ""}${num((r.v / r.exp - 1) * 100)}%`) : "";
+    const why = r.kind === "observe" ? t("평소보다 낮지만 경보 수준은 아님 (지켜보기)")
+      : r.learning ? t("기록이 14일 미만이라 최근 평균 대비 고정 기준으로 판정") : t("평소 흔들림 폭보다 크게 낮음");
+    return {
+      head: `${L} ${num(r.v, dg)}${u}`,
+      body: `${t("평소 {e}{u} (보통 {lo}~{hi}) → {d}", { e: num(r.exp, dg), lo: num(r.lo, dg), hi: num(r.hi, dg), u, d: diff })}. ${why}`,
+    };
+  };
+  const actions = [...new Set((c.reasons ?? []).map((r) => r.action))];
+  return (
+    <div className={`hsm-tip${tip.above ? " is-above" : ""}`} style={{ left: tip.x, top: tip.y }} role="tooltip">
+      <div className="hsm-tip-h">
+        <b>{tip.house}</b> <span className="muted-c">{md(c.date)} · {tip.age}{t("주")}</span>
+        <span className={`st-pill is-${c.level}`}>{t(c.level === "missing" ? "미입력" : LEVEL_LABEL[c.level])}</span>
+      </div>
+      {c.level === "missing" ? <p className="hsm-tip-p">{t("이날 기록이 없습니다")}</p>
+        : !c.reasons?.length ? <p className="hsm-tip-p">{t("산란율·폐사·음수·사료 모두 평소 범위 안입니다")}</p>
+        : (
+          <>
+            <ul className="hsm-tip-l">
+              {c.reasons.map((r, i) => {
+                const x = line(r);
+                return (
+                  <li key={i}>
+                    <i className={`hsm-dot is-${r.level}`} aria-hidden />
+                    <div><b>{x.head}</b><span>{x.body}</span></div>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="hsm-tip-a"><b>{t("확인할 것")}</b> {actions.map((a) => t(a)).join(" · ")}</p>
+          </>
+        )}
+    </div>
+  );
+}
 
 export default function HouseSignalMap({ token, farmId, who, canInput }: { token: string; farmId: number; who: "farm" | "bansuk"; canInput: boolean }) {
   const t = useT();
   const [d, setD] = useState<FarmSignals | null>(null);
   const [err, setErr] = useState(false);
+  const [tip, setTip] = useState<Tip | null>(null);
+  useEffect(() => {
+    if (!tip) return;
+    const off = () => setTip(null);
+    window.addEventListener("scroll", off, true);
+    return () => window.removeEventListener("scroll", off, true);
+  }, [tip]);
+  const show = (el: HTMLElement, house: string, age: number, cell: SignalCell) => {
+    const r = el.getBoundingClientRect();
+    const W = 340;
+    const x = Math.min(window.innerWidth - W / 2 - 8, Math.max(W / 2 + 8, r.left + r.width / 2));
+    const above = r.bottom + 260 > window.innerHeight && r.top > 260;
+    setTip({ house, age, cell, x, y: above ? r.top - 8 : r.bottom + 8, above });
+  };
   useEffect(() => {
     setD(null);
     signalsApi.get(token, farmId, 14).then(setD, () => setErr(true));
@@ -57,10 +136,13 @@ export default function HouseSignalMap({ token, farmId, who, canInput }: { token
                 </th>
                 {h.cells.map((c) => {
                   const label = t(c.level === "missing" ? "미입력" : LEVEL_LABEL[c.level]);
-                  const tip = `${h.house} ${c.date} · ${label}${c.why?.length ? "\n" + c.why.join("\n") : ""}`;
+                  const aria = `${h.house} ${c.date} · ${label}${c.why?.length ? " · " + c.why.join(", ") : ""}`;
                   return (
                     <td key={c.date} className={c.date === today ? "is-today" : ""}>
-                      <span className={`hsm-c is-${c.level}`} title={tip} aria-label={tip} role="img">
+                      <span className={`hsm-c is-${c.level}`} aria-label={aria} role="img" tabIndex={0}
+                        onMouseEnter={(e) => show(e.currentTarget, h.house, h.age_weeks, c)} onMouseLeave={() => setTip(null)}
+                        onFocus={(e) => show(e.currentTarget, h.house, h.age_weeks, c)} onBlur={() => setTip(null)}
+                        onClick={(e) => (tip?.cell === c ? setTip(null) : show(e.currentTarget, h.house, h.age_weeks, c))}>
                         {c.level === "danger" ? "!" : c.level === "missing" ? "" : ""}
                       </span>
                     </td>
@@ -80,6 +162,8 @@ export default function HouseSignalMap({ token, farmId, who, canInput }: { token
       {!hasToday && d.stale_days != null && d.stale_days >= 2 && (
         <p className="muted-s hsm-note">{t("마지막 기록이 {n}일 전이라 오늘 상태는 판정 보류입니다. 기록이 들어오면 바로 다시 판정합니다.", { n: d.stale_days })}</p>
       )}
+      {/* 대시보드 칸은 위치 이동(transform) 안에 있어 화면 기준 위치가 어긋나므로 문서 맨 위에 띄운다 */}
+      {tip && typeof document !== "undefined" && createPortal(<CellTip tip={tip} />, document.body)}
     </section>
   );
 }

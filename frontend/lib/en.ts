@@ -2509,4 +2509,13 @@ export const EN: Record<string, string> = {
   "주마다 7일씩 끊어 평균을 냅니다. 기록이 4일 미만인 주는 비웁니다.": "Each week is averaged in 7-day blocks. Weeks with fewer than 4 recorded days are left blank.",
   "최근 8주": "Last 8 weeks",
   "서버에 연결할 수 없습니다. 서버가 켜져 있는지, 같은 네트워크인지 확인한 뒤 새로고침해 주세요": "Cannot reach the server. Check that it is running and you are on the same network, then refresh",
+  "2~6주 전 수준보다 {g}%p 낮은 상태가 {s}부터 이어짐. 하루하루는 평소 범위 안이라도 서서히 떨어지는 중": "{g}%p below the level of 2–6 weeks ago since {s}. Each day may be within its usual range, but it is slowly falling",
+  "기록이 14일 미만이라 최근 평균 대비 고정 기준으로 판정": "Fewer than 14 days of records, so judged against the recent average with a fixed threshold",
+  "산란율·폐사·음수·사료 모두 평소 범위 안입니다": "Lay rate, deaths, water and feed are all within their usual range",
+  "이날 기록이 없습니다": "No record for this day",
+  "평소 {e}{u} (보통 {lo}~{hi}) → {d}": "Usually {e}{u} (normally {lo}–{hi}) → {d}",
+  "평소 {e}{u}, 보통 {hi}{u}까지 → 평소보다 많음": "Usually {e}{u}, normally up to {hi}{u} → more than usual",
+  "평소 흔들림 폭보다 크게 낮음": "Well below its usual day-to-day range",
+  "평소보다 낮지만 경보 수준은 아님 (지켜보기)": "Below usual but not at alert level (watch)",
+  "확인할 것": "Check",
 };

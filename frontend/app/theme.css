@@ -196,3 +196,26 @@ html[data-theme="dark"] .hsm-c.is-warn { background: #b4552a; }
   .fb-money { overflow-x: auto; }
 }
 .fb-mscroll { overflow-x: auto; }
+
+/* 계사별 상태: 칸 이유 카드 */
+.hsm-c[tabindex] { cursor: help; }
+.hsm-c[tabindex]:hover, .hsm-c[tabindex]:focus-visible { outline: 2px solid var(--bs-ink, #1d2a24); outline-offset: 1px; }
+.hsm-tip {
+  position: fixed; z-index: 80; width: 340px; transform: translateX(-50%); padding: 12px 14px;
+  background: var(--bs-surface-solid, #fff); color: var(--bs-ink, #1d2a24); border: 1px solid var(--bs-line, #dfe5e1);
+  border-radius: 10px; box-shadow: 0 14px 36px rgba(10, 30, 22, 0.22); font-size: 13px; line-height: 1.5; pointer-events: none;
+}
+.hsm-tip.is-above { transform: translate(-50%, -100%); }
+.hsm-tip-h { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.hsm-tip-h .st-pill { margin-left: auto; }
+.hsm-tip-p { margin: 0; color: var(--bs-ink-2, #44544c); }
+.hsm-tip-l { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.hsm-tip-l li { display: flex; gap: 8px; align-items: flex-start; }
+.hsm-dot { flex: none; display: inline-block; width: 10px; height: 10px; margin-top: 5px; border-radius: 3px; background: #cfe8d9; }
+.hsm-dot { background: var(--st-ok-soft); }
+.hsm-dot.is-observe { background: #f6d77a; }
+.hsm-dot.is-warn { background: #f59e66; }
+.hsm-dot.is-danger { background: var(--st-danger); }
+.hsm-tip-l b { display: block; font-size: 13.5px; }
+.hsm-tip-l span { color: var(--bs-ink-2, #44544c); font-size: 12.5px; }
+.hsm-tip-a { margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--bs-line-2, #edf1ee); font-size: 12.5px; }
