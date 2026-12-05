@@ -2508,4 +2508,5 @@ export const EN: Record<string, string> = {
   "일별": "Daily",
   "주마다 7일씩 끊어 평균을 냅니다. 기록이 4일 미만인 주는 비웁니다.": "Each week is averaged in 7-day blocks. Weeks with fewer than 4 recorded days are left blank.",
   "최근 8주": "Last 8 weeks",
+  "서버에 연결할 수 없습니다. 서버가 켜져 있는지, 같은 네트워크인지 확인한 뒤 새로고침해 주세요": "Cannot reach the server. Check that it is running and you are on the same network, then refresh",
 };

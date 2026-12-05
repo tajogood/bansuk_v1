@@ -82,16 +82,23 @@ export function saveSession(s: Session | null) {
   if (typeof window !== "undefined") window.dispatchEvent(new Event("bansuk-session"));
 }
 
+const OFFLINE = () => tr("서버에 연결할 수 없습니다. 서버가 켜져 있는지, 같은 네트워크인지 확인한 뒤 새로고침해 주세요");
+
 async function request<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      "Accept-Language": storedLang(),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(init.headers ?? {}),
-    },
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        "Accept-Language": storedLang(),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(init.headers ?? {}),
+      },
+    });
+  } catch {
+    throw new ApiError(0, OFFLINE());
+  }
   if (!res.ok) {
     let msg = tr("요청을 처리하지 못했습니다 ({status})", { status: res.status });
     let code: string | undefined;
@@ -107,6 +114,9 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string):
     }
     throw new ApiError(res.status, msg, code);
   }
+  // 데이터 대신 웹 페이지가 오면(서버가 꺼졌거나 다른 프로그램이 응답) 알아볼 수 있는 말로
+  if (res.status !== 204 && !(res.headers.get("content-type") ?? "").includes("json")) throw new ApiError(res.status, OFFLINE());
+  if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
 
