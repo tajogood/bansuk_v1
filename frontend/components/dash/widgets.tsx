@@ -6,6 +6,8 @@ import { useState } from "react";
 import LineChart, { Sparkline } from "@/components/viz/LineChart";
 import type { CatalogMetric, SeriesData } from "@/lib/api";
 import { useT } from "@/lib/i18n";
+import { rolling7 } from "@/lib/rolling";
+import SmoothToggle, { useSmooth } from "@/components/viz/SmoothToggle";
 
 type Vals = (number | string | null)[];
 const nums = (v: Vals) => v.map((x) => (typeof x === "number" ? x : null));
@@ -56,18 +58,21 @@ export function TrendWidget({ m, data, height }: { m: CatalogMetric; data: Serie
   const t = useT();
   const [hi, setHi] = useState<string | number | null>(null);
   const [mode, setMode] = useState<"houses" | "farm">("houses");
+  const [smooth, setSmooth] = useSmooth();
   const s = data.data[m.key];
+  const sm = (v: (number | null)[]) => (smooth ? rolling7(v) : v);
   if (!s) return <div className="dw-empty">{t("값이 없습니다")}</div>;
   const series = mode === "farm" || !Object.keys(s.houses).length
-    ? [{ id: 0, name: t("농장 전체"), values: nums(s.farm), color: "var(--bs-barn)" }]
+    ? [{ id: 0, name: t("농장 전체"), values: sm(nums(s.farm)), color: "var(--bs-barn)" }]
     : data.houses.filter((h) => s.houses[String(h.id)]).map((h) => {
       const ci = Math.max(0, data.houses.findIndex((x) => x.id === h.id));
-      return { id: h.id, name: h.name, values: nums(s.houses[String(h.id)]), color: `var(--bs-c${ci % 8})` };
+      return { id: h.id, name: h.name, values: sm(nums(s.houses[String(h.id)])), color: `var(--bs-c${ci % 8})` };
     });
   return (
     <div className="dw-trend">
       <div className="dw-head">
-        <h3>{t("{m} 추이", { m: t(m.label) })} <small className="muted-c">{t("{n}일", { n: data.dates.length })}</small></h3>
+        <h3>{t("{m} 추이", { m: t(m.label) })} <small className="muted-c">{t("{n}일", { n: data.dates.length })}{smooth ? ` · ${t("7일 평균")}` : ""}</small></h3>
+        <SmoothToggle on={smooth} set={setSmooth} />
         {Object.keys(s.houses).length > 0 && m.agg !== "text" && (
           <div className="seg" role="group" aria-label={t("보기")}>
             <button type="button" aria-pressed={mode === "houses"} onClick={() => setMode("houses")}>{t("동별")}</button>
@@ -195,6 +200,85 @@ export function TextsWidget({ metrics, data }: { metrics: CatalogMetric[]; data:
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+
+/* 7일 평균 비교: 동마다 이번 7일·지난 7일·4주 전 7일 평균과 최근 8주 흐름.
+   기준일은 이 농장 마지막 기록일. 폐사처럼 세는 항목은 7일 합계로 비교한다. */
+export function WeeklyWidget({ metrics, data }: { metrics: CatalogMetric[]; data: SeriesData }) {
+  const t = useT();
+  const ORDER = ["lay_rate", "total_eggs", "egg_weight", "mortality", "feed_per_bird_g", "fcr", "water_feed_ratio"];
+  const rank = (k: string) => (ORDER.indexOf(k) < 0 ? 99 : ORDER.indexOf(k));
+  const opts = metrics.filter((m) => data.data[m.key] && m.kind === "num" && m.kpi !== "none" && m.kpi !== "last")
+    .sort((a, b) => rank(a.key) - rank(b.key));
+  const [key, setKey] = useState<string | null>(null);
+  const m = opts.find((x) => x.key === key) ?? opts[0];
+  if (!m) return <div className="dw-empty">{t("비교할 항목이 없습니다")}</div>;
+  const s = data.data[m.key];
+  const sum = m.kpi === "sum7";
+  const farm = nums(s.farm);
+  let end = farm.length - 1;
+  while (end >= 0 && farm[end] == null) end--;
+  const week = (v: Vals, k: number) => {
+    const xs = nums(v).slice(Math.max(0, end - 7 * k - 6), end - 7 * k + 1).filter((x): x is number => x != null);
+    if (xs.length < 4) return null;
+    const tot = xs.reduce((a, b) => a + b, 0);
+    return sum ? tot : tot / xs.length;
+  };
+  const rows = [
+    ...data.houses.filter((h) => s.houses[String(h.id)]).map((h) => ({ id: String(h.id), name: h.name, v: s.houses[String(h.id)], total: false })),
+    { id: "farm", name: t("농장 전체"), v: s.farm, total: true },
+  ].map((r) => ({ ...r, w: Array.from({ length: 8 }, (_, k) => week(r.v, k)) }))
+    .filter((r) => r.w[0] != null || r.w[1] != null);
+  const tone = (d: number | null) => (d == null || !m.better || d === 0 ? "" : (d > 0) === (m.better === "up") ? "good" : "bad");
+  const unit = m.unit === "%" ? "%p" : m.unit ? t(m.unit) : "";
+  const fmtD = (d: number | null) => (d == null ? "–" : `${d > 0 ? "▲" : d < 0 ? "▼" : ""} ${fmtNum(Math.abs(d), m.digits)}${unit}`);
+  const endDate = end >= 0 ? data.dates[end] : null;
+  return (
+    <div className="dw-table dw-weekly">
+      <div className="dw-head">
+        <h3>{t("7일 평균 비교")} <small className="muted-c">{sum ? t("7일 합계") : t("7일 평균")}{endDate ? ` · ${t("{d}까지", { d: endDate.slice(5).replace("-", "/") })}` : ""}</small></h3>
+      </div>
+      <div className="tabs-line" role="group" aria-label={t("항목")}>
+        {opts.map((x) => (
+          <button key={x.key} type="button" aria-pressed={x.key === m.key} onClick={() => setKey(x.key)}>{t(x.label)}</button>
+        ))}
+      </div>
+      <div className="dw-scroll">
+        <table className="dt">
+          <thead>
+            <tr>
+              <th>{t("동")}</th>
+              <th className="num">{t("이번 7일")}</th>
+              <th className="num">{t("지난 7일")}</th>
+              <th className="num">{t("변화")}</th>
+              <th className="num">{t("4주 전 7일")}</th>
+              <th className="num">{t("4주 사이 변화")}</th>
+              <th>{t("최근 8주")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const d1 = r.w[0] != null && r.w[1] != null ? r.w[0] - r.w[1] : null;
+              const d4 = r.w[0] != null && r.w[4] != null ? r.w[0] - r.w[4] : null;
+              return (
+                <tr key={r.id} className={r.total ? "bf-total" : undefined}>
+                  <td className="strong">{r.name}</td>
+                  <td className="num strong">{fmtNum(r.w[0], m.digits)}{m.unit && <small className="muted-c"> {t(m.unit)}</small>}</td>
+                  <td className="num">{fmtNum(r.w[1], m.digits)}</td>
+                  <td className={`num dw-delta ${tone(d1)}`}>{fmtD(d1)}</td>
+                  <td className="num">{fmtNum(r.w[4], m.digits)}</td>
+                  <td className={`num dw-delta ${tone(d4)}`}>{fmtD(d4)}</td>
+                  <td><Sparkline values={[...r.w].reverse()} w={96} h={24} color="var(--bs-spark)" /></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="dw-foot muted-c">{t("주마다 7일씩 끊어 평균을 냅니다. 기록이 4일 미만인 주는 비웁니다.")}</p>
     </div>
   );
 }

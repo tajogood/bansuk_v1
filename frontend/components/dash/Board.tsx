@@ -15,14 +15,16 @@ import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
 import { boardApi, type MetricCatalog, type CatalogMetric, type DashItem, type DashLayout, type DashLayouts, type SeriesData } from "@/lib/api";
 import { useT } from "@/lib/i18n";
-import { GradesWidget, HousesWidget, KpiWidget, TextsWidget, TrendWidget } from "./widgets";
+import { GradesWidget, HousesWidget, KpiWidget, TextsWidget, TrendWidget, WeeklyWidget } from "./widgets";
 import "./board.css";
 
 export type Section = { title: string; render: () => ReactNode; w?: number; h?: number; minW?: number };
 export type BuiltIn = (cat: MetricCatalog | null) => DashItem[];
 
 const COLS = 12;
-const AUTO_TYPES = new Set(["section", "houses", "grades", "texts"]);
+const AUTO_TYPES = new Set(["section", "houses", "grades", "texts", "weekly"]);
+/** 7일 평균 비교에 넣는 항목: 공통 항목 중 숫자(마지막 값으로 보는 수수는 뺌) */
+const weeklyMetrics = (c: MetricCatalog | null) => (c?.metrics ?? []).filter((m) => m.core && m.available && m.kind === "num" && m.kpi !== "last" && m.kpi !== "none");
 const ROW = 24;
 const GAP = 14;
 const toPx = (h: number) => h * ROW + (h - 1) * GAP;
@@ -102,6 +104,7 @@ export default function Board({ board, scope, token, farmId, sections, builtin, 
       if (it.type === "grades") cat.metrics.filter((m) => m.group === "계란 등급" && m.available).forEach((m) => s.add(m.key));
       if (it.type === "houses") ((it.opts?.metrics as string[]) ?? HOUSE_TABLE_DEFAULT).forEach((k) => s.add(k));
       if (it.type === "texts") cat.metrics.filter((m) => m.kind === "text" && m.available).forEach((m) => s.add(m.key));
+      if (it.type === "weekly") weeklyMetrics(cat).forEach((m) => s.add(m.key));
     }
     return [...s].sort();
   }, [items, cat]);
@@ -193,6 +196,7 @@ export default function Board({ board, scope, token, farmId, sections, builtin, 
     }
     if (it.type === "grades") return <GradesWidget grades={(cat?.metrics ?? []).filter((x) => x.group === "계란 등급" && x.available)} data={series} />;
     if (it.type === "texts") return <TextsWidget metrics={(cat?.metrics ?? []).filter((x) => x.kind === "text" && x.available)} data={series} />;
+    if (it.type === "weekly") return <WeeklyWidget metrics={weeklyMetrics(cat)} data={series} />;
     return null;
   };
   const titleOf = (it: DashItem) => {
@@ -200,7 +204,7 @@ export default function Board({ board, scope, token, farmId, sections, builtin, 
     const m = it.metric ? metricOf.get(it.metric) : undefined;
     if (it.type === "kpi") return t(m?.label ?? "");
     if (it.type === "trend") return t("{m} 추이", { m: t(m?.label ?? "") });
-    return { houses: t("동별 현황"), grades: t("계란 규격·등급"), texts: t("사료 회사·종류") }[it.type] ?? "";
+    return { houses: t("동별 현황"), grades: t("계란 규격·등급"), texts: t("사료 회사·종류"), weekly: t("7일 평균 비교") }[it.type] ?? "";
   };
   const ordered = [...items].sort((a, b) => a.y - b.y || a.x - b.x);
   const scopeName = scopeLabel ?? (scope.startsWith("farm") ? t("이 농장") : scope.startsWith("group") ? t("이 그룹") : t("반석 전체"));
@@ -372,6 +376,10 @@ function AddPanel({ cat, items, sections, hasFarm, onAdd, onClose }: {
           <section>
             <h4>{t("묶어 보기")}</h4>
             <ul className="ap-list">
+              <li>
+                <span className="ap-name">{t("7일 평균 비교")}<small className="ap-help"> · {t("이번 주·지난주·4주 전, 동별")}</small></span>
+                <span className="ap-btns"><button type="button" disabled={on.has("weekly")} onClick={() => onAdd({ i: "weekly", type: "weekly", w: 12, h: 12, opts: { auto: true } })}>{on.has("weekly") ? t("넣음 ✓") : t("넣기")}</button></span>
+              </li>
               <li>
                 <span className="ap-name">{t("동별 현황 표")}</span>
                 <span className="ap-btns"><button type="button" disabled={on.has("houses")} onClick={() => onAdd({ i: "houses", type: "houses", w: 12, h: 9, opts: { auto: true } })}>{on.has("houses") ? t("넣음 ✓") : t("넣기")}</button></span>

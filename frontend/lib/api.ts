@@ -793,7 +793,7 @@ export type SeriesData = {
   as_of?: string; dates: string[]; houses: { id: number; name: string; kind: string }[];
   data: Record<string, { farm: (number | string | null)[]; houses: Record<string, (number | string | null)[]> }>;
 };
-export type DashItem = { i: string; type: "kpi" | "trend" | "houses" | "grades" | "texts" | "section"; x: number; y: number; w: number; h: number; metric?: string; section?: string; opts?: Record<string, unknown> };
+export type DashItem = { i: string; type: "kpi" | "trend" | "houses" | "grades" | "texts" | "weekly" | "section"; x: number; y: number; w: number; h: number; metric?: string; section?: string; opts?: Record<string, unknown> };
 export type DashLayout = { v: number; items: DashItem[] };
 export type DashLayouts = { default: DashLayout | null; mine: DashLayout | null; can_edit_default: boolean };
 

@@ -4,6 +4,8 @@
 import SimpleBoard from "@/components/dash/SimpleBoard";
 import { useEffect, useMemo, useState } from "react";
 import LineChart, { type Series } from "@/components/viz/LineChart";
+import SmoothToggle, { useSmooth } from "@/components/viz/SmoothToggle";
+import { rolling7 } from "@/lib/rolling";
 import { groupApi, loadSession, type GroupDash, type GroupWeek } from "@/lib/api";
 import { rememberFarm } from "@/lib/currentFarm";
 import { useT } from "@/lib/i18n";
@@ -17,6 +19,7 @@ const pct = (a: number, b: number) => (b ? ((a - b) / b) * 100 : null);
 export default function GroupPage() {
   const t = useT();
   const [session, setSession] = useState<Session | null>(null);
+  const [smooth, setSmooth] = useSmooth();
   const [groups, setGroups] = useState<{ id: number; name: string; farms: { id: number; name: string }[] }[] | null>(null);
   const [gid, setGid] = useState(0);
   const [d, setD] = useState<GroupDash | null>(null);
@@ -130,8 +133,9 @@ export default function GroupPage() {
                 <h2>{t("농장별 산란율 (최근 90일)")}</h2>
                 <p className="muted-s">{t("주령이 달라 수준 차이는 표준과 함께 봐야 합니다. 같은 농장 안의 흐름 변화를 먼저 보세요")}</p>
               </div>
+              <SmoothToggle on={smooth} set={setSmooth} />
             </div>
-            <LineChart dates={d.trend.map((r) => String(r.date))} series={series} highlight={hi} onHighlight={setHi} height={280} unit="%" />
+            <LineChart dates={d.trend.map((r) => String(r.date))} series={smooth ? series.map((x) => ({ ...x, values: rolling7(x.values) })) : series} highlight={hi} onHighlight={setHi} height={280} unit="%" />
             <ul className="fc-legend">{series.map((x) => <li key={x.id}><i style={{ background: x.color }} />{x.name}</li>)}</ul>
           </section>
             ) },

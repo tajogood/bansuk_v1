@@ -7,6 +7,8 @@
 import SimpleBoard from "./dash/SimpleBoard";
 import { useEffect, useMemo, useState } from "react";
 import LineChart from "./viz/LineChart";
+import { rolling7 } from "@/lib/rolling";
+import SmoothToggle, { useSmooth } from "./viz/SmoothToggle";
 import OsmMap, { esc } from "./viz/OsmMap";
 import ScopeSwitch from "./ScopeSwitch";
 import { overviewApi, type Overview, type OverviewFarm, type SignalLevel } from "@/lib/api";
@@ -38,6 +40,7 @@ export default function BansukHome({ token }: { token: string }) {
   const [refreshing, setRefreshing] = useState(false);
   const [hi, setHi] = useState<string | number | null>(null);
   const [pinned, setPinned] = useState<number | null>(null);
+  const [smooth, setSmooth] = useSmooth();
   const [fullY, setFullY] = usePref("home_full_y", false);
 
   const load = (quiet = false) => {
@@ -131,7 +134,7 @@ export default function BansukHome({ token }: { token: string }) {
 
   // 농장 색은 농장 번호로 고정한다 (목록이 바뀌어도 같은 농장은 같은 색)
   const farmColor = (f: OverviewFarm) => `var(--bs-c${f.id % 8})`;
-  const chartSeries = active.map((f) => ({ id: f.id, name: f.name, values: f.series, color: farmColor(f) }));
+  const chartSeries = active.map((f) => ({ id: f.id, name: f.name, values: smooth ? rolling7(f.series) : f.series, color: farmColor(f) }));
   // 최근 2주 농장별 산란율: 최근 14일 평균과 그 전 14일 평균
   const avg = (xs: (number | null)[]) => {
     const v = xs.filter((x): x is number => x !== null);
@@ -228,8 +231,9 @@ export default function BansukHome({ token }: { token: string }) {
           <div className="panel-head">
             <div>
               <h2>{t("농장별 산란율 추이")}</h2>
-              <p className="muted-s">{focus !== null ? d.farms.find((f) => f.id === focus)?.name : t("선이나 아래 표에 마우스를 올리면 농장이 강조됩니다")}</p>
+              <p className="muted-s">{focus !== null ? d.farms.find((f) => f.id === focus)?.name : smooth ? t("7일 평균선. 선이나 아래 표에 마우스를 올리면 농장이 강조됩니다") : t("선이나 아래 표에 마우스를 올리면 농장이 강조됩니다")}</p>
             </div>
+            <SmoothToggle on={smooth} set={setSmooth} />
             <div className="seg" role="group" aria-label={t("기간")}>
               {[30, 90, 180].map((n) => (
                 <button key={n} type="button" aria-pressed={range === n} onClick={() => setRange(n)}>

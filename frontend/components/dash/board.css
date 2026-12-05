@@ -123,3 +123,6 @@
 .dw .panel:empty { display: none; }
 .dw.is-auto .dw-table .dw-scroll, .dw.is-auto .dw-grades { overflow: visible; }
 .bf-stale { color: var(--bs-warn, #b45309); font-weight: 600; }
+.dw-weekly .tabs-line { margin: 0 0 6px; }
+.dw-weekly td.dw-delta { font-size: 13px; }
+.dw-foot { margin: 8px 0 0; font-size: 12px; }

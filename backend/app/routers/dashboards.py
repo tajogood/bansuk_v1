@@ -16,7 +16,7 @@ from ..services import catalog as cat
 router = APIRouter(prefix="/api", tags=["dashboards"])
 
 BOARDS = {"farm_ops", "exec", "flock_status", "stats", "group", "bansuk_home", "benchmark", "biosecurity"}
-WIDGET_TYPES = {"kpi", "trend", "houses", "grades", "texts", "section"}
+WIDGET_TYPES = {"kpi", "trend", "houses", "grades", "texts", "weekly", "section"}
 
 
 def _farm(db: Session, user: User, farm_id: int) -> Farm:

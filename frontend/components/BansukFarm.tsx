@@ -11,6 +11,8 @@ import HomeCases from "./HomeCases";
 import UpcomingVaccinations from "./UpcomingVaccinations";
 import HouseSignalMap from "./HouseSignalMap";
 import LineChart from "./viz/LineChart";
+import { rolling7Padded } from "@/lib/rolling";
+import SmoothToggle, { useSmooth } from "./viz/SmoothToggle";
 import ScopeSwitch from "./ScopeSwitch";
 import { BriefingPanel, FeedStockPanel, MoneyPanel, useBriefing } from "./FarmBriefing";
 import { api, boardApi, loadSession, type MetricCatalog } from "@/lib/api";
@@ -79,19 +81,24 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
   const allHouses = day?.houses ?? [];
   const laying = allHouses.filter((h) => h.house.kind === "laying");
 
+  const [smooth, setSmooth] = useSmooth();
   const series = useMemo(() => {
     if (!recs) return [];
-    const idx = new Map(dates.map((d, i) => [d, i]));
+    // 7일 평균은 그래프 첫날 앞 6일 기록까지 써서 낸다 (기록은 기간보다 넉넉히 받아 둠)
+    const pad = smooth ? 6 : 0;
+    const ext = pad && dates.length ? [...Array.from({ length: pad }, (_, i) => shiftISO(dates[0], i - pad)), ...dates] : dates;
+    const idx = new Map(ext.map((d, i) => [d, i]));
     const hs = metric === "lay" || metric === "fcr" || metric === "eggw" || metric === "mass" ? laying : allHouses;
     return hs.map((h) => {
-      const vals: (number | null)[] = dates.map(() => null);
-      for (const r of recs) if (r.house_id === h.house.id && idx.has(r.date)) vals[idx.get(r.date)!] = dayValue(r, metric);
+      const raw: (number | null)[] = ext.map(() => null);
+      for (const r of recs) if (r.house_id === h.house.id && idx.has(r.date)) raw[idx.get(r.date)!] = dayValue(r, metric);
+      const vals = smooth ? rolling7Padded(raw, pad) : raw;
       // 동 색은 농장 전체 동 순서로 고정한다 (지표를 바꿔 동 목록이 달라져도 같은 동은 같은 색)
       const ci = Math.max(0, allHouses.findIndex((x) => x.house.id === h.house.id));
       return { id: h.house.id, name: h.house.name, values: vals, color: `var(--bs-c${ci % 8})` };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recs, dates, day, metric]);
+  }, [recs, dates, day, metric, smooth]);
 
   // 요약 기준일: 기록이 있는 마지막 날
   const last = recs ? lastDate(recs) : null;
@@ -123,8 +130,9 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
           <div className="panel-head">
             <div>
               <h2>{t("동별 {m} 추이", { m: metricLabel[metric] })}</h2>
-              <p className="muted-s">{t("선이나 이름에 마우스를 올리면 그 동만 강조됩니다")}</p>
+              <p className="muted-s">{smooth ? t("7일 평균선 (그날까지 7일). 선이나 이름에 마우스를 올리면 그 동만 강조됩니다") : t("선이나 이름에 마우스를 올리면 그 동만 강조됩니다")}</p>
             </div>
+            <SmoothToggle on={smooth} set={setSmooth} />
             <div className="seg" role="group" aria-label={t("기간")}>
               {[30, 90, 180, 365].map((n) => (
                 <button key={n} type="button" aria-pressed={range === n} onClick={() => setRange(n)}>
@@ -292,10 +300,14 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
   const builtin = (c: MetricCatalog | null) => {
     const S = (k: string, x: number, y: number, w: number, h: number) => ({ i: `sec-${k}`, type: "section" as const, section: k, x, y, w, h });
     const kpis = coreKpis(c, 10);
-    const ky = 10 + Math.ceil(kpis.length / 4) * 4;
+    // 공통 항목 숫자 카드 바로 아래에 7일 평균 비교 (현장에서 가장 많이 보는 기준)
+    const wy = 10 + Math.ceil(kpis.length / 4) * 4;
+    const weekly = kpis.length ? [{ i: "weekly", type: "weekly" as const, x: 0, y: wy, w: 12, h: 12 }] : [];
+    const ky = wy + (weekly.length ? 12 : 0);
     return [
       S("briefing", 0, 0, 12, 10),
       ...kpis,
+      ...weekly,
       S("signals", 0, ky, 12, 10),
       S("chart", 0, ky + 10, 8, 18),
       S("vaccines", 8, ky + 10, 4, 9),
