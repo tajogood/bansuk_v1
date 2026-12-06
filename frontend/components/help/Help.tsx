@@ -103,17 +103,25 @@ export function HelpFab() {
   const topic = useCurrentTopic();
   const dot = useUnseen(topic);
   const [show, setShow] = useState(false);
+  const [typing, setTyping] = useState(false);
   useEffect(() => {
-    const f = () => setShow(!!loadSession() && !document.body.classList.contains("bs-on"));
+    // 농장 첫 화면(머리말에 ? 버튼이 있음)과 숫자 입력 화면(키패드 '다음'을 가림)에서는 띄우지 않는다
+    const f = () => setShow(!!loadSession() && !document.body.classList.contains("bs-on") && !document.querySelector(".home, .entry"));
     f();
     const id = window.setInterval(f, 1000);
     window.addEventListener("bansuk-session", f);
+    // 글자를 넣는 동안(휴대폰 키보드가 올라온 동안)은 입력 칸을 가리지 않게 숨긴다
+    const focus = () => setTyping(!!document.activeElement?.matches("input, textarea, select"));
+    document.addEventListener("focusin", focus);
+    document.addEventListener("focusout", focus);
     return () => {
       window.clearInterval(id);
       window.removeEventListener("bansuk-session", f);
+      document.removeEventListener("focusin", focus);
+      document.removeEventListener("focusout", focus);
     };
   }, []);
-  if (!show) return null;
+  if (!show || typing) return null;
   return (
     <button type="button" className="hp-fab" onClick={() => openHelp()} aria-label={t("이 화면 사용법")}>
       <QIcon />

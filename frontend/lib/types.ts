@@ -11,6 +11,10 @@ export type InputConfig = {
   show_light?: boolean;
   show_egg_weight: boolean;
   show_cull: boolean;
+  show_out_temp?: boolean;
+  show_feed_in?: boolean;
+  show_male?: boolean;
+  show_floor?: boolean;
 };
 
 export type Metrics = {
@@ -179,6 +183,10 @@ export type FarmConfigIn = {
   show_light?: boolean;
   show_egg_weight: boolean;
   show_cull: boolean;
+  show_out_temp?: boolean;
+  show_feed_in?: boolean;
+  show_male?: boolean;
+  show_floor?: boolean;
 };
 
 export type AdminFarm = {

@@ -1,11 +1,11 @@
 "use client";
 
-import Dashboard from "./Dashboard";
-import MobileDash from "./MobileDash";
+import BansukFarm from "./BansukFarm";
 import { setViewMode } from "@/lib/viewMode";
 import UpcomingVaccinations from "./UpcomingVaccinations";
 import HomeCases from "./HomeCases";
 import LangToggle from "./LangToggle";
+import { openHelp } from "./help/Help";
 import NotificationBell from "./NotificationBell";
 import { useT } from "@/lib/i18n";
 import { dateLabel, num, relDay, shiftISO, todayISO } from "@/lib/format";
@@ -62,6 +62,9 @@ export default function Home(p: Props) {
               {t("PC 화면")}
             </button>
           )}
+          <button type="button" className="link help-link" onClick={() => openHelp()} aria-label={t("이 화면 사용법")}>
+            ?
+          </button>
           <LangToggle className="link" />
           <button type="button" className="link" onClick={p.onLogout}>
             {t("로그아웃")}
@@ -104,10 +107,9 @@ export default function Home(p: Props) {
         <HomeCases token={p.token} farmId={p.farmId} isBansuk={p.isBansuk} />
       ) : p.tab === "status" ? (
         <>
-          <MobileDash token={p.token} farmId={p.farmId} />
+          {/* PC 운영 대시보드와 같은 구성(편집한 배치 포함)을 휴대폰 너비에 맞춰 세로로 */}
+          <BansukFarm token={p.token} farmId={p.farmId} farms={p.farms} who={p.isBansuk ? "bansuk" : "farm"} embedded />
           <UpcomingVaccinations token={p.token} farmId={p.farmId} />
-          <h2 className="md-h">{t("같은 일령 과거 계군과 비교")}</h2>
-          <Dashboard token={p.token} farmId={p.farmId} date={p.date} />
           <a className="report-link" href={`/flocks/?farm=${p.farmId}`}>
             {t("계군 관리 (입추·이동·출하)")}
           </a>

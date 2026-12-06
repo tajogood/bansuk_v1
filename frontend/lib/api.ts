@@ -205,6 +205,7 @@ export const adminApi = {
     request<{ user: AdminUser; temp_pin: string }>(`/api/admin/users/${id}/reset-pin`, { method: "POST" }, t),
   unlock: (t: string, id: number) => request<{ user: AdminUser }>(`/api/admin/users/${id}/unlock`, { method: "POST" }, t),
   farms: (t: string) => request<{ farms: AdminFarm[]; grades: Record<string, string>; importers: Record<string, string> }>("/api/admin/farms", {}, t),
+  inputSuggest: (t: string, id: number) => request<Partial<FarmConfigIn> & { grades: string[] }>(`/api/admin/farms/${id}/input-suggest`, {}, t),
   createFarm: (t: string, b: FarmIn) =>
     request<{ farm: AdminFarm }>("/api/admin/farms", { method: "POST", body: JSON.stringify(b) }, t),
   updateFarm: (t: string, id: number, b: FarmIn) =>
@@ -617,7 +618,7 @@ export type Shipments = {
   eggs: EggShip[]; birds: BirdShip[]; buyers: string[];
   egg_stock: { since: string | null; grades: { grade: string; label: string; produced: number; shipped: number; stock: number }[] };
   targets: { house_id: number; house: string; flock_id: number; flock: string | null; age_weeks: number; birds: number | null }[];
-  egg_prices: Record<string, number>; grade_labels: Record<string, string>;
+  egg_prices: Record<string, number>; grade_labels: Record<string, string>; farm_grades?: string[];
   prices_visible?: boolean; can_edit?: boolean; withdrawals?: Withdrawal[];
 };
 

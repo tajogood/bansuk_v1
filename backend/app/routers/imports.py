@@ -95,6 +95,11 @@ def apply(batch_id: int, user: User = Depends(current_user), db: Session = Depen
         raise HTTPException(400, str(e)) from e
     audit(db, user.id, "import_applied", target_farm_id=b.farm_id, detail={"batch": b.id, **b.summary.get("applied", {})})
     db.commit()
+    from ..models import Farm
+    from ..services.input_fit import fit
+
+    if fit(db, db.get(Farm, b.farm_id)):  # 처음 올린 일보면 입력 화면을 그 일보 칸에 맞춘다
+        db.commit()
     return _batch_dict(db, b)
 
 

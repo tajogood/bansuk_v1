@@ -129,3 +129,28 @@
 .dw-flow .dw-head, .dw-tree .dw-head { flex-wrap: wrap; }
 .dw-flow .tabs-line, .dw-tree .tabs-line { margin: 0 0 6px; overflow-x: auto; white-space: nowrap; }
 .echart { width: 100%; }
+.dboard-kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.dboard-kpis .dw-body.is-free { overflow: hidden; }
+
+/* ---------- 세로 배치(휴대폰·좁은 창): 카드 폭 안에 맞추고, 넓은 표만 그 표 안에서 옆으로 민다 ---------- */
+.dboard-stack .dw-body.is-free { overflow-x: hidden; }
+.dboard-stack .dw-body table { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.dboard-stack .panel-head { flex-wrap: wrap; gap: 8px; }
+.dboard-stack .panel-head h2 { flex: 1 1 auto; min-width: 8em; }
+.dboard-stack .bf-detail-tools { width: 100%; }
+.dboard-stack .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.dboard-stack .seg button { flex: none; }
+.dboard-stack .fb-brief { grid-template-columns: 1fr; gap: 14px; }
+.dboard-stack .fb-mstats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dboard-stack .fb-mstats strong { font-size: 19px; white-space: nowrap; }
+.dboard-stack .fs-list li,
+.dboard-stack .fb-feed:not(.is-compact) .fs-list li { grid-template-columns: 52px minmax(40px, 1fr) 64px auto; gap: 8px; }
+.dboard-stack .fs-meta, .dboard-stack .fs-basis { display: none; }
+.dboard-stack .fd-list li { grid-template-columns: 64px minmax(0, 1fr); row-gap: 2px; }
+.dboard-stack .fd-num, .dboard-stack .fd-type { grid-column: 2; font-size: 12px; white-space: normal; }
+.dboard-kpis .spark { display: none; }
+.dboard-kpis .kpi-row strong { font-size: 23px; }
+.dboard-stack .fd-name { grid-row: span 3; align-self: start; }
+.dboard-bar:empty { display: none; }
+/* 휴대폰 '대시보드' 탭 안: 바깥 여백은 휴대폰 화면 것을 쓴다 */
+.bh.is-embedded { padding: 0; max-width: none; margin: 4px 0 16px; }

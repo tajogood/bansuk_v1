@@ -102,6 +102,12 @@ class FarmInputConfig(Base):
     show_egg_weight: Mapped[bool] = mapped_column(Boolean, default=False)
     show_cull: Mapped[bool] = mapped_column(Boolean, default=True)  # 도태
     show_light: Mapped[bool] = mapped_column(Boolean, default=True)  # 점등 시간
+    show_out_temp: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")  # 외기 최저·최고
+    show_feed_in: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")  # 사료 입고
+    show_male: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")  # 수탉 수·폐사 (유정란)
+    show_floor: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")  # 방란(바닥란)
+    # 올린 일보에 맞춰 입력 항목을 정한 때 (관리자가 직접 고쳐도 적는다: 그 뒤로는 자동으로 바꾸지 않는다)
+    fitted_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
 
     farm: Mapped[Farm] = relationship(back_populates="config")
 

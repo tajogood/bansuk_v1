@@ -137,3 +137,5 @@ th .hp-tip-pop { font-weight: 500; }
 /* 고정 머리글(th) 안의 툴팁이 옆 칸에 가려지지 않게 */
 th:has(.hp-tip-pop), .er-legend span:has(.hp-tip-pop) { position: relative; z-index: 40 !important; }
 @media (pointer: coarse) { .hp-foot .cs-muted, .hp-side kbd { display: none; } }
+/* 떠 있는 ? 버튼 아래로 마지막 버튼이 숨지 않게 화면 끝에 여유를 둔다 */
+body:has(.hp-fab) main { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }

@@ -172,10 +172,12 @@ export default function VaccinationPage() {
       .catch(() => setAdvice(null));
   }, [session, data?.can_edit, data?.flock.id, data?.flock.status, data?.current?.program_id]);
   const [toast, setToast] = useState<string | null>(null);
+  const [parsed, setParsed] = useState(false);
 
   useEffect(() => {
     setSession(loadSession());
     setFlockId(Number(new URLSearchParams(window.location.search).get("flock")) || null);
+    setParsed(true);
   }, []);
   const load = useCallback(() => {
     if (!session || !flockId) return;
@@ -225,7 +227,11 @@ export default function VaccinationPage() {
       </header>
       <div className="cs-body vx-body">
         {error && <p className="warn warn-error">{error}</p>}
-        {!d ? (
+        {parsed && !flockId ? (
+          <p className="cs-muted">
+            {t("접종을 기록할 계군을 먼저 골라 주세요.")} <a href="/flocks/">{t("계군 관리로 가기")}</a>
+          </p>
+        ) : !d ? (
           <p className="cs-muted">{t("불러오는 중")}</p>
         ) : (
           <>

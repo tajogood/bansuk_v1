@@ -72,6 +72,10 @@ def dashboard(
     require_farm(db, user, farm_id)
     farm = db.get(Farm, farm_id)
     end = date or dt.date.today()
+    # 오늘 기록이 아직 없으면 마지막 기록일 기준으로 (안 그러면 '최근 7일'이 비어 비교가 빠진다)
+    last = db.query(func.max(DailyRecord.date)).filter(DailyRecord.farm_id == farm_id, DailyRecord.date <= end).scalar()
+    if last and last < end:
+        end = last
     return {"farm": {"id": farm.id, "name": farm.name}, "date": end.isoformat(), "houses": house_trends(db, farm_id, end, days)}
 
 

@@ -39,6 +39,7 @@ def config_dict(farm: Farm) -> dict:
         "show_light": c.show_light if c else True,
         "show_egg_weight": c.show_egg_weight if c else False,
         "show_cull": c.show_cull if c else False,
+        **{k: bool(getattr(c, k, False)) if c else False for k in ("show_out_temp", "show_feed_in", "show_male", "show_floor")},
     }
 
 

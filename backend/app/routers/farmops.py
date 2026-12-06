@@ -159,6 +159,8 @@ def list_shipments(farm_id: int, days: int = 90, user: User = Depends(current_us
             "can_edit": user.role in ("farm_owner", "farm_manager"),
             "egg_stock": farmops.egg_stock(db, farm_id, today), "targets": targets,
             "egg_prices": farmops.econ_dict(e)["egg_prices"] if show else {}, "grade_labels": farmops.GRADE_LABEL,
+            # 출고 규격 버튼: 이 농장이 일보에서 나누는 규격 + 혼합 (파란·혈란처럼 팔지 않는 것은 뺀다)
+            "farm_grades": [g for g in (_farm_grades(db, farm_id)) if g not in ("broken", "blood")] + ["mixed"],
             "withdrawals": active_withdrawals(db, farm_id, today)}
 
 
@@ -340,3 +342,11 @@ def get_signals(farm_id: int, days: int = 14, user: User = Depends(current_user)
                              days=max(7, min(days, 28)))
     db.commit()
     return out
+
+
+def _farm_grades(db: Session, farm_id: int) -> list[str]:
+    from ..models import FarmInputConfig
+    from ..settings import DEFAULT_GRADES
+
+    c = db.get(FarmInputConfig, farm_id)
+    return list((c.grades if c else None) or DEFAULT_GRADES)

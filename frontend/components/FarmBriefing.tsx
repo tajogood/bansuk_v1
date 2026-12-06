@@ -1,7 +1,7 @@
 "use client";
 
 /* 농장 운영 패널: 아침 브리핑(오늘 확인할 것·할 일), 수익성·손익분기, 사료 재고, 단가 설정 창.
-   데스크탑 대시보드(BansukFarm)와 모바일 대시보드(MobileDash)가 같이 쓴다. compact 면 휴대폰용. */
+   데스크탑 대시보드(BansukFarm)와 휴대폰 대시보드 탭이 같이 쓴다. compact 면 휴대폰용. */
 import { useEffect, useState } from "react";
 import { opsApi, type Briefing, type Economics, type FeedStock } from "@/lib/api";
 import { useT } from "@/lib/i18n";

@@ -31,7 +31,8 @@ const METRIC_KEY: Record<MetricKey, string> = {
   mass: "egg_mass", wf: "water_feed_ratio", water: "water_per_bird_ml", temp: "temp_max",
 };
 
-export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { token: string; farmId: number; farms: { id: number; name: string }[]; who?: Who }) {
+/** embedded: 휴대폰 화면의 '대시보드' 탭 안에 넣을 때 (머리말·버튼은 휴대폰 화면 것을 쓰고, 카드는 같은 구성을 세로로). */
+export default function BansukFarm({ token, farmId, farms, who = "bansuk", embedded = false }: { token: string; farmId: number; farms: { id: number; name: string }[]; who?: Who; embedded?: boolean }) {
   const t = useT();
   const lang = useLang();
   const today = todayISO();
@@ -323,6 +324,14 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk" }: { t
       S("compare", 0, ky + 74, 12, 14),
     ];
   };
+
+  if (embedded)
+    return (
+      <div className="bh bf is-embedded">
+        {stale && <p className="bf-stale">{t("마지막 기록이 {d}이라 그날 기준으로 보여 줍니다", { d: asOf! })}</p>}
+        <Board board="farm_ops" scope={`farm:${farmId}`} token={token} farmId={farmId} catalog={cat} sections={sections} builtin={builtin} />
+      </div>
+    );
 
   return (
     <div className="bh bf">

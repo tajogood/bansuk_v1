@@ -45,6 +45,10 @@ const SHOW_LABELS: [keyof FarmConfigIn, string][] = [
   ["show_egg_weight", k("난중")],
   ["show_cull", k("도태")],
   ["show_light", k("점등 시간")],
+  ["show_feed_in", k("사료 입고")],
+  ["show_out_temp", k("바깥 온도")],
+  ["show_male", k("수탉 수·폐사")],
+  ["show_floor", k("방란")],
 ];
 
 type UserDraft = { id?: number; name: string; phone: string; role: Role; farm_ids: number[]; active: boolean };
@@ -189,8 +193,26 @@ export default function AdminPage() {
     if (!farmDraft) return;
     const order = Object.keys(grades);
     const cur = farmDraft.config.grades;
-    const next = cur.includes(g) ? cur.filter((x) => x !== g) : order.filter((x) => cur.includes(x) || x === g);
+    // 순서는 농장 일보 순서를 지킨다: 빼면 그 자리만 빠지고, 새로 고른 규격은 맨 뒤에
+    const next = cur.includes(g) ? cur.filter((x) => x !== g) : order.includes(g) ? [...cur, g] : cur;
     setFarmDraft({ ...farmDraft, config: { ...farmDraft.config, grades: next } });
+  };
+
+  const [fitting, setFitting] = useState(false);
+  const [fitNote, setFitNote] = useState<string | null>(null);
+  const fitToReports = async () => {
+    if (!farmDraft?.id) return;
+    setFitting(true);
+    setFitNote(null);
+    try {
+      const s = await adminApi.inputSuggest(tok, farmDraft.id);
+      setFarmDraft({ ...farmDraft, config: { ...farmDraft.config, ...s, grades: s.grades.length ? s.grades : farmDraft.config.grades } });
+      setFitNote(t("일보에 맞춰 골랐습니다. 확인하고 저장해 주세요."));
+    } catch (e) {
+      setFitNote(e instanceof Error ? e.message : String(e));
+    } finally {
+      setFitting(false);
+    }
   };
 
   const copyIssued = async () => {
@@ -620,6 +642,14 @@ export default function AdminPage() {
                   />
                 </label>
               </div>
+              {farmDraft.id && (
+                <div className="ad-fit">
+                  <button type="button" className="an-mini" disabled={fitting} onClick={fitToReports}>
+                    {fitting ? t("확인 중") : t("올린 일보에 맞추기")}
+                  </button>
+                  <small className="an-muted">{fitNote ?? t("이 농장이 올린 일보에서 실제로 채운 칸만 휴대폰 입력 화면에 나오게 합니다. 누른 뒤 저장해야 바뀝니다.")}</small>
+                </div>
+              )}
               <span className="ad-sub">{t("규격 (농장이 실제로 나누는 것만)")}</span>
               <div className="ad-chips">
                 {Object.entries(grades).map(([k, label]) => (

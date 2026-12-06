@@ -120,7 +120,9 @@ function EggTab({ token, farmId, data, partners, onSaved }: { token: string; far
   const canEdit = data.can_edit !== false;
   const [date, setDate] = useState(todayISO());
   const [buyer, setBuyer] = useState(partners[0]?.name ?? data.buyers[0] ?? "");
-  const [grade, setGrade] = useState("xl");
+  // 규격 버튼은 이 농장이 일보에서 나누는 규격 (없으면 기본 목록)
+  const grades = data.farm_grades?.length ? data.farm_grades : EGG_GRADES;
+  const [grade, setGrade] = useState(grades.includes("xl") ? "xl" : grades[0]);
   const [trays, setTrays] = useState("");
   const priceFor = (b: string, g: string) => {
     const p = partners.find((x) => x.name === b);
@@ -185,7 +187,7 @@ function EggTab({ token, farmId, data, partners, onSaved }: { token: string; far
           <small><a href={`/settings/?farm=${farmId}&tab=partners`}>{t("거래처 관리")}</a>{partners.length === 0 ? ` · ${t("거래처를 등록하면 고르기만 하면 되고 단가도 채워집니다")}` : ""}</small>
         </label>
         <div className="sh-grades" role="radiogroup" aria-label={t("규격")}>
-          {EGG_GRADES.map((g) => (
+          {grades.map((g) => (
             <button key={g} type="button" role="radio" aria-checked={grade === g} onClick={() => { setGrade(g); setPrice(priceFor(buyer, g)); }}>
               {t(data.grade_labels[g] ?? g)}
             </button>

@@ -13,6 +13,7 @@ type Props = {
   onPrevious: () => void; // 어제 값 넣기
   onBack: () => void; // 이전 칸
   onNext: () => void; // 다음 칸 또는 저장
+  onSign?: () => void; // 영하 입력 (온도 칸에서만)
 };
 
 /**
@@ -73,15 +74,27 @@ export default function Keypad(p: Props) {
       >
         {p.saving ? t("저장 중") : p.isLast ? t("저장") : t("다음")}
       </button>
-      <button
-        type="button"
-        className="key key-fn"
-        disabled={!p.allowDecimal}
-        aria-label={t("소수점")}
-        onPointerDown={tap(() => p.onDigit("."))}
-      >
-        .
-      </button>
+      {p.onSign ? (
+        // 온도 칸: 소수점 자리를 반으로 나눠 영하(−) 키를 둔다
+        <span className="key-split">
+          <button type="button" className="key key-fn" aria-label={t("영하로 바꾸기")} onPointerDown={tap(p.onSign)}>
+            ±
+          </button>
+          <button type="button" className="key key-fn" aria-label={t("소수점")} onPointerDown={tap(() => p.onDigit("."))}>
+            .
+          </button>
+        </span>
+      ) : (
+        <button
+          type="button"
+          className="key key-fn"
+          disabled={!p.allowDecimal}
+          aria-label={t("소수점")}
+          onPointerDown={tap(() => p.onDigit("."))}
+        >
+          .
+        </button>
+      )}
       {digit("0")}
       <button type="button" className="key key-fn key-small" onPointerDown={tap(p.onBack)}>
         {t("이전 칸")}

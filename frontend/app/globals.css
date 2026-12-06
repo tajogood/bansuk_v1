@@ -1304,3 +1304,17 @@ body.bs-on .bell-panel.is-float li a.is-unread { background: var(--bs-barn-soft)
 body.bs-on .bell-panel.is-float li a:hover { background: var(--bs-hover); }
 body.bs-on .bell-panel.is-float li small, body.bs-on .bell-panel.is-float .bell-empty { color: var(--bs-ink-3); }
 body.bs-on .bell-panel.is-float .bell-all { color: var(--bs-barn); border-color: var(--bs-line); }
+
+/* 머리말 사용법 버튼 (떠 있는 ? 대신: 키패드·입력 버튼을 가리지 않게) */
+.help-link {
+  display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0;
+  border: 1.5px solid var(--line); border-radius: 50%; font-size: 14px; font-weight: 700; color: var(--ink-2);
+}
+/* 농장 이름은 줄바꿈하지 않고, 도구가 안 들어가면 도구 줄이 아래로 내려간다 */
+.home-head { flex-wrap: wrap; row-gap: 4px; column-gap: 8px; }
+.home-head .farm-name, .home-head .farm-select { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-head .head-tools { flex-wrap: nowrap; gap: 10px; margin-left: auto; }
+
+/* 온도 칸: 소수점 자리를 ± 와 . 로 반씩 */
+.key-split { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.key-split .key { min-width: 0; }

@@ -5,6 +5,8 @@
 """
 from __future__ import annotations
 
+import datetime as dt
+
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -235,6 +237,10 @@ class ConfigIn(BaseModel):
     show_egg_weight: bool = False
     show_cull: bool = False
     show_light: bool = True
+    show_out_temp: bool = False
+    show_feed_in: bool = False
+    show_male: bool = False
+    show_floor: bool = False
 
 
 class FarmIn(BaseModel):
@@ -298,7 +304,8 @@ def _farm_dict(db: Session, f: Farm) -> dict:
             "egg_unit": cfg.egg_unit,
             "eggs_per_tray": cfg.eggs_per_tray,
             "grades": cfg.grades,
-            **{k: getattr(cfg, k) for k in ("show_feed", "show_water", "show_temp", "show_humidity", "show_egg_weight", "show_cull", "show_light")},
+            **{k: getattr(cfg, k) for k in ("show_feed", "show_water", "show_temp", "show_humidity", "show_egg_weight", "show_cull", "show_light",
+                                            "show_out_temp", "show_feed_in", "show_male", "show_floor")},
         }
         if cfg
         else None,
@@ -334,10 +341,25 @@ def _apply_config(db: Session, farm: Farm, c: ConfigIn | None) -> None:
     if bad or not c.grades:
         raise HTTPException(400, "산란 규격을 확인해 주세요")
     cfg = farm.config or FarmInputConfig(farm_id=farm.id)
+    changed = any(getattr(cfg, k, None) != v for k, v in c.model_dump().items())
     for k, v in c.model_dump().items():
         setattr(cfg, k, v)
+    if farm.config and changed:
+        cfg.fitted_at = dt.datetime.utcnow()  # 직접 고친 설정: 일보를 올려도 자동으로 바꾸지 않는다
     if not farm.config:
         db.add(cfg)
+
+
+@router.get("/farms/{farm_id}/input-suggest")
+def input_suggest(farm_id: int, _: User = Depends(admin_user), db: Session = Depends(get_db)):
+    """'일보에 맞추기': 올린 일보에서 실제로 채운 칸으로 입력 설정을 제안한다 (저장은 화면에서)."""
+    from ..services.input_fit import suggest
+
+    _farm_or_404(db, farm_id)
+    s = suggest(db, farm_id)
+    if not s:
+        raise HTTPException(400, "맞출 일보 기록이 부족합니다 (최근 2주 이상 기록이 있어야 합니다)")
+    return s
 
 
 def _check_importer(code: str | None) -> None:

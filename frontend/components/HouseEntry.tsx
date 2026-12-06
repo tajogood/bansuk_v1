@@ -15,15 +15,20 @@ type Props = {
   saving: boolean;
   onBack: () => void;
   onSave: (body: Record<string, number | string | null>) => void;
+  farmWide?: Record<string, number>; // 그날 다른 동에 적은 농장 공통 값 (바깥 온도)
 };
 
-export default function HouseEntry({ view, config, position, saving, onBack, onSave }: Props) {
+export default function HouseEntry({ view, config, position, saving, onBack, onSave, farmWide }: Props) {
   const t = useT();
   const fields = useMemo(() => buildFields(config, view.house.kind), [config, view.house.kind]);
   const initial = useMemo(() => {
     const v: Record<string, string> = {};
-    for (const f of fields) v[f.key] = display(f, view.record);
+    for (const f of fields) {
+      v[f.key] = display(f, view.record);
+      if (v[f.key] === "" && farmWide?.[f.key] !== undefined) v[f.key] = String(farmWide[f.key]);
+    }
     return v;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fields, view.record]);
 
   const [values, setValues] = useState<Record<string, string>>(initial);
@@ -63,9 +68,14 @@ export default function HouseEntry({ view, config, position, saving, onBack, onS
     if (d === "." && !field.decimal) return;
     const cur = fresh ? "" : values[field.key];
     if (d === "." && cur.includes(".")) return;
-    if (cur.replace(".", "").length >= 7) return;
-    const next = cur === "0" && d !== "." ? d : cur + d;
+    if (cur.replace(".", "").replace("-", "").length >= 7) return;
+    const next = (cur === "0" || cur === "-0") && d !== "." ? cur.replace("0", "") + d : cur + d;
     setField(field.key, next);
+    setFresh(false);
+  };
+  const onSign = () => {
+    const cur = fresh ? "" : values[field.key];
+    setField(field.key, cur.startsWith("-") ? cur.slice(1) : `-${cur}`);
     setFresh(false);
   };
   const onBackspace = () => {
@@ -206,7 +216,7 @@ export default function HouseEntry({ view, config, position, saving, onBack, onS
                 <span className="field-label">{f.label}</span>
                 <span className="field-prev">{p !== "" ? t("어제 {v}", { v: num(Number(p), 1) }) : ""}</span>
                 <span className="field-value">
-                  {v !== "" ? num(Number(v), 1) : <span className="placeholder">{p !== "" ? num(Number(p), 1) : "0"}</span>}
+                  {v === "-" ? "−" : v !== "" ? num(Number(v), 1) : <span className="placeholder">{p !== "" ? num(Number(p), 1) : "0"}</span>}
                   {i === active && !fresh && <span className="caret" aria-hidden />}
                 </span>
                 <span className="field-unit">{f.unit}</span>
@@ -317,6 +327,7 @@ export default function HouseEntry({ view, config, position, saving, onBack, onS
         onPrevious={onPrevious}
         onBack={() => go(active - 1)}
         onNext={next}
+        onSign={field.signed ? onSign : undefined}
       />
     </div>
   );

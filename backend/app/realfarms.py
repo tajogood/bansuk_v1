@@ -207,6 +207,12 @@ def setup_group(db: Session, group: str, farms: list[tuple[str, str, str]], file
             imp.apply(db, b, admin.id if admin else None)
             t = b.summary.get("applied", {})
             log.append(f"{name} ← {os.path.basename(p)}: 새로 {t.get('new', 0)}일, 고침 {t.get('overwrite', 0)}일")
+        from .services.input_fit import fit
+
+        if fit(db, f):
+            db.flush()
+            fc = db.get(FarmInputConfig, f.id)
+            log.append(f"{name} 입력 화면을 일보 칸에 맞춤: {', '.join(fc.grades or [])}")
     return log
 
 

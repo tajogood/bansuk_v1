@@ -40,6 +40,17 @@ export function coreKpis(cat: MetricCatalog | null, y0: number): DashItem[] {
     .map((m, k) => ({ i: `kpi-${m.key}`, type: "kpi" as const, metric: m.key, x: (k % 4) * 3, y: y0 + Math.floor(k / 4) * 4, w: 3, h: 4 }));
 }
 
+/** 세로 배치용: 이어진 숫자 카드끼리 묶는다. */
+function chunks(items: DashItem[]): DashItem[][] {
+  const out: DashItem[][] = [];
+  for (const it of items) {
+    const last = out[out.length - 1];
+    if (it.type === "kpi" && last && last[0].type === "kpi") last.push(it);
+    else out.push([it]);
+  }
+  return out;
+}
+
 export default function Board({ board, scope, token, farmId, sections, builtin, scopeLabel, catalog }: {
   board: string;
   scope: string;
@@ -243,11 +254,22 @@ export default function Board({ board, scope, token, farmId, sections, builtin, 
       <div>
         {mounted && (narrow ? (
           <div className="dboard-stack">
-            {ordered.map((it) => (
-              <div key={it.i} className={`dw dwt-${it.type} is-auto`}>
-                <div className="dw-body is-free">{render(it, toPx(it.h))}</div>
-              </div>
-            ))}
+            {chunks(ordered).map((g) =>
+              g.length > 1 || g[0].type === "kpi" ? (
+                // 이어진 숫자 카드는 휴대폰에서 두 칸씩
+                <div key={g[0].i} className="dboard-kpis">
+                  {g.map((it) => (
+                    <div key={it.i} className={`dw dwt-${it.type} is-auto`}>
+                      <div className="dw-body is-free">{render(it, toPx(it.h))}</div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div key={g[0].i} className={`dw dwt-${g[0].type} is-auto`}>
+                  <div className="dw-body is-free">{render(g[0], toPx(g[0].h))}</div>
+                </div>
+              ),
+            )}
           </div>
         ) : (
           <ReactGridLayout

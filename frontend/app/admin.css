@@ -316,3 +316,5 @@ label.ad-inline {
 /* 플랫폼 관리: 컨설팅사별 관리자 목록 */
 .pf-admins { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
 .pf-admins li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ad-fit { display: flex; align-items: center; gap: 10px; margin: 4px 0 8px; flex-wrap: wrap; }
+.ad-fit small { flex: 1 1 220px; line-height: 1.45; }

@@ -274,6 +274,7 @@ export default function Page() {
           saving={saving}
           onBack={close}
           onSave={save}
+          farmWide={farmWideToday(day.houses, current.house.id)}
         />
       ) : (
         <Home
@@ -337,4 +338,15 @@ export default function Page() {
       )}
     </main>
   );
+}
+
+/** 농장 전체에 하나인 값(바깥 온도): 그날 다른 동에 적은 값이 있으면 다음 동에 미리 채운다. */
+const FARM_WIDE = ["out_temp_min", "out_temp_max"];
+function farmWideToday(houses: { house: { id: number }; record: Record<string, unknown> | null }[], except: number): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const h of houses) {
+    if (h.house.id === except || !h.record) continue;
+    for (const k of FARM_WIDE) if (out[k] === undefined && typeof h.record[k] === "number") out[k] = h.record[k] as number;
+  }
+  return out;
 }

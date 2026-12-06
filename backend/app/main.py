@@ -28,6 +28,9 @@ async def lifespan(_: FastAPI):
         from .consultancies import seed_all
 
         seed_all(db)  # 컨설팅사마다 기본 백신 목록·엔진 규칙 (없는 것만), 기본 컨설팅사는 매뉴얼 프로그램도
+        from .services.input_fit import fit_all
+
+        fit_all(db)  # 일보를 올렸는데 아직 입력 화면을 맞추지 않은 농장 (한 번만)
     task = asyncio.create_task(reminders.loop()) if reminders.enabled() else None
     yield
     if task:
