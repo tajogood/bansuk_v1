@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import { notificationsApi } from "@/lib/api";
 import { notificationHref, notificationText, timeAgo } from "@/lib/cases";
 import { useLang, useT } from "@/lib/i18n";
@@ -15,6 +16,21 @@ export default function NotificationBell({ token }: { token: string }) {
   const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<NotificationItem[] | null>(null);
+  // 알림 창은 문서 맨 위에 띄운다: 대시보드 칸(끌어 옮기기 층)에 가려지지 않게
+  const panel = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<CSSProperties>({});
+  const place = useCallback(() => {
+    const b = box.current?.getBoundingClientRect();
+    if (!b) return;
+    const W = Math.min(360, window.innerWidth - 24);
+    const inSide = !!box.current?.closest(".bs-side");
+    if (inSide && window.innerWidth > 900) {
+      // 왼쪽 메뉴 아래쪽 종: 오른쪽 옆으로, 아래 끝을 맞춰 위로 펼침
+      setPos({ left: Math.min(b.right + 10, window.innerWidth - W - 12), bottom: Math.max(12, window.innerHeight - b.bottom), width: W });
+    } else {
+      setPos({ top: b.bottom + 6, left: Math.max(12, Math.min(b.right - W, window.innerWidth - W - 12)), width: W });
+    }
+  }, []);
   const box = useRef<HTMLDivElement>(null);
 
   const refresh = useCallback(() => {
@@ -51,9 +67,21 @@ export default function NotificationBell({ token }: { token: string }) {
         setUnread(r.unread);
       })
       .catch(() => setItems([]));
-    const close = (e: MouseEvent) => box.current && !box.current.contains(e.target as Node) && setOpen(false);
+    place();
+    const close = (e: MouseEvent) => {
+      const tg = e.target as Node;
+      if (box.current?.contains(tg) || panel.current?.contains(tg)) return;
+      setOpen(false);
+    };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
     document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+    document.addEventListener("keydown", key);
+    window.addEventListener("resize", place);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", key);
+      window.removeEventListener("resize", place);
+    };
   }, [open, token, lang]);
 
   const readAll = async () => {
@@ -79,8 +107,8 @@ export default function NotificationBell({ token }: { token: string }) {
         </svg>
         {unread > 0 && <span className="bell-count">{unread > 99 ? "99+" : unread}</span>}
       </button>
-      {open && (
-        <div className="bell-panel" role="dialog" aria-label={t("알림")}>
+      {open && typeof document !== "undefined" && createPortal(
+        <div className="bell-panel is-float" ref={panel} style={pos} role="dialog" aria-label={t("알림")}>
           <div className="bell-head">
             <strong>{t("알림")}</strong>
             {unread > 0 && (
@@ -117,7 +145,8 @@ export default function NotificationBell({ token }: { token: string }) {
           <a className="bell-all" href="/cases/">
             {t("부검 관리 전체 보기")}
           </a>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

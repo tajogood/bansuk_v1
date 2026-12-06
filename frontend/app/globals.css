@@ -1294,3 +1294,13 @@ body:not(.bs-on):has(.home) { background: #f3f4f1; }
 .home .view-switch { border-radius: 8px; }
 .home .rc-link { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 14px; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
 .home .rc-link small { font-weight: 500; font-size: 13px; color: var(--ink-3); }
+
+/* 알림 창: 문서 맨 위(포털)에 화면 기준으로 띄운다 */
+.bell-panel.is-float { position: fixed; right: auto; z-index: 95; max-height: min(70vh, 560px); box-shadow: 0 16px 48px rgba(12, 32, 24, 0.3); }
+body.bs-on .bell-panel.is-float { background: var(--bs-surface-solid); border-color: var(--bs-line); color: var(--bs-ink); }
+body.bs-on .bell-panel.is-float .bell-head { border-color: var(--bs-line); }
+body.bs-on .bell-panel.is-float li a { color: var(--bs-ink-2); border-color: var(--bs-line-2); }
+body.bs-on .bell-panel.is-float li a.is-unread { background: var(--bs-barn-soft); color: var(--bs-ink); }
+body.bs-on .bell-panel.is-float li a:hover { background: var(--bs-hover); }
+body.bs-on .bell-panel.is-float li small, body.bs-on .bell-panel.is-float .bell-empty { color: var(--bs-ink-3); }
+body.bs-on .bell-panel.is-float .bell-all { color: var(--bs-barn); border-color: var(--bs-line); }
