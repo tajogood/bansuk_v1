@@ -427,22 +427,26 @@ def default_rule_dicts() -> list[dict]:
 
 
 def ensure_rules(db: Session) -> int:
-    """없는 기본 규칙·추천 규칙·엔진 설정을 넣는다 (이미 있는 것은 반석이 고친 값을 그대로 둔다)."""
+    """지금 컨설팅사에 없는 기본 규칙·추천 규칙·엔진 설정을 넣는다 (이미 있는 것은 고친 값을 그대로 둔다)."""
     from ..models import CheckRule
+    from ..security import NO_CID, cid_eq, current_cid
 
-    have = {c for (c,) in db.query(CheckRule.code)}
+    cid = current_cid()
+    if cid == NO_CID:
+        return 0
+    have = {c for (c,) in db.query(CheckRule.code).filter(cid_eq(CheckRule.consultancy_id))}
     n = 0
     for d in default_rule_dicts():
         if d["code"] not in have:
-            db.add(CheckRule(**{k: v for k, v in d.items() if k != "id"}, builtin=True))
+            db.add(CheckRule(**{k: v for k, v in d.items() if k != "id"}, builtin=True, consultancy_id=cid))
             n += 1
     for i, (code, title, params) in enumerate(SUGGEST_RULES):
         if code not in have:
-            db.add(CheckRule(code=code, kind="suggest", template="suggest", source="manual", level="info", enabled=True,
+            db.add(CheckRule(code=code, consultancy_id=cid, kind="suggest", template="suggest", source="manual", level="info", enabled=True,
                              title=title[0], title_en=title[1], params=params, builtin=True, sort_order=100 + i))
             n += 1
     if "engine" not in have:
-        db.add(CheckRule(code="engine", kind="setting", template="setting", source="general", level="info", enabled=True,
+        db.add(CheckRule(code="engine", consultancy_id=cid, kind="setting", template="setting", source="general", level="info", enabled=True,
                          title="엔진 기준값", title_en="Engine thresholds", params={k: v[0] for k, v in ENGINE_SETTINGS.items()}, builtin=True, sort_order=200))
         n += 1
     if n:
@@ -455,7 +459,9 @@ def load_checks(db: Session | None) -> list[dict]:
         return default_rule_dicts()
     from ..models import CheckRule
 
-    rows = db.query(CheckRule).filter(CheckRule.kind == "check").order_by(CheckRule.sort_order, CheckRule.id).all()
+    from ..security import cid_eq
+
+    rows = db.query(CheckRule).filter(CheckRule.kind == "check", cid_eq(CheckRule.consultancy_id)).order_by(CheckRule.sort_order, CheckRule.id).all()
     if not rows:
         return default_rule_dicts()
     return [rule_dict(r) for r in rows]
@@ -473,7 +479,9 @@ def suggest_config(db: Session | None) -> dict:
     if db is not None:
         from ..models import CheckRule
 
-        for r in db.query(CheckRule).filter(CheckRule.kind.in_(["suggest", "setting"])):
+        from ..security import cid_eq
+
+        for r in db.query(CheckRule).filter(CheckRule.kind.in_(["suggest", "setting"]), cid_eq(CheckRule.consultancy_id)):
             if r.code == "engine":
                 cfg["engine"].update(r.params or {})
             else:

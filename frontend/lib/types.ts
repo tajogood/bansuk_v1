@@ -146,6 +146,7 @@ export type Session = {
   token: string;
   user: SessionUser;
   farms: Farm[];
+  consultancy?: { id: number; name: string } | null;
 };
 
 // ---------- 반석 관리자 ----------

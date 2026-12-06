@@ -52,7 +52,7 @@ import type {
   Session,
   SessionUser,
   Widget, EngineRules, RuleChange, RulePreview, VaccineFit, LabPreview, SpreadAntigen } from "./types";
-import { storedLang, tr } from "./i18n";
+import { setOrg, storedLang, tr } from "./i18n";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 const SESSION_KEY = "bansuk.session";
@@ -79,6 +79,7 @@ export function saveSession(s: Session | null) {
   } catch {
     /* 저장소를 못 쓰는 환경이면 이번 접속 동안만 유지 */
   }
+  setOrg(s?.consultancy?.name ?? null);
   if (typeof window !== "undefined") window.dispatchEvent(new Event("bansuk-session"));
 }
 
@@ -209,6 +210,24 @@ export const adminApi = {
   updateFarm: (t: string, id: number, b: FarmIn) =>
     request<{ farm: AdminFarm }>(`/api/admin/farms/${id}`, { method: "PUT", body: JSON.stringify(b) }, t),
   audit: (t: string) => request<{ items: AuditItem[] }>("/api/admin/audit", {}, t),
+};
+
+// ---------- 플랫폼 관리자: 컨설팅사 ----------
+export type PlatformAdminRow = { id: number; name: string; phone: string; status: "active" | "temp" | "inactive"; last_login_at: string | null };
+export type PlatformConsultancy = {
+  id: number; name: string; note: string | null; active: boolean; farms: number; staff: number; admins: PlatformAdminRow[]; created_at: string | null;
+};
+type ConsultancyIn = { name: string; note: string | null; active: boolean };
+
+export const platformApi = {
+  list: (t: string) => request<{ consultancies: PlatformConsultancy[] }>("/api/platform/consultancies", {}, t),
+  create: (t: string, b: ConsultancyIn) => request<PlatformConsultancy>("/api/platform/consultancies", { method: "POST", body: JSON.stringify(b) }, t),
+  update: (t: string, id: number, b: ConsultancyIn) =>
+    request<PlatformConsultancy>(`/api/platform/consultancies/${id}`, { method: "PATCH", body: JSON.stringify(b) }, t),
+  createAdmin: (t: string, id: number, b: { name: string; phone: string }) =>
+    request<{ admin: PlatformAdminRow; temp_pin: string }>(`/api/platform/consultancies/${id}/admins`, { method: "POST", body: JSON.stringify(b) }, t),
+  resetPin: (t: string, userId: number) =>
+    request<{ admin: PlatformAdminRow; temp_pin: string }>(`/api/platform/admins/${userId}/reset-pin`, { method: "POST" }, t),
 };
 
 const post = (path: string, t: string, body: object = {}) =>

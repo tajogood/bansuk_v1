@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from ..audit import audit
 from ..db import get_db
 from ..models import Flock, FlockProgram, PlannedVaccination, ProgramItem, User, Vaccination, Vaccine, VaccineProgram
-from ..security import BANSUK_ROLES, accessible_farm_ids, current_user, require_farm
+from ..security import BANSUK_ROLES, accessible_farm_ids, cid_eq, current_cid, current_user, owned, require_farm, require_own_farm
 from ..services import vaccines as svc
 from ..services.flocks import age_days
 
@@ -63,9 +63,7 @@ def vaccine_info(vaccine_id: int, route: Route | None = None, age: int | None = 
     from ..services import vaccine_knowledge as kb
     from .vaccine_advice import offers_of
 
-    v = db.get(Vaccine, vaccine_id)
-    if not v:
-        raise HTTPException(404, "백신을 찾을 수 없습니다")
+    v = owned(db, Vaccine, vaccine_id, "백신을 찾을 수 없습니다")
     return {**kb.info(db, v, en=current_lang() == "en", route=route, age=age), "offers": offers_of(db).get(v.id, [])}
 
 
@@ -74,12 +72,12 @@ def list_vaccines(_: User = Depends(_bansuk), db: Session = Depends(get_db)):
     from .vaccine_advice import offers_of
 
     offers = offers_of(db)
-    return {"vaccines": [{**_vaccine_dict(v), "offers": offers.get(v.id, [])} for v in db.query(Vaccine).order_by(Vaccine.active.desc(), Vaccine.name)]}
+    return {"vaccines": [{**_vaccine_dict(v), "offers": offers.get(v.id, [])} for v in db.query(Vaccine).filter(cid_eq(Vaccine.consultancy_id)).order_by(Vaccine.active.desc(), Vaccine.name)]}
 
 
 @router.post("/vaccines")
 def create_vaccine(body: VaccineIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
-    v = Vaccine(**{**body.model_dump(), "components": [c.model_dump() for c in body.components]})
+    v = Vaccine(**{**body.model_dump(), "components": [c.model_dump() for c in body.components]}, consultancy_id=current_cid())
     db.add(v)
     db.flush()
     audit(db, user.id, "vaccine_saved", detail={"vaccine_id": v.id})
@@ -89,9 +87,7 @@ def create_vaccine(body: VaccineIn, user: User = Depends(_bansuk), db: Session =
 
 @router.put("/vaccines/{vaccine_id}")
 def update_vaccine(vaccine_id: int, body: VaccineIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
-    v = db.get(Vaccine, vaccine_id)
-    if not v:
-        raise HTTPException(404, "백신을 찾을 수 없습니다")
+    v = owned(db, Vaccine, vaccine_id, "백신을 찾을 수 없습니다")
     for k, val in body.model_dump().items():
         setattr(v, k, val)
     v.components = [c.model_dump() for c in body.components]
@@ -160,7 +156,7 @@ def _program_dict(db: Session, p: VaccineProgram, items: bool = False) -> dict:
 
 def _check_vaccines(db: Session, items: list[ItemIn]) -> None:
     ids = {i.vaccine_id for i in items}
-    if ids and db.query(func.count(Vaccine.id)).filter(Vaccine.id.in_(ids)).scalar() != len(ids):
+    if ids and db.query(func.count(Vaccine.id)).filter(Vaccine.id.in_(ids), cid_eq(Vaccine.consultancy_id)).scalar() != len(ids):
         raise HTTPException(400, "없는 백신이 들어 있습니다")
 
 
@@ -169,20 +165,17 @@ def _items(body: ProgramIn) -> list[dict]:
 
 
 def _name_free(db: Session, name: str, family_of: str | None = None) -> None:
-    if name != family_of and db.query(VaccineProgram).filter(VaccineProgram.name == name).first():
+    if name != family_of and db.query(VaccineProgram).filter(VaccineProgram.name == name, cid_eq(VaccineProgram.consultancy_id)).first():
         raise HTTPException(400, "같은 이름의 프로그램이 이미 있습니다")
 
 
 def _get(db: Session, program_id: int) -> VaccineProgram:
-    p = db.get(VaccineProgram, program_id)
-    if not p:
-        raise HTTPException(404, "프로그램을 찾을 수 없습니다")
-    return p
+    return owned(db, VaccineProgram, program_id, "프로그램을 찾을 수 없습니다")
 
 
 @router.get("/programs")
 def list_programs(all: bool = False, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
-    q = db.query(VaccineProgram)
+    q = db.query(VaccineProgram).filter(cid_eq(VaccineProgram.consultancy_id))
     if not all:
         q = q.filter(VaccineProgram.status != "discarded")
     ps = q.order_by(VaccineProgram.active.desc(), VaccineProgram.name, VaccineProgram.version.desc()).all()
@@ -201,7 +194,7 @@ def compare(a: int | None = None, b: int | None = None, a_rev: int | None = None
             r = db.get(ProgramRevision, rid)
             if not r:
                 raise HTTPException(404, "이력을 찾을 수 없습니다")
-            p = db.get(VaccineProgram, r.program_id)
+            p = _get(db, r.program_id)
             items, label = r.items or [], f"{p.label if p else r.family} · #{r.id}"
             created = r.created_at.isoformat() if r.created_at else None
         elif pid:
@@ -223,6 +216,7 @@ def get_revision(rev_id: int, user: User = Depends(_bansuk), db: Session = Depen
     r = db.get(ProgramRevision, rev_id)
     if not r:
         raise HTTPException(404, "이력을 찾을 수 없습니다")
+    _get(db, r.program_id)
     return {"id": r.id, "program_id": r.program_id, "action": r.action, "items": r.items or [], "meta": r.meta,
             "validation": rules.validate(r.items or [], db), "coverage": rules.coverage(r.items or [])}
 
@@ -237,9 +231,10 @@ def create_program(body: ProgramIn, user: User = Depends(_bansuk), db: Session =
     from ..services import programs as eng
 
     _check_vaccines(db, body.items)
+    require_own_farm(db, body.farm_id)
     name = body.name.strip()
     _name_free(db, name)
-    p = VaccineProgram(name=name, description=body.description, active=body.active, version=1, created_by=user.id,
+    p = VaccineProgram(name=name, consultancy_id=current_cid(), description=body.description, active=body.active, version=1, created_by=user.id,
                        farm_id=body.farm_id, status="draft" if body.draft else "published",
                        change_log=[{"rule": "vet", "text": body.reason.strip()}] if (body.reason or "").strip() else None)
     db.add(p)
@@ -271,6 +266,7 @@ def update_program(program_id: int, body: ProgramIn, user: User = Depends(_bansu
         eng.rename_family(db, p.name, name)
     p.description, p.active = body.description, body.active
     if "farm_id" in body.model_fields_set:
+        require_own_farm(db, body.farm_id)
         p.farm_id = body.farm_id
     if changed:
         eng.set_items(db, p, _items(body))
@@ -288,7 +284,9 @@ def new_version(program_id: int, body: ProgramIn, user: User = Depends(_bansuk),
 
     base = _get(db, program_id)
     _check_vaccines(db, body.items)
-    p = VaccineProgram(name=base.name, version=eng.next_version(db, base.name), based_on_id=base.id, description=body.description,
+    if "farm_id" in body.model_fields_set:
+        require_own_farm(db, body.farm_id)
+    p = VaccineProgram(name=base.name, consultancy_id=base.consultancy_id, version=eng.next_version(db, base.name), based_on_id=base.id, description=body.description,
                        active=True, created_by=user.id, status="draft" if body.draft else "published",
                        farm_id=body.farm_id if "farm_id" in body.model_fields_set else base.farm_id,
                        change_log=[{"rule": "vet", "text": body.reason.strip()}] if (body.reason or "").strip() else None)
@@ -356,9 +354,10 @@ def fork(program_id: int, body: ForkIn, user: User = Depends(_bansuk), db: Sessi
     from ..services import programs as eng
 
     src = _get(db, program_id)
+    require_own_farm(db, body.farm_id)
     name = body.name.strip()
     _name_free(db, name)
-    p = VaccineProgram(name=name, version=1, based_on_id=src.id, description=src.description, active=True, created_by=user.id,
+    p = VaccineProgram(name=name, consultancy_id=src.consultancy_id, version=1, based_on_id=src.id, description=src.description, active=True, created_by=user.id,
                        farm_id=body.farm_id, status="draft" if body.draft else "published",
                        change_log=[{"rule": "vet", "text": f"{src.label}에서 복제" + (f": {body.reason.strip()}" if (body.reason or "").strip() else "")}])
     db.add(p)
@@ -405,7 +404,8 @@ def history(program_id: int, user: User = Depends(_bansuk), db: Session = Depend
                     "reason": r.reason, "diff": r.diff or [], "meta_changes": r.meta_changes or [],
                     "source": src.label if src else None, "item_count": len(r.items or [])})
     out.sort(key=lambda x: (x["created_at"] or "", x["id"] or 0), reverse=True)
-    forks = [{"id": f.id, "label": f.label} for f in db.query(VaccineProgram).filter(VaccineProgram.based_on_id.in_(list(vmap)), VaccineProgram.name != p.name)]
+    forks = [{"id": f.id, "label": f.label} for f in db.query(VaccineProgram).filter(
+        VaccineProgram.based_on_id.in_(list(vmap)), VaccineProgram.name != p.name, cid_eq(VaccineProgram.consultancy_id))]
     return {"name": p.name, "revisions": out, "forks": forks,
             "versions": [{"id": v.id, "version": v.version, "label": v.label, "status": v.status, "active": v.active} for v in versions]}
 
@@ -494,7 +494,7 @@ def set_program(flock_id: int, body: AssignIn, user: User = Depends(_bansuk), db
     prog = None
     if body.program_id is not None:
         prog = db.get(VaccineProgram, body.program_id)
-        if not prog:
+        if not prog or prog.consultancy_id != current_cid():
             raise HTTPException(400, "프로그램을 찾을 수 없습니다")
         if prog.status != "published":
             raise HTTPException(400, "초안은 확정한 뒤 계군에 적용할 수 있습니다")
@@ -524,13 +524,15 @@ class VaccinationIn(BaseModel):
 @router.post("/flocks/{flock_id}/vaccinations")
 def add_vaccination(flock_id: int, body: VaccinationIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
     f = _flock(db, user, flock_id)
-    if not db.get(Vaccine, body.vaccine_id):
+    vx = db.get(Vaccine, body.vaccine_id)
+    if not vx or vx.consultancy_id != current_cid():
         raise HTTPException(400, "백신을 찾을 수 없습니다")
     if body.date < f.placed_on or body.date > svc.local_today() + dt.timedelta(days=1):
         raise HTTPException(400, "접종일을 확인해 주세요")
     if body.program_item_id is not None:
         it = db.get(ProgramItem, body.program_item_id)
-        if not it:
+        ip = db.get(VaccineProgram, it.program_id) if it else None
+        if not it or not ip or ip.consultancy_id != current_cid():
             raise HTTPException(400, "프로그램 항목을 찾을 수 없습니다")
         if db.query(Vaccination).filter(Vaccination.flock_id == f.id, Vaccination.program_item_id == it.id).first():
             raise HTTPException(409, "이 항목은 이미 접종 기록이 있습니다")
@@ -591,7 +593,8 @@ class PlannedIn(BaseModel):
 def add_planned(flock_id: int, body: PlannedIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
     """한 번짜리 접종 일정 추가 (접종 일정판·달력)."""
     f = _flock(db, user, flock_id)
-    if not db.get(Vaccine, body.vaccine_id):
+    vx = db.get(Vaccine, body.vaccine_id)
+    if not vx or vx.consultancy_id != current_cid():
         raise HTTPException(400, "백신을 찾을 수 없습니다")
     if body.planned_on < f.placed_on:
         raise HTTPException(400, "입추일보다 앞선 날짜입니다")
@@ -625,8 +628,8 @@ def plan_targets(user: User = Depends(_bansuk), db: Session = Depends(get_db)):
     from ..models import Farm, FlockLocation, House
 
     today = svc.local_today()
-    farms = {f.id: f for f in db.query(Farm).filter(Farm.active.is_(True))}
-    progs = {p.id: p for p in db.query(VaccineProgram)}
+    farms = {f.id: f for f in db.query(Farm).filter(Farm.active.is_(True), Farm.id.in_(accessible_farm_ids(db, user) or [0]))}
+    progs = {p.id: p for p in db.query(VaccineProgram).filter(cid_eq(VaccineProgram.consultancy_id))}
     out: dict[int, dict] = {}
     for fl in db.query(Flock).filter(Flock.status != "closed").order_by(Flock.placed_on.desc()):
         farm = farms.get(fl.farm_id)

@@ -85,6 +85,16 @@ frontend/
 tools/                   실행 보조 스크립트
 ```
 
+## 컨설팅사 (멀티 테넌트)
+
+- 농장·직원 계정·백신 목록·백신 프로그램·엔진 규칙·판매처·상황 신호·부검 사진은 모두 한 컨설팅사(`consultancy`)에 속한다. 한 농장은 한 컨설팅사에만 속한다.
+- 접근 범위는 로그인할 때 정해진다 (`security.session_user` → 요청 단위 컨텍스트 `_cid`). 공유 자료 조회는 `cid_eq(Model.consultancy_id)`, 단건은 `owned(db, Model, id)`, 농장은 `accessible_farm_ids`/`require_farm`.
+- 플랫폼 관리자(`platform_admin`)는 컨설팅사 등록과 각 컨설팅사 첫 관리자 계정만 만든다 (`/api/platform/*`). 농장 자료는 보지 않는다.
+- 플랫폼 관리자 만들기: `cd backend && .venv/bin/python -m app.platform_admin 010-0000-0000 "이름"` (임시 비밀번호를 한 번 출력).
+- 새 컨설팅사에는 기본 백신 제품과 엔진 기본 규칙만 들어간다. 매뉴얼 프로그램은 처음부터 있던 기본 컨설팅사에만.
+- 화면·응답의 기본 회사 이름은 로그인한 컨설팅사 이름으로 바뀌어 보인다 (`services/aliases.brand_pairs`, `lib/i18n.brand`).
+- 격리 검사: `tests/test_consultancy_isolation.py` 가 다른 컨설팅사 계정으로 모든 GET 경로를 돌려 자료가 보이지 않는지 확인한다.
+
 ## 설정 (환경변수)
 
 | 이름 | 기본값 | 설명 |

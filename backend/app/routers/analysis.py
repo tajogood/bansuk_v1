@@ -11,17 +11,22 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import AnalysisDashboard, User
-from ..security import BANSUK_ROLES, current_user
+from ..security import BANSUK_ROLES, accessible_farm_ids, current_user, staff_filter
 from ..services.explore import catalog, run_query
 from ..services.explore_events import catalog as events_catalog
 from ..services.explore_events import run_events
 
 router = APIRouter(prefix="/api/analysis", tags=["analysis"])
+
+
+def _team(db: Session) -> list[int]:
+    """같은 컨설팅사 직원 (공유 대시보드는 같은 컨설팅사 안에서만)."""
+    return [i for (i,) in db.query(User.id).filter(staff_filter())] or [0]
 
 
 def bansuk_user(user: User = Depends(current_user)) -> User:
@@ -58,8 +63,8 @@ def get_catalog(user: User = Depends(bansuk_user)):
 def query(q: Query, user: User = Depends(bansuk_user), db: Session = Depends(get_db)):
     try:
         if q.source != "production":
-            return run_events(db, q.model_dump(), allowed_farm_ids=None)
-        return run_query(db, q.model_dump(), allowed_farm_ids=None)
+            return run_events(db, q.model_dump(), allowed_farm_ids=accessible_farm_ids(db, user))
+        return run_query(db, q.model_dump(), allowed_farm_ids=accessible_farm_ids(db, user))
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
 
@@ -96,7 +101,8 @@ def _out(d: AnalysisDashboard, me: User, db: Session) -> dict:
 def list_dashboards(user: User = Depends(bansuk_user), db: Session = Depends(get_db)):
     rows = (
         db.query(AnalysisDashboard)
-        .filter(or_(AnalysisDashboard.owner_id == user.id, AnalysisDashboard.shared.is_(True)))
+        .filter(or_(AnalysisDashboard.owner_id == user.id,
+                    and_(AnalysisDashboard.shared.is_(True), AnalysisDashboard.owner_id.in_(_team(db)))))
         .order_by(AnalysisDashboard.updated_at.desc())
         .all()
     )
@@ -115,7 +121,7 @@ def create_dashboard(body: DashboardIn, user: User = Depends(bansuk_user), db: S
 
 def _editable(db: Session, user: User, dash_id: int) -> AnalysisDashboard:
     d = db.get(AnalysisDashboard, dash_id)
-    if not d or not (d.owner_id == user.id or d.shared):
+    if not d or not (d.owner_id == user.id or (d.shared and d.owner_id in _team(db))):
         raise HTTPException(404, "대시보드를 찾을 수 없습니다")
     return d
 

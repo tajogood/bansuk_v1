@@ -16,10 +16,11 @@ def _m(d: dt.date) -> str:
     return f"{d.year}-{d.month:02d}"
 
 
-def biosec_dashboard(db: Session, today: dt.date) -> dict:
+def biosec_dashboard(db: Session, today: dt.date, farm_ids: set[int]) -> dict:
     from ..routers.epidemic import collect
 
-    farms = {f.id: f for f in db.query(Farm).filter(Farm.active.is_(True))}
+    fids = list(farm_ids) or [0]
+    farms = {f.id: f for f in db.query(Farm).filter(Farm.active.is_(True), Farm.id.in_(fids))}
     m0 = today.replace(day=1)
     months = []
     d = m0
@@ -46,12 +47,12 @@ def biosec_dashboard(db: Session, today: dt.date) -> dict:
     notifiable = [e for e in recent if e["disease"] in ("hpai", "lpai", "nd", "fowl_typhoid", "aiv")]
 
     # 2) 부검·검사 처리
-    cases = db.query(NecropsyCase).filter(NecropsyCase.reported_at >= dt.datetime.combine(start, dt.time())).all()
-    open_cases = db.query(NecropsyCase).filter(NecropsyCase.status.in_(("reported", "scheduling", "scheduled", "done"))).all()
+    cases = db.query(NecropsyCase).filter(NecropsyCase.reported_at >= dt.datetime.combine(start, dt.time()), NecropsyCase.farm_id.in_(fids)).all()
+    open_cases = db.query(NecropsyCase).filter(NecropsyCase.status.in_(("reported", "scheduling", "scheduled", "done")), NecropsyCase.farm_id.in_(fids)).all()
     waiting = [c for c in open_cases if c.awaiting == "bansuk"]
     resp = [(c.performed_at - c.reported_at).total_seconds() / 3600 for c in cases
             if c.performed_at and c.reported_at and c.reported_at.date() > today - dt.timedelta(days=90)]
-    subs = db.query(LabSubmission).filter(LabSubmission.status == "issued", LabSubmission.sampled_on >= start).all()
+    subs = db.query(LabSubmission).filter(LabSubmission.status == "issued", LabSubmission.sampled_on >= start, LabSubmission.farm_id.in_(fids)).all()
     pos_ids = {sid for (sid,) in db.query(LabSample.submission_id).filter(
         LabSample.submission_id.in_([s.id for s in subs] or [0]), LabSample.control.is_(False), LabSample.result == "positive")}
     work = []

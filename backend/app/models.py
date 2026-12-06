@@ -27,13 +27,28 @@ from .db import Base
 from .settings import DEFAULT_EGGS_PER_TRAY, DEFAULT_GRADES
 
 
+class Consultancy(Base):
+    """농장 컨설팅사. 농장·직원·백신 목록·프로그램·규칙·공급처는 모두 한 컨설팅사에 속하고,
+    다른 컨설팅사의 것은 보이지 않는다. 한 농장은 한 컨설팅사와만 계약한다."""
+
+    __tablename__ = "consultancy"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    note: Mapped[str | None] = mapped_column(String(300))
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
+
+
 class FarmGroup(Base):
     """농장 그룹(회사): 한 회사가 여러 농장을 운영할 때 묶어서 본다."""
 
     __tablename__ = "farm_group"
+    __table_args__ = (UniqueConstraint("consultancy_id", "name", name="uq_group_consultancy_name"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(100), unique=True)
+    consultancy_id: Mapped[int | None] = mapped_column(ForeignKey("consultancy.id"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
     note: Mapped[str | None] = mapped_column(String(300))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
 
@@ -43,6 +58,7 @@ class Farm(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(100))
+    consultancy_id: Mapped[int | None] = mapped_column(ForeignKey("consultancy.id"), index=True)
     group_id: Mapped[int | None] = mapped_column(ForeignKey("farm_group.id"), index=True)
     region: Mapped[str | None] = mapped_column(String(100))
     # program: 반석 백신프로그램 운영 / test_only: 검사만 의뢰
@@ -166,6 +182,8 @@ class User(Base):
     pin_hash: Mapped[str] = mapped_column(String(200))
     # admin(반석 관리자) | bansuk_vet(수의사·연구원) | bansuk_staff(반석 직원) | farm_owner(농장)
     role: Mapped[str] = mapped_column(String(20), default="farm_owner")
+    # 컨설팅사 직원(admin·bansuk_vet·bansuk_staff)의 소속. 농장 쪽 계정은 연결된 농장의 컨설팅사를 따른다.
+    consultancy_id: Mapped[int | None] = mapped_column(ForeignKey("consultancy.id"), index=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     # 관리자가 만든 임시 비밀번호 상태. 첫 로그인에서 새 비밀번호를 정해야 다른 화면을 쓸 수 있다.
     must_change_pin: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -230,6 +248,7 @@ class AuditLog(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now(), index=True)
     actor_id: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    consultancy_id: Mapped[int | None] = mapped_column(ForeignKey("consultancy.id"), index=True)
     action: Mapped[str] = mapped_column(String(40))
     target_user_id: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     target_farm_id: Mapped[int | None] = mapped_column(ForeignKey("farm.id"))
@@ -419,6 +438,8 @@ class CasePhoto(Base):
     case_id: Mapped[int | None] = mapped_column(ForeignKey("necropsy_case.id"), index=True)
     source: Mapped[str] = mapped_column(String(10), default="case")
     farm_id: Mapped[int | None] = mapped_column(ForeignKey("farm.id"), index=True)  # archive 사진의 농장 (선택)
+    # 사진을 올린 컨설팅사 (농장 없는 지난 사진도 다른 컨설팅사에 보이지 않게)
+    consultancy_id: Mapped[int | None] = mapped_column(ForeignKey("consultancy.id"), index=True)
     stage: Mapped[str] = mapped_column(String(10))  # report(농장 신고 때) | necropsy(부검 때) | archive
     key: Mapped[str] = mapped_column(String(200))  # 원본 저장 위치
     thumb_key: Mapped[str] = mapped_column(String(200))
@@ -526,6 +547,7 @@ class Vaccine(Base):
     __tablename__ = "vaccine"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    consultancy_id: Mapped[int | None] = mapped_column(ForeignKey("consultancy.id"), index=True)
     name: Mapped[str] = mapped_column(String(120))
     maker: Mapped[str | None] = mapped_column(String(100))
     kind: Mapped[str] = mapped_column(String(20), default="live")  # live | inactivated | vector | other
@@ -546,6 +568,7 @@ class VaccineProgram(Base):
     __tablename__ = "vaccine_program"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    consultancy_id: Mapped[int | None] = mapped_column(ForeignKey("consultancy.id"), index=True)
     name: Mapped[str] = mapped_column(String(100))
     version: Mapped[int] = mapped_column(Integer, default=1)
     based_on_id: Mapped[int | None] = mapped_column(ForeignKey("vaccine_program.id"))
@@ -615,9 +638,11 @@ class CheckRule(Base):
     """
 
     __tablename__ = "check_rule"
+    __table_args__ = (UniqueConstraint("consultancy_id", "code", name="uq_rule_consultancy_code"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    code: Mapped[str] = mapped_column(String(40), unique=True)
+    consultancy_id: Mapped[int | None] = mapped_column(ForeignKey("consultancy.id"), index=True)
+    code: Mapped[str] = mapped_column(String(40))
     kind: Mapped[str] = mapped_column(String(10), default="check")
     template: Mapped[str] = mapped_column(String(30))
     source: Mapped[str] = mapped_column(String(10), default="bansuk")  # manual | general | bansuk
@@ -710,6 +735,7 @@ class VaccineSupplier(Base):
     __tablename__ = "vaccine_supplier"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    consultancy_id: Mapped[int | None] = mapped_column(ForeignKey("consultancy.id"), index=True)
     name: Mapped[str] = mapped_column(String(100))
     contact: Mapped[str | None] = mapped_column(String(60))  # 담당자
     phone: Mapped[str | None] = mapped_column(String(40))
@@ -745,6 +771,7 @@ class VaccineSignal(Base):
     __tablename__ = "vaccine_signal"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    consultancy_id: Mapped[int | None] = mapped_column(ForeignKey("consultancy.id"), index=True)
     scope: Mapped[str] = mapped_column(String(10), default="national")
     region: Mapped[str | None] = mapped_column(String(40))
     farm_id: Mapped[int | None] = mapped_column(ForeignKey("farm.id"), index=True)

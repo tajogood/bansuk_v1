@@ -44,6 +44,20 @@ def _grade_split(age_days: int) -> dict[str, float]:
     return {g: v / total for g, v in raw.items()}
 
 
+def _consultancy(db) -> int:
+    """데모 자료를 넣을 기본 컨설팅사 (없으면 만든다)."""
+    import os
+
+    from .models import Consultancy
+
+    c = db.query(Consultancy).order_by(Consultancy.id).first()
+    if not c:
+        c = Consultancy(name=os.environ.get("BANSUK_CONSULTANCY_NAME", "반석"))
+        db.add(c)
+        db.flush()
+    return c.id
+
+
 def seed(reset: bool = True, days: int = 45) -> None:
     if reset:
         Base.metadata.drop_all(engine)
@@ -52,10 +66,11 @@ def seed(reset: bool = True, days: int = 45) -> None:
     if db.query(Farm).filter_by(name=DEMO_FARM).first():
         print("데모 농장이 이미 있습니다.")
         return
+    cid = _consultancy(db)
     rnd = random.Random(42)
     today = dt.date.today()
 
-    farm = Farm(name=DEMO_FARM, region="충북", contract_type="program", importer="sayang_monthly")
+    farm = Farm(name=DEMO_FARM, consultancy_id=cid, region="충북", contract_type="program", importer="sayang_monthly")
     db.add(farm)
     db.flush()
     db.add(FarmInputConfig(farm_id=farm.id))
@@ -121,7 +136,8 @@ def seed(reset: bool = True, days: int = 45) -> None:
         ("데모 수의사", "01011111111", "bansuk_vet", "bansuk2026"),
         ("데모 농장주", "01000000000", "farm_owner", "246810"),
     ):
-        u = User(name=name, role=role, pin_hash=hash_pin(pin), must_change_pin=False)
+        u = User(name=name, role=role, pin_hash=hash_pin(pin), must_change_pin=False,
+                 consultancy_id=cid if role in ("admin", "bansuk_vet", "bansuk_staff") else None)
         u.set_phone(phone)
         demo.append(u)
     owner, vet = demo[2], demo[1]
@@ -212,7 +228,7 @@ def _seed_cases(db, farm, owner, vet, today) -> None:
     def add_photos(c, stage, n, by):
         for i in range(n):
             info = save_photo(c.id, _placeholder_jpeg(c.id * 10 + i))
-            db.add(CasePhoto(case_id=c.id, stage=stage, uploaded_by=by.id, **info))
+            db.add(CasePhoto(case_id=c.id, farm_id=c.farm_id, consultancy_id=db.get(Farm, c.farm_id).consultancy_id, stage=stage, uploaded_by=by.id, **info))
 
     # 1) 방금 신고 (반석이 일정을 잡아야 함)
     h = houses["5동"]
@@ -281,7 +297,8 @@ def _seed_vaccines(db, farm, vet, today) -> None:
     from .services.vaccines import assign, planned_date
 
     def vac(name, kind, route, comps):
-        v = Vaccine(name=name, maker="예시제약", kind=kind, route=route, components=[{"disease": d, "strain": s_} for d, s_ in comps])
+        v = Vaccine(name=name, maker="예시제약", kind=kind, route=route, components=[{"disease": d, "strain": s_} for d, s_ in comps],
+                    consultancy_id=farm.consultancy_id)
         db.add(v)
         db.flush()
         return v
@@ -295,7 +312,7 @@ def _seed_vaccines(db, farm, vet, today) -> None:
     coryza = vac("코라이자 사독", "inactivated", "injection_im", [("coryza", None)])
     nd = vac("ND 생독 (부스터)", "live", "spray", [("nd", "Clone 30")])
 
-    prog = VaccineProgram(name="반석 산란계 프로그램", version=1, created_by=vet.id,
+    prog = VaccineProgram(name="반석 산란계 프로그램", consultancy_id=farm.consultancy_id, version=1, created_by=vet.id,
                           description="산란계 기본 프로그램 (데모). 산란기에는 6주마다 ND 부스터.")
     db.add(prog)
     db.flush()
@@ -473,8 +490,10 @@ def _seed_virtual_programs(db, today) -> None:
     from .models import FlockProgram, ProgramItem, Vaccination, VaccineProgram
     from .services.vaccines import assign, planned_date
 
-    prog = db.query(VaccineProgram).filter(VaccineProgram.name == "반석 산란계 프로그램").order_by(VaccineProgram.version.desc()).first()
-    vet = db.query(User).filter(User.role == "bansuk_vet").first()
+    cid = _consultancy(db)
+    prog = (db.query(VaccineProgram).filter(VaccineProgram.name == "반석 산란계 프로그램", VaccineProgram.consultancy_id == cid)
+            .order_by(VaccineProgram.version.desc()).first())
+    vet = db.query(User).filter(User.role == "bansuk_vet", User.consultancy_id == cid).first()
     if not prog or not vet:
         return
     items = db.query(ProgramItem).filter_by(program_id=prog.id).order_by(ProgramItem.age_days).all()
@@ -512,7 +531,7 @@ def _seed_region_cases(db, vet, today) -> None:
     farms = []
     for name, region in [("가상농장 가", "경기"), ("가상농장 나", "경기"), ("가상농장 다", "충남"), ("가상농장 라", "충북"),
                          ("가상농장 마", "전북"), ("가상농장 바", "경북"), ("가상농장 사", "경남")]:
-        f = Farm(name=name, region=region, contract_type="program")
+        f = Farm(name=name, consultancy_id=_consultancy(db), region=region, contract_type="program")
         db.add(f)
         db.flush()
         h = House(farm_id=f.id, name="1동", kind="laying", sort_order=0)
@@ -563,7 +582,7 @@ def keep_configured_admin() -> None:
     try:
         if find_user_by_phone(db, phone):
             return
-        u = User(name=os.environ.get("BANSUK_ADMIN_NAME", "반석 관리자"), role="admin")
+        u = User(name=os.environ.get("BANSUK_ADMIN_NAME", "반석 관리자"), role="admin", consultancy_id=_consultancy(db))
         u.set_phone(phone)
         db.add(u)
         temp = set_temp_pin(u)

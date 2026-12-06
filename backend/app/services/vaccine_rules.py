@@ -172,7 +172,9 @@ def gather_signals(db: Session, farm: Farm | None, flock: Flock | None, as_of: d
         ))
 
     # 수의사가 등록한 상황 신호
-    for s in db.query(VaccineSignal).filter(VaccineSignal.from_date <= as_of):
+    from ..security import cid_eq
+
+    for s in db.query(VaccineSignal).filter(VaccineSignal.from_date <= as_of, cid_eq(VaccineSignal.consultancy_id)):
         if s.to_date and s.to_date < as_of:
             continue
         if s.scope == "farm" and (not farm or s.farm_id != farm.id):
@@ -324,7 +326,9 @@ def suggest(db: Session, items: list[dict], signals: list[Signal], current_age: 
         v = cfg.get(code, {}).get(key, default)
         return int(v) if isinstance(default, int) and v is not None else v
 
-    catalog = db.query(Vaccine).all()
+    from ..security import cid_eq
+
+    catalog = db.query(Vaccine).filter(cid_eq(Vaccine.consultancy_id)).all()
     codes = {s.code for s in signals}
 
     def has_sig(*cs: str) -> list[str]:

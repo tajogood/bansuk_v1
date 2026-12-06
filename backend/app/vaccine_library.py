@@ -169,11 +169,15 @@ def _mix_groups(rows) -> dict[tuple[int, str], str]:
 
 
 def ensure_vaccines(db: Session) -> dict[str, Vaccine]:
-    have = {v.name: v for v in db.query(Vaccine)}
+    """지금 컨설팅사의 백신 목록에 기본 제품이 없으면 넣는다 (제품 정보는 공통, 메모·단가는 컨설팅사마다)."""
+    from .security import cid_eq, current_cid
+
+    have = {v.name: v for v in db.query(Vaccine).filter(cid_eq(Vaccine.consultancy_id))}
     for name, kind, route, comps, note in VACCINES:
         if name in have:
             continue
-        v = Vaccine(name=name, kind=kind, route=route, components=[{"disease": d, "strain": s} for d, s in comps], note=note)
+        v = Vaccine(name=name, kind=kind, route=route, components=[{"disease": d, "strain": s} for d, s in comps], note=note,
+                    consultancy_id=current_cid())
         db.add(v)
         db.flush()
         have[name] = v
@@ -184,14 +188,16 @@ def ensure_library(db: Session) -> bool:
     """매뉴얼 백신과 천등산 프로그램 4개 버전을 없으면 넣는다. 새로 넣었으면 True."""
     if os.environ.get("BANSUK_VACCINE_LIBRARY", "1") == "0":
         return False
+    from .security import cid_eq, current_cid
+
     vac = ensure_vaccines(db)
-    if db.query(VaccineProgram).filter(VaccineProgram.name == PROGRAM_NAME).first():
+    if db.query(VaccineProgram).filter(VaccineProgram.name == PROGRAM_NAME, cid_eq(VaccineProgram.consultancy_id)).first():
         db.commit()
         return False
     prev = None
     for ver, (ref, birds, rows, log) in enumerate(VERSIONS, start=1):
         p = VaccineProgram(
-            name=PROGRAM_NAME, version=ver, based_on_id=prev.id if prev else None, active=ver == len(VERSIONS), ref_date=ref,
+            name=PROGRAM_NAME, consultancy_id=current_cid(), version=ver, based_on_id=prev.id if prev else None, active=ver == len(VERSIONS), ref_date=ref,
             description=f"{ref:%Y년 %-m월 %-d일} 입추 계군 ({birds:,}수) 기준. {SOURCE}",
             change_log=[{"rule": "manual", "text": text, "reason": reason} for reason, text in log],
         )
@@ -212,6 +218,19 @@ def ensure_library(db: Session) -> bool:
 
 
 def apply_demo(db: Session, today: dt.date | None = None) -> str:
+    """데모농장의 컨설팅사 범위에서 _apply_demo를 돌린다."""
+    from .models import Farm
+    from .security import consultancy_scope
+    from .seed import DEMO_FARM
+
+    farm = db.query(Farm).filter(Farm.name == DEMO_FARM).first()
+    if not farm:
+        return "데모농장이 없어 건너뜀"
+    with consultancy_scope(farm.consultancy_id):
+        return _apply_demo(db, farm, today)
+
+
+def _apply_demo(db: Session, farm, today: dt.date | None = None) -> str:
     """개발 서버 체험용: 데모농장 육성 계군에 최신 천등산 프로그램을 적용하고, 지난 항목은 접종 기록으로 채운다.
     입추 모체이행항체(MS ELISA) 결과와 평사 육성 특성, 국내 ILT 상황 신호도 하나씩 넣는다. 이미 했으면 건너뛴다."""
     from .models import (
@@ -227,20 +246,21 @@ def apply_demo(db: Session, today: dt.date | None = None) -> str:
         VaccineSignal,
         VaccineSupplier,
     )
-    from .seed import DEMO_FARM
-    from .models import Farm
     from .services.vaccines import assign, local_today, planned_date
+
+    from .security import cid_eq, current_cid, staff_filter
 
     today = today or local_today()
     ensure_library(db)
-    farm = db.query(Farm).filter(Farm.name == DEMO_FARM).first()
-    vet = db.query(User).filter(User.role == "bansuk_vet").first() or db.query(User).filter(User.role == "admin").first()
+    vet = (db.query(User).filter(staff_filter(), User.role == "bansuk_vet").first()
+           or db.query(User).filter(staff_filter(), User.role == "admin").first())
     if not farm or not vet:
         return "데모농장이 없어 건너뜀"
     flock = db.query(Flock).filter(Flock.farm_id == farm.id, Flock.status == "rearing").order_by(Flock.placed_on.desc()).first()
     if not flock:
         return "육성 계군이 없어 건너뜀"
-    prog = db.query(VaccineProgram).filter(VaccineProgram.name == PROGRAM_NAME).order_by(VaccineProgram.version.desc()).first()
+    prog = (db.query(VaccineProgram).filter(VaccineProgram.name == PROGRAM_NAME, cid_eq(VaccineProgram.consultancy_id))
+            .order_by(VaccineProgram.version.desc()).first())
     msgs = []
     if not db.query(FlockProgram).filter(FlockProgram.flock_id == flock.id).first():
         assign(db, flock, prog, flock.placed_on, "천등산 매뉴얼 최신 버전 적용 (데모)", vet.id)
@@ -269,16 +289,16 @@ def apply_demo(db: Session, today: dt.date | None = None) -> str:
     if not prof:
         db.add(FarmVaccineProfile(farm_id=farm.id, flags=["floor_rearing"], note="육성사 평사 (데모)"))
         msgs.append("농장 특성")
-    if not db.query(VaccineSignal).first():
-        db.add(VaccineSignal(scope="national", disease="ilt", kind="outbreak", from_date=today - dt.timedelta(days=20),
+    if not db.query(VaccineSignal).filter(cid_eq(VaccineSignal.consultancy_id)).first():
+        db.add(VaccineSignal(consultancy_id=current_cid(), scope="national", disease="ilt", kind="outbreak", from_date=today - dt.timedelta(days=20),
                              note="예시: 국내 ILT 조기 발생 보고 (데모용 신호)", created_by=vet.id))
         msgs.append("상황 신호")
-    if not db.query(VaccineSupplier).first():
-        a = VaccineSupplier(name="예시 동물약품 A", contact="담당자", phone="000-0000-0000", region="충청", note="데모용 예시 판매처")
-        b = VaccineSupplier(name="예시 동물약품 B", region="전국", note="데모용 예시 판매처")
+    if not db.query(VaccineSupplier).filter(cid_eq(VaccineSupplier.consultancy_id)).first():
+        a = VaccineSupplier(consultancy_id=current_cid(), name="예시 동물약품 A", contact="담당자", phone="000-0000-0000", region="충청", note="데모용 예시 판매처")
+        b = VaccineSupplier(consultancy_id=current_cid(), name="예시 동물약품 B", region="전국", note="데모용 예시 판매처")
         db.add_all([a, b])
         db.flush()
-        names = {v.name: v for v in db.query(Vaccine)}
+        names = {v.name: v for v in db.query(Vaccine).filter(cid_eq(Vaccine.consultancy_id))}
         for vname, unit, pa, pb in [("PABEN-Q (Y280)", "1,000수", 98000, 102000), ("네모박 (APV 생독)", "1,000수", 42000, None),
                                     ("Y280 단독 (LPAI 사독)", "1,000수", 55000, 53000), ("ILT 생독", "1,000수", None, 36000)]:
             if vname in names:

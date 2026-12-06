@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..geo import farm_point
 from ..models import DailyRecord, Farm, House, NecropsyCase, User
-from ..security import BANSUK_ROLES, current_user
+from ..security import BANSUK_ROLES, accessible_farm_ids, current_user
 from ..services.flocks import flock_location_at
 from ..services.metrics import total_eggs
 from ..services.vaccines import due_board, local_today
@@ -48,18 +48,19 @@ def overview(days: int = 90, user: User = Depends(_bansuk), db: Session = Depend
     today = local_today()
     days = min(max(days, 14), 365)
     since = today - dt.timedelta(days=days)
-    farms = db.query(Farm).filter(Farm.active.is_(True)).order_by(Farm.name).all()
+    mine = accessible_farm_ids(db, user)
+    farms = db.query(Farm).filter(Farm.active.is_(True), Farm.id.in_(mine or [0])).order_by(Farm.name).all()
 
     recs: dict[int, list[DailyRecord]] = defaultdict(list)
-    for r in db.query(DailyRecord).filter(DailyRecord.date > since, DailyRecord.date <= today):
+    for r in db.query(DailyRecord).filter(DailyRecord.date > since, DailyRecord.date <= today, DailyRecord.farm_id.in_(mine or [0])):
         recs[r.farm_id].append(r)
     last_date = {
         fid: d
-        for fid, d in db.query(DailyRecord.farm_id, DailyRecord.date).order_by(DailyRecord.date)  # 마지막 값이 남음
+        for fid, d in db.query(DailyRecord.farm_id, DailyRecord.date).filter(DailyRecord.farm_id.in_(mine or [0])).order_by(DailyRecord.date)  # 마지막 값이 남음
     }
 
-    cases = db.query(NecropsyCase).filter(NecropsyCase.status.in_(OPEN_CASE)).all()
-    vacc = due_board(db, None, 7)
+    cases = db.query(NecropsyCase).filter(NecropsyCase.status.in_(OPEN_CASE), NecropsyCase.farm_id.in_(mine or [0])).all()
+    vacc = due_board(db, mine, 7)
 
     # 농장별 하루 산란율 (계사 합산) — 첫 화면 추이 차트용
     dates = [(since + dt.timedelta(days=i + 1)).isoformat() for i in range(days)]
@@ -154,7 +155,7 @@ def farm_benchmark(window: int = 28, user: User = Depends(_bansuk), db: Session 
     """농장 성적 비교: 표준 대비 산란율로 줄 세우고, 폐사·사료·품질·입력 성실도를 나란히."""
     from ..services.benchmark import benchmark
 
-    out = benchmark(db, local_today(), min(max(window, 7), 90))
+    out = benchmark(db, local_today(), min(max(window, 7), 90), list(accessible_farm_ids(db, user)))
     db.commit()
     return out
 
@@ -164,4 +165,4 @@ def biosec(user: User = Depends(_bansuk), db: Session = Depends(get_db)):
     """방역 현황: 질병 발생 추이, 부검·검사 처리, 접종 지연, 폐사 급증, 휴약·소독."""
     from ..services.biosecdash import biosec_dashboard
 
-    return biosec_dashboard(db, local_today())
+    return biosec_dashboard(db, local_today(), accessible_farm_ids(db, user))

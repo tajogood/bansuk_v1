@@ -19,17 +19,20 @@ log = logging.getLogger("bansuk")
 
 
 def ensure_admin(db: Session) -> str | None:
-    if db.query(User).filter(User.role == "admin", User.active.is_(True)).first():
+    if db.query(User).filter(User.role.in_(("admin", "platform_admin")), User.active.is_(True)).first():
         return None
+    from .consultancies import default_cid
+
+    cid = default_cid(db)
     phone = os.environ.get("BANSUK_ADMIN_PHONE", "010-9999-9999")
     name = os.environ.get("BANSUK_ADMIN_NAME", "반석 관리자")
     if not valid_phone(phone):
         raise RuntimeError("BANSUK_ADMIN_PHONE 형식이 맞지 않습니다")
     u = find_user_by_phone(db, phone)
     if u:  # 같은 번호의 계정이 있으면 관리자로 올림
-        u.role, u.active = "admin", True
+        u.role, u.active, u.consultancy_id = "admin", True, cid
     else:
-        u = User(name=name, role="admin")
+        u = User(name=name, role="admin", consultancy_id=cid)
         u.set_phone(phone)
         db.add(u)
     temp = set_temp_pin(u)

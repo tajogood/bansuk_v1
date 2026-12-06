@@ -27,7 +27,7 @@ from ..audit import audit
 from ..db import get_db
 from ..lab_catalog import DISEASE_LABELS
 from ..models import CasePhoto, Farm, House, NecropsyCase, PhotoRegion, User
-from ..security import BANSUK_ROLES, current_user
+from ..security import BANSUK_ROLES, cid_eq, consultancy_farm_ids, current_cid, current_user
 from ..storage import save_photo, signed_url, storage
 from ..vision import apply_auto, get_detector, run_background
 from ..vision import status as vision_status
@@ -46,7 +46,19 @@ def bansuk(user: User = Depends(current_user)) -> User:
 
 
 def _farm_names(db: Session) -> dict[int, str]:
-    return {f.id: f.name for f in db.query(Farm)}
+    return {f.id: f.name for f in db.query(Farm).filter(cid_eq(Farm.consultancy_id))}
+
+
+def _mine():
+    """이 컨설팅사가 올린 사진만 (태깅 자료도 컨설팅사끼리 섞지 않는다)."""
+    return cid_eq(CasePhoto.consultancy_id)
+
+
+def _photo(db: Session, pid: int) -> CasePhoto:
+    p = db.get(CasePhoto, pid)
+    if not p or p.consultancy_id != current_cid():
+        raise HTTPException(404, "사진을 찾을 수 없습니다")
+    return p
 
 
 def _date(p: CasePhoto) -> str | None:
@@ -58,20 +70,21 @@ def _date(p: CasePhoto) -> str | None:
 
 @router.get("/summary")
 def summary(user: User = Depends(bansuk), db: Session = Depends(get_db)):
-    by_status = dict(db.query(CasePhoto.label_status, func.count()).group_by(CasePhoto.label_status).all())
+    by_status = dict(db.query(CasePhoto.label_status, func.count()).filter(_mine()).group_by(CasePhoto.label_status).all())
     suggested_photos = (
-        db.query(func.count(func.distinct(PhotoRegion.photo_id))).filter(PhotoRegion.status == "suggested").scalar() or 0
+        db.query(func.count(func.distinct(PhotoRegion.photo_id))).join(CasePhoto, CasePhoto.id == PhotoRegion.photo_id)
+        .filter(PhotoRegion.status == "suggested", _mine()).scalar() or 0
     )
     organs = dict(
         db.query(PhotoRegion.organ, func.count())
         .join(CasePhoto, CasePhoto.id == PhotoRegion.photo_id)
-        .filter(PhotoRegion.status == "confirmed", CasePhoto.label_status == "done")
+        .filter(PhotoRegion.status == "confirmed", CasePhoto.label_status == "done", _mine())
         .group_by(PhotoRegion.organ)
         .all()
     )
     diseases: Counter = Counter()
     normal = 0
-    for ds, nm in db.query(CasePhoto.diseases, CasePhoto.normal).filter(CasePhoto.label_status == "done"):
+    for ds, nm in db.query(CasePhoto.diseases, CasePhoto.normal).filter(CasePhoto.label_status == "done", _mine()):
         diseases.update(ds or [])
         normal += 1 if nm else 0
     return {
@@ -89,7 +102,7 @@ def summary(user: User = Depends(bansuk), db: Session = Depends(get_db)):
 
 
 def _queue(db: Session, status: str, farm_id: int | None = None, organ: str | None = None, disease: str | None = None):
-    q = db.query(CasePhoto)
+    q = db.query(CasePhoto).filter(_mine())
     if status == "suggested":
         ids = db.query(PhotoRegion.photo_id).filter(PhotoRegion.status == "suggested").distinct()
         q = q.filter(CasePhoto.id.in_(ids), CasePhoto.label_status == "todo")
@@ -160,9 +173,7 @@ def _region(r: PhotoRegion) -> dict:
 
 @router.get("/photos/{pid}")
 def get_photo(pid: int, queue: str = Query("todo"), user: User = Depends(bansuk), db: Session = Depends(get_db)):
-    p = db.get(CasePhoto, pid)
-    if not p:
-        raise HTTPException(404, "사진을 찾을 수 없습니다")
+    p = _photo(db, pid)
     prev_id, next_id = _neighbors(db, p, queue)
     case = db.get(NecropsyCase, p.case_id) if p.case_id else None
     house = db.get(House, case.house_id) if case and case.house_id else None
@@ -204,9 +215,7 @@ class LabelIn(BaseModel):
 
 @router.put("/photos/{pid}")
 def save_label(pid: int, body: LabelIn, user: User = Depends(bansuk), db: Session = Depends(get_db)):
-    p = db.get(CasePhoto, pid)
-    if not p:
-        raise HTTPException(404, "사진을 찾을 수 없습니다")
+    p = _photo(db, pid)
     if body.status not in ("done", "todo", "skip"):
         raise HTTPException(400, "저장 상태가 올바르지 않습니다")
     for r in body.regions:
@@ -253,9 +262,7 @@ def rerun_auto(pid: int, user: User = Depends(bansuk), db: Session = Depends(get
     det = get_detector()
     if not det:
         raise HTTPException(409, "아직 장기 인식 모델이 없습니다")
-    p = db.get(CasePhoto, pid)
-    if not p:
-        raise HTTPException(404, "사진을 찾을 수 없습니다")
+    p = _photo(db, pid)
     n = apply_auto(db, p, det)
     db.commit()
     return {"added": n, **get_photo(pid, "todo", user, db)}
@@ -268,7 +275,7 @@ def auto_pending(bg: BackgroundTasks, user: User = Depends(bansuk), db: Session 
     if not det:
         raise HTTPException(409, "아직 장기 인식 모델이 없습니다")
     ids = [pid for (pid,) in db.query(CasePhoto.id).filter(
-        CasePhoto.label_status == "todo", (CasePhoto.auto_model.is_(None)) | (CasePhoto.auto_model != det.version))]
+        _mine(), CasePhoto.label_status == "todo", (CasePhoto.auto_model.is_(None)) | (CasePhoto.auto_model != det.version))]
     bg.add_task(run_background, ids)
     return {"queued": len(ids)}
 
@@ -284,13 +291,13 @@ async def upload_archive(
 ):
     if len(files) > MAX_PER_CALL:
         raise HTTPException(400, "한 번에 30장까지 올릴 수 있습니다")
-    if farm_id and not db.get(Farm, farm_id):
+    if farm_id and farm_id not in consultancy_farm_ids(db, current_cid()):
         raise HTTPException(404, "농장을 찾을 수 없습니다")
     saved, dup, failed, new_ids = 0, 0, [], []
     for f in files:
         data = await f.read()
         sha = hashlib.sha256(data).hexdigest()
-        if db.query(CasePhoto.id).filter(CasePhoto.sha256 == sha).first():
+        if db.query(CasePhoto.id).filter(CasePhoto.sha256 == sha, _mine()).first():
             dup += 1
             continue
         try:
@@ -298,7 +305,7 @@ async def upload_archive(
         except ValueError as e:
             failed.append({"name": f.filename, "error": str(e)})
             continue
-        p = CasePhoto(case_id=None, source="archive", farm_id=farm_id, stage="archive", uploaded_by=user.id,
+        p = CasePhoto(case_id=None, source="archive", farm_id=farm_id, consultancy_id=current_cid(), stage="archive", uploaded_by=user.id,
                       caption=(f.filename or "")[:200] or None, **info)
         db.add(p)
         db.flush()
@@ -315,7 +322,7 @@ async def upload_archive(
 
 def build_dataset(db: Session, out: zipfile.ZipFile) -> dict:
     """태깅 끝난 사진을 학습용으로 묶는다: images/<id>.jpg + dataset.json (반석 형식) + coco.json."""
-    photos = db.query(CasePhoto).filter(CasePhoto.label_status == "done").order_by(CasePhoto.id).all()
+    photos = db.query(CasePhoto).filter(CasePhoto.label_status == "done", _mine()).order_by(CasePhoto.id).all()
     regions: dict[int, list[PhotoRegion]] = {}
     for r in db.query(PhotoRegion).filter(PhotoRegion.status == "confirmed"):
         regions.setdefault(r.photo_id, []).append(r)
@@ -379,9 +386,7 @@ def export_zip(user: User = Depends(bansuk), db: Session = Depends(get_db)):
 @router.delete("/photos/{pid}")
 def delete_archive(pid: int, user: User = Depends(bansuk), db: Session = Depends(get_db)):
     """지난 사진(부검 건 없는 것)만 여기서 지운다. 부검 건 사진은 부검 화면에서."""
-    p = db.get(CasePhoto, pid)
-    if not p:
-        raise HTTPException(404, "사진을 찾을 수 없습니다")
+    p = _photo(db, pid)
     if p.case_id:
         raise HTTPException(409, "부검 건 사진은 부검 화면에서 지워 주세요")
     storage.delete(p.key)

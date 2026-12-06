@@ -24,7 +24,9 @@ def rebuild(path: str, farm_name: str = "데모농장") -> str:
     db = SessionLocal()
     farm = db.query(Farm).filter_by(name=farm_name).one_or_none()
     if farm is None:
-        farm = Farm(name=farm_name, region="충북", contract_type="program", importer="sayang_monthly")
+        from .seed import _consultancy
+
+        farm = Farm(name=farm_name, consultancy_id=_consultancy(db), region="충북", contract_type="program", importer="sayang_monthly")
         db.add(farm)
         db.flush()
     if farm.config is None:

@@ -13,6 +13,7 @@ from ..security import (
     MAX_FAILS,
     ROLE_LABELS,
     accessible_farm_ids,
+    user_cid,
     check_new_pin,
     find_user_by_phone,
     hash_pin,
@@ -52,7 +53,17 @@ def _me(db: Session, user: User) -> dict:
             "pin_rule": pin_rule(user.role),
         },
         "farms": [] if user.must_change_pin else _farms_for(db, user),
+        "consultancy": _consultancy(db, user),
     }
+
+
+def _consultancy(db: Session, user: User) -> dict | None:
+    """화면 머리에 보일 소속 컨설팅사 (농장 쪽 계정은 연결된 농장의 컨설팅사)."""
+    from ..models import Consultancy
+
+    cid = user_cid(db, user)
+    c = db.get(Consultancy, cid) if cid and cid > 0 else None
+    return {"id": c.id, "name": c.name} if c else None
 
 
 @router.post("/auth/login")

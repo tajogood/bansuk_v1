@@ -11,6 +11,8 @@ from __future__ import annotations
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from ..security import cid_eq
+
 from ..models import ProgramItem, ProgramRevision, Vaccine, VaccineProgram
 from . import vaccine_rules as rules
 
@@ -52,7 +54,7 @@ def same_schedule(a: list[dict], b: list[dict]) -> bool:
 
 def snapshot(db: Session, items: list[dict]) -> list[dict]:
     """이력에 남길 일정: 저장 당시 백신 이름·종류·성분까지 같이 적어 둔다 (나중에 백신 이름이 바뀌어도 그대로)."""
-    vac = {v.id: v for v in db.query(Vaccine)}
+    vac = {v.id: v for v in db.query(Vaccine).filter(cid_eq(Vaccine.consultancy_id))}
     out = []
     for x in sorted((clean_item(i) for i in items), key=lambda i: i["age_days"]):
         d = rules.item_dict(vac.get(x["vaccine_id"]), x["age_days"], x["route"], x["note"], x["vaccine_id"])
@@ -94,17 +96,20 @@ def record(db: Session, p: VaccineProgram, action: str, user_id: int | None, rea
 
 
 def family(db: Session, name: str) -> list[VaccineProgram]:
-    return db.query(VaccineProgram).filter(VaccineProgram.name == name).order_by(VaccineProgram.version, VaccineProgram.id).all()
+    return (db.query(VaccineProgram).filter(VaccineProgram.name == name, cid_eq(VaccineProgram.consultancy_id))
+            .order_by(VaccineProgram.version, VaccineProgram.id).all())
 
 
 def next_version(db: Session, name: str) -> int:
-    return (db.query(func.max(VaccineProgram.version)).filter(VaccineProgram.name == name).scalar() or 0) + 1
+    return (db.query(func.max(VaccineProgram.version)).filter(VaccineProgram.name == name, cid_eq(VaccineProgram.consultancy_id)).scalar() or 0) + 1
 
 
 def rename_family(db: Session, old: str, new: str) -> None:
-    for v in family(db, old):
+    vs = family(db, old)
+    for v in vs:
         v.name = new
-    db.query(ProgramRevision).filter(ProgramRevision.family == old).update({ProgramRevision.family: new}, synchronize_session=False)
+    db.query(ProgramRevision).filter(ProgramRevision.family == old, ProgramRevision.program_id.in_([v.id for v in vs] or [0])).update(
+        {ProgramRevision.family: new}, synchronize_session=False)
     db.flush()
 
 

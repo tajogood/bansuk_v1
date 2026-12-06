@@ -35,7 +35,7 @@ from ..models import (
     User,
     UserFarm,
 )
-from ..security import BANSUK_ROLES, accessible_farm_ids, current_user, require_farm
+from ..security import BANSUK_ROLES, accessible_farm_ids, cid_eq, consultancy_farm_ids, current_cid, current_user, require_farm
 from ..services.flocks import age_days, flock_location_at
 from ..storage import check_lab_sig, save_lab_file, save_lab_image, signed_lab_url, storage
 
@@ -187,8 +187,9 @@ def list_lab(
 ):
     q = db.query(LabSubmission)
     ids = accessible_farm_ids(db, user)
-    if ids is not None:
-        q = q.filter(LabSubmission.farm_id.in_(ids or [-1]), LabSubmission.status == "issued")
+    q = q.filter(LabSubmission.farm_id.in_(ids or [-1]))
+    if not _is_bansuk(user):
+        q = q.filter(LabSubmission.status == "issued")  # 농장에는 발행한 결과만
     elif status:
         q = q.filter(LabSubmission.status == status)
     if farm_id:
@@ -298,7 +299,7 @@ class LabIn(BaseModel):
 
 def _apply(db: Session, s: LabSubmission, body: LabIn) -> None:
     farm = db.get(Farm, body.farm_id)
-    if not farm:
+    if not farm or farm.id not in _mine_ids(db):
         raise HTTPException(404, "농장을 찾을 수 없습니다")
     house = db.get(House, body.house_id) if body.house_id else None
     if body.house_id and (not house or house.farm_id != farm.id):
@@ -450,11 +451,15 @@ def delete(sid: int, user: User = Depends(current_user), db: Session = Depends(g
 
 # ---------- 성적서 파일 올리기 ----------
 
+def _mine_ids(db: Session) -> set[int]:
+    return consultancy_farm_ids(db, current_cid())
+
+
 def _find_farm(db: Session, name: str | None) -> Farm | None:
     if not name:
         return None
     key = name.replace(" ", "")
-    for f in db.query(Farm).all():
+    for f in db.query(Farm).filter(cid_eq(Farm.consultancy_id)).all():
         if f.name.replace(" ", "") == key:
             return f
     return None
@@ -660,12 +665,13 @@ def _match_house(houses: list[House], label: str | None) -> House | None:
 def _dups(db: Session, it: dict, farm_id: int | None, house_id: int | None) -> list[LabSubmission]:
     """같은 성적서로 보이는 기존 결과: 접수번호+검사가 같거나, (접수번호 없는 누적 혈청표) 농장·계사·채혈일이 같은 혈청 결과."""
     if it.get("report_no"):
-        q = db.query(LabSubmission).filter(LabSubmission.report_no == it["report_no"])
+        q = db.query(LabSubmission).filter(LabSubmission.report_no == it["report_no"], LabSubmission.farm_id.in_(_mine_ids(db) or [0]))
         return [x for x in q if _bare(x.target) == _bare(it.get("target")) or _bare(x.title) == _bare(it.get("title"))]
     if not it.get("sampled_on"):
         return []
     d = it["sampled_on"] if isinstance(it["sampled_on"], dt.date) else dt.date.fromisoformat(str(it["sampled_on"])[:10])
-    q = db.query(LabSubmission).filter(LabSubmission.sampled_on == d, LabSubmission.kind == "serology", LabSubmission.report_no.is_(None))
+    q = db.query(LabSubmission).filter(LabSubmission.sampled_on == d, LabSubmission.kind == "serology", LabSubmission.report_no.is_(None),
+                                       LabSubmission.farm_id.in_(_mine_ids(db) or [0]))
     flab, hlab = _bare(it.get("farm_label") or it.get("farm")), _bare(it.get("house_label") or it.get("house"))
     out = []
     for x in q:
@@ -720,9 +726,9 @@ async def import_preview(files: list[UploadFile] = File(...), user: User = Depen
         raise HTTPException(400, "한 번에 30개 파일까지 올릴 수 있습니다")
     token = secrets.token_hex(12)
     storage.purge(PREVIEW_DIR, older_than=24 * 3600)  # 반영하지 않은 지난 미리보기 정리
-    farms = db.query(Farm).order_by(Farm.name).all()
+    farms = db.query(Farm).filter(cid_eq(Farm.consultancy_id)).order_by(Farm.name).all()
     houses_by_farm: dict[int, list[House]] = {}
-    for h in db.query(House).order_by(House.sort_order, House.id):
+    for h in db.query(House).filter(House.farm_id.in_([f.id for f in farms] or [0])).order_by(House.sort_order, House.id):
         houses_by_farm.setdefault(h.farm_id, []).append(h)
     items, errors, stash = [], [], []
     for fi, f in enumerate(files):
@@ -805,6 +811,7 @@ def import_commit(body: CommitIn, user: User = Depends(current_user), db: Sessio
         it = stash[ci.index]
         if not ci.farm_id:
             raise HTTPException(400, f"{it.get('report_no') or it.get('title')}: 농장을 골라 주세요")
+        require_farm(db, user, ci.farm_id)
         if ci.action == "replace":
             for x in _dups(db, it, ci.farm_id, ci.house_id):
                 if x.status == "issued":

@@ -19,6 +19,9 @@ from ..security import (
     BANSUK_ROLES,
     ROLE_LABELS,
     admin_user,
+    cid_eq,
+    consultancy_farm_ids,
+    current_cid,
     find_user_by_phone,
     now,
     revoke_tokens,
@@ -77,13 +80,41 @@ class UserPatch(BaseModel):
 
 def _check_farms(db: Session, role: str, farm_ids: list[int]) -> list[int]:
     if role in BANSUK_ROLES:
-        return []  # 반석 계정은 모든 농장을 본다
+        return []  # 컨설팅사 계정은 자기 컨설팅사 농장을 모두 본다
     if not farm_ids:
         raise HTTPException(400, "농장 계정은 농장을 하나 이상 골라야 합니다")
-    found = {f.id for f in db.query(Farm).filter(Farm.id.in_(farm_ids))}
+    found = set(farm_ids) & consultancy_farm_ids(db, current_cid())
     if found != set(farm_ids):
         raise HTTPException(400, "없는 농장이 들어 있습니다")
     return sorted(found)
+
+
+def _mine(db: Session, u: User) -> bool:
+    """이 관리자 컨설팅사의 계정인가: 직원은 소속으로, 농장 쪽 계정은 연결된 농장(없으면 만든 사람)으로."""
+    if u.role == "platform_admin":
+        return False
+    cid = current_cid()
+    if u.role in BANSUK_ROLES:
+        return u.consultancy_id == cid
+    farms = {r.farm_id for r in db.query(UserFarm).filter_by(user_id=u.id)}
+    if farms:
+        return bool(farms & consultancy_farm_ids(db, cid))
+    maker = db.get(User, u.created_by) if u.created_by else None
+    return bool(maker and maker.role in BANSUK_ROLES and maker.consultancy_id == cid)
+
+
+def _user_or_404(db: Session, user_id: int) -> User:
+    u = db.get(User, user_id)
+    if not u or not _mine(db, u):
+        raise HTTPException(404, "계정이 없습니다")
+    return u
+
+
+def _farm_or_404(db: Session, farm_id: int) -> Farm:
+    f = db.get(Farm, farm_id)
+    if not f or farm_id not in consultancy_farm_ids(db, current_cid()):
+        raise HTTPException(404, "농장이 없습니다")
+    return f
 
 
 def _set_farms(db: Session, user_id: int, farm_ids: list[int]) -> None:
@@ -93,13 +124,13 @@ def _set_farms(db: Session, user_id: int, farm_ids: list[int]) -> None:
 
 
 def _active_admins(db: Session) -> int:
-    return db.query(func.count(User.id)).filter(User.role == "admin", User.active.is_(True)).scalar()
+    return db.query(func.count(User.id)).filter(User.role == "admin", User.active.is_(True), cid_eq(User.consultancy_id)).scalar()
 
 
 @router.get("/users")
 def list_users(_: User = Depends(admin_user), db: Session = Depends(get_db)):
-    users = db.query(User).order_by(User.role, User.name).all()
-    return {"users": [_user_dict(db, u) for u in users], "roles": ROLE_LABELS}
+    users = [u for u in db.query(User).order_by(User.role, User.name) if _mine(db, u)]
+    return {"users": [_user_dict(db, u) for u in users], "roles": {k: v for k, v in ROLE_LABELS.items() if k != "platform_admin"}}
 
 
 @router.post("/users")
@@ -109,7 +140,8 @@ def create_user(body: UserIn, admin: User = Depends(admin_user), db: Session = D
     if find_user_by_phone(db, body.phone):
         raise HTTPException(409, "이미 이 번호로 만든 계정이 있습니다")
     farm_ids = _check_farms(db, body.role, body.farm_ids)
-    u = User(name=body.name.strip(), role=body.role, created_by=admin.id)
+    u = User(name=body.name.strip(), role=body.role, created_by=admin.id,
+             consultancy_id=current_cid() if body.role in BANSUK_ROLES else None)
     u.set_phone(body.phone)
     temp = set_temp_pin(u)
     db.add(u)
@@ -122,9 +154,7 @@ def create_user(body: UserIn, admin: User = Depends(admin_user), db: Session = D
 
 @router.patch("/users/{user_id}")
 def update_user(user_id: int, body: UserPatch, admin: User = Depends(admin_user), db: Session = Depends(get_db)):
-    u = db.get(User, user_id)
-    if not u:
-        raise HTTPException(404, "계정이 없습니다")
+    u = _user_or_404(db, user_id)
     changes: dict = {}
     losing_admin = u.role == "admin" and u.active and (
         (body.role is not None and body.role != "admin") or body.active is False
@@ -148,6 +178,7 @@ def update_user(user_id: int, body: UserPatch, admin: User = Depends(admin_user)
     if body.role is not None and body.role != u.role:
         changes["role"] = [u.role, body.role]
         u.role = body.role
+        u.consultancy_id = current_cid() if body.role in BANSUK_ROLES else None
     if body.farm_ids is not None or "role" in changes:
         ids = body.farm_ids if body.farm_ids is not None else [r.farm_id for r in db.query(UserFarm).filter_by(user_id=u.id)]
         farm_ids = _check_farms(db, role, ids)
@@ -166,9 +197,7 @@ def update_user(user_id: int, body: UserPatch, admin: User = Depends(admin_user)
 
 @router.post("/users/{user_id}/reset-pin")
 def reset_pin(user_id: int, admin: User = Depends(admin_user), db: Session = Depends(get_db)):
-    u = db.get(User, user_id)
-    if not u:
-        raise HTTPException(404, "계정이 없습니다")
+    u = _user_or_404(db, user_id)
     temp = set_temp_pin(u)
     revoke_tokens(db, u.id)
     audit(db, admin.id, "pin_reset", target_user_id=u.id)
@@ -178,9 +207,7 @@ def reset_pin(user_id: int, admin: User = Depends(admin_user), db: Session = Dep
 
 @router.post("/users/{user_id}/unlock")
 def unlock(user_id: int, admin: User = Depends(admin_user), db: Session = Depends(get_db)):
-    u = db.get(User, user_id)
-    if not u:
-        raise HTTPException(404, "계정이 없습니다")
+    u = _user_or_404(db, user_id)
     u.locked_until = None
     u.failed_count = 0
     audit(db, admin.id, "user_unlocked", target_user_id=u.id)
@@ -239,9 +266,9 @@ def _apply_group(db: Session, farm: Farm, name: str | None) -> None:
     if not name:
         farm.group_id = None
         return
-    g = db.query(FarmGroup).filter_by(name=name).one_or_none()
+    g = db.query(FarmGroup).filter(FarmGroup.name == name, cid_eq(FarmGroup.consultancy_id)).one_or_none()
     if not g:
-        g = FarmGroup(name=name)
+        g = FarmGroup(name=name, consultancy_id=current_cid())
         db.add(g)
         db.flush()
     farm.group_id = g.id
@@ -320,7 +347,7 @@ def _check_importer(code: str | None) -> None:
 
 @router.get("/farms")
 def list_farms(_: User = Depends(admin_user), db: Session = Depends(get_db)):
-    farms = db.query(Farm).order_by(Farm.active.desc(), Farm.name).all()
+    farms = db.query(Farm).filter(cid_eq(Farm.consultancy_id)).order_by(Farm.active.desc(), Farm.name).all()
     return {
         "farms": [_farm_dict(db, f) for f in farms],
         "grades": {k: v for k, v in EGG_GRADES.items()},
@@ -330,10 +357,10 @@ def list_farms(_: User = Depends(admin_user), db: Session = Depends(get_db)):
 
 @router.post("/farms")
 def create_farm(body: FarmIn, admin: User = Depends(admin_user), db: Session = Depends(get_db)):
-    if db.query(Farm).filter(func.lower(Farm.name) == body.name.strip().lower()).first():
+    if db.query(Farm).filter(func.lower(Farm.name) == body.name.strip().lower(), cid_eq(Farm.consultancy_id)).first():
         raise HTTPException(409, "같은 이름의 농장이 있습니다")
     _check_importer(body.importer)
-    f = Farm(name=body.name.strip(), region=body.region, contract_type=body.contract_type, active=body.active, importer=body.importer or None,
+    f = Farm(name=body.name.strip(), consultancy_id=current_cid(), region=body.region, contract_type=body.contract_type, active=body.active, importer=body.importer or None,
              lat=body.lat, lng=body.lng)
     db.add(f)
     db.flush()
@@ -348,10 +375,8 @@ def create_farm(body: FarmIn, admin: User = Depends(admin_user), db: Session = D
 
 @router.put("/farms/{farm_id}")
 def update_farm(farm_id: int, body: FarmIn, admin: User = Depends(admin_user), db: Session = Depends(get_db)):
-    f = db.get(Farm, farm_id)
-    if not f:
-        raise HTTPException(404, "농장이 없습니다")
-    dup = db.query(Farm).filter(func.lower(Farm.name) == body.name.strip().lower(), Farm.id != f.id).first()
+    f = _farm_or_404(db, farm_id)
+    dup = db.query(Farm).filter(func.lower(Farm.name) == body.name.strip().lower(), Farm.id != f.id, cid_eq(Farm.consultancy_id)).first()
     if dup:
         raise HTTPException(409, "같은 이름의 농장이 있습니다")
     _check_importer(body.importer)
@@ -414,7 +439,7 @@ ACTION_LABELS = {
 
 @router.get("/audit")
 def audit_log(limit: int = 100, _: User = Depends(admin_user), db: Session = Depends(get_db)):
-    rows = db.query(AuditLog).order_by(AuditLog.id.desc()).limit(min(limit, 500)).all()
+    rows = db.query(AuditLog).filter(cid_eq(AuditLog.consultancy_id)).order_by(AuditLog.id.desc()).limit(min(limit, 500)).all()
     names = {u.id: u.name for u in db.query(User.id, User.name)}
     farms = {f.id: f.name for f in db.query(Farm.id, Farm.name)}
     return {

@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from ..audit import audit
 from ..db import get_db
 from ..models import CheckRule, CheckRuleChange, User, VaccineProgram
-from ..security import BANSUK_ROLES, current_user
+from ..security import BANSUK_ROLES, cid_eq, current_cid, current_user, owned
 from ..services import check_engine as eng
 
 router = APIRouter(prefix="/api/engine", tags=["engine"])
@@ -61,7 +61,7 @@ def list_rules(user: User = Depends(_bansuk), db: Session = Depends(get_db)):
     names = {u.id: u.name for u in db.query(User.id, User.name)}
     changes = dict(db.query(CheckRuleChange.rule_id, func.count(CheckRuleChange.id)).group_by(CheckRuleChange.rule_id).all())
     defaults = _defaults()
-    rows = db.query(CheckRule).order_by(CheckRule.sort_order, CheckRule.id).all()
+    rows = db.query(CheckRule).filter(cid_eq(CheckRule.consultancy_id)).order_by(CheckRule.sort_order, CheckRule.id).all()
     out = {"checks": [], "suggests": [], "settings": None}
     for r in rows:
         d = _row(r, names, changes, defaults)
@@ -161,13 +161,14 @@ def create_rule(body: RuleIn, user: User = Depends(_bansuk), db: Session = Depen
         raise HTTPException(400, "규칙 이름을 적어 주세요")
     p = clean_params(body.template, body.params or {})
     _check_ready(body.template, p)
-    n = (db.query(func.count(CheckRule.id)).filter(CheckRule.code.like("custom_%")).scalar() or 0) + 1
+    mine = cid_eq(CheckRule.consultancy_id)
+    n = (db.query(func.count(CheckRule.id)).filter(CheckRule.code.like("custom_%"), mine).scalar() or 0) + 1
     code = f"custom_{n}"
-    while db.query(CheckRule).filter(CheckRule.code == code).first():
+    while db.query(CheckRule).filter(CheckRule.code == code, mine).first():
         n += 1
         code = f"custom_{n}"
-    top = db.query(func.max(CheckRule.sort_order)).filter(CheckRule.kind == "check").scalar() or 0
-    r = CheckRule(code=code, kind="check", template=body.template, source="bansuk", level=body.level or "warn", enabled=True if body.enabled is None else body.enabled,
+    top = db.query(func.max(CheckRule.sort_order)).filter(CheckRule.kind == "check", mine).scalar() or 0
+    r = CheckRule(code=code, consultancy_id=current_cid(), kind="check", template=body.template, source="bansuk", level=body.level or "warn", enabled=True if body.enabled is None else body.enabled,
                   title=body.title.strip(), title_en=(body.title_en or "").strip() or None, reason=(body.reason or "").strip() or None,
                   reason_en=(body.reason_en or "").strip() or None, params=p, builtin=False, sort_order=top + 1, updated_by=user.id)
     db.add(r)
@@ -180,9 +181,7 @@ def create_rule(body: RuleIn, user: User = Depends(_bansuk), db: Session = Depen
 
 @router.put("/rules/{rule_id}")
 def update_rule(rule_id: int, body: RuleIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
-    r = db.get(CheckRule, rule_id)
-    if not r:
-        raise HTTPException(404, "규칙을 찾을 수 없습니다")
+    r = owned(db, CheckRule, rule_id, "규칙을 찾을 수 없습니다")
     before = _snap(r)
     if body.enabled is not None:
         r.enabled = body.enabled
@@ -241,7 +240,7 @@ def update_rule(rule_id: int, body: RuleIn, user: User = Depends(_bansuk), db: S
 @router.post("/rules/{rule_id}/reset")
 def reset_rule(rule_id: int, body: RuleIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
     r = db.get(CheckRule, rule_id)
-    if not r or not r.builtin:
+    if not r or not r.builtin or r.consultancy_id != current_cid():
         raise HTTPException(400, "기본 제공 규칙만 되돌릴 수 있습니다")
     base = _defaults().get(r.code)
     if not base:
@@ -259,9 +258,7 @@ def reset_rule(rule_id: int, body: RuleIn, user: User = Depends(_bansuk), db: Se
 
 @router.delete("/rules/{rule_id}")
 def delete_rule(rule_id: int, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
-    r = db.get(CheckRule, rule_id)
-    if not r:
-        raise HTTPException(404, "규칙을 찾을 수 없습니다")
+    r = owned(db, CheckRule, rule_id, "규칙을 찾을 수 없습니다")
     if r.builtin:
         raise HTTPException(400, "기본 제공 규칙은 지울 수 없습니다 (끌 수는 있습니다)")
     db.query(CheckRuleChange).filter(CheckRuleChange.rule_id == r.id).delete()
@@ -273,6 +270,7 @@ def delete_rule(rule_id: int, user: User = Depends(_bansuk), db: Session = Depen
 
 @router.get("/rules/{rule_id}/history")
 def rule_history(rule_id: int, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
+    owned(db, CheckRule, rule_id, "규칙을 찾을 수 없습니다")
     names = {u.id: u.name for u in db.query(User.id, User.name)}
     rows = db.query(CheckRuleChange).filter(CheckRuleChange.rule_id == rule_id).order_by(CheckRuleChange.id.desc()).all()
     out = []
@@ -301,7 +299,7 @@ def preview(body: PreviewIn, user: User = Depends(_bansuk), db: Session = Depend
     rule = {"code": "preview", "template": body.template, "params": p, "level": body.level, "title": body.title or "", "reason": body.reason,
             "reason_en": body.reason, "source": "bansuk"}
     latest: dict[str, VaccineProgram] = {}
-    for v in db.query(VaccineProgram).filter(VaccineProgram.status != "discarded").order_by(VaccineProgram.version):
+    for v in db.query(VaccineProgram).filter(VaccineProgram.status != "discarded", cid_eq(VaccineProgram.consultancy_id)).order_by(VaccineProgram.version):
         latest[v.name] = v
     out = []
     for v in sorted(latest.values(), key=lambda x: x.name):

@@ -101,20 +101,22 @@ def setup_group(db: Session, group: str, farms: list[tuple[str, str, str]], file
     from .importers import get_adapter
     from .services import imports as imp
 
+    from .security import cid_eq, current_cid, staff_filter
+
     log: list[str] = []
-    g = db.query(FarmGroup).filter_by(name=group).one_or_none()
+    g = db.query(FarmGroup).filter(FarmGroup.name == group, cid_eq(FarmGroup.consultancy_id)).one_or_none()
     if not g:
-        g = FarmGroup(name=group)
+        g = FarmGroup(name=group, consultancy_id=current_cid())
         db.add(g)
         db.flush()
         log.append(f"그룹 '{group}' 만듦")
-    admin = db.query(User).filter(User.role == "admin", User.active.is_(True)).order_by(User.id).first()
+    admin = db.query(User).filter(staff_filter(), User.role == "admin", User.active.is_(True)).order_by(User.id).first()
     for spec in farms:
         name, region, importer = spec[:3]
         since = dt.date.fromisoformat(spec[3]) if len(spec) > 3 and spec[3] else None
-        f = db.query(Farm).filter_by(name=name).one_or_none()
+        f = db.query(Farm).filter(Farm.name == name, cid_eq(Farm.consultancy_id)).one_or_none()
         if not f:
-            f = Farm(name=name, region=region, contract_type="program", active=True, importer=importer, group_id=g.id)
+            f = Farm(name=name, consultancy_id=current_cid(), region=region, contract_type="program", active=True, importer=importer, group_id=g.id)
             db.add(f)
             db.flush()
             log.append(f"농장 '{name}' 만듦")
@@ -215,11 +217,15 @@ def ensure_account(db: Session, name: str, phone: str, role: str, farm_names: li
     from .models import User, UserFarm
     from .security import find_user_by_phone, hash_pin
 
-    if role not in ("farm_owner", "farm_manager", "farm_worker", "farm_viewer"):
+    if role not in ("farm_owner", "farm_manager", "farm_worker", "farm_viewer", "platform_admin"):
         raise ValueError(f"농장 계정 역할이 아님: {role}")
+    if role == "platform_admin":
+        farm_names = []  # 플랫폼 관리자는 농장을 보지 않는다
+    from .security import cid_eq
+
     farms = []
     for n in farm_names:
-        f = db.query(Farm).filter_by(name=n).one_or_none()
+        f = db.query(Farm).filter(Farm.name == n, cid_eq(Farm.consultancy_id)).one_or_none()
         if not f:
             raise ValueError(f"농장 없음: {n}")
         farms.append(f)
@@ -267,11 +273,24 @@ def main(argv: list[str] | None = None) -> None:
     sg.add_argument("--file", action="append", default=[], help="농장키=파일경로")
     a = ap.parse_args(argv)
     db = SessionLocal()
+    from .consultancies import default_cid
+    from .security import consultancy_scope
+
+    scope = consultancy_scope(default_cid(db))
+    scope.__enter__()
     try:
         if a.cmd == "setup-dir":
             import json
 
             cfg = json.load(open(os.path.join(a.dir, "group.json"), encoding="utf-8"))
+            if cfg.get("consultancy"):  # 다른 컨설팅사 농장이면 그 컨설팅사 이름
+                from .models import Consultancy
+                from .security import set_scope
+
+                c = db.query(Consultancy).filter_by(name=cfg["consultancy"]).one_or_none()
+                if not c:
+                    raise SystemExit(f"컨설팅사 없음: {cfg['consultancy']} (플랫폼 관리 화면에서 먼저 만드세요)")
+                set_scope(c.id)
             # 그룹 하나({"group","farms"}) 또는 여러 개({"groups": [{"group","farms"}, ...]})
             for gcfg in cfg.get("groups") or [cfg]:
                 farms = [(f["name"], f.get("region", ""), f["importer"], f.get("since")) for f in gcfg["farms"]]
@@ -280,7 +299,9 @@ def main(argv: list[str] | None = None) -> None:
                     print(line)
             # 계정: {"name","phone","role","farms":[...],"pin_hash"} (평문 비밀번호는 두지 않는다)
             for acc in cfg.get("accounts", []):
-                print(ensure_account(db, acc["name"], acc["phone"], acc.get("role", "farm_owner"),
+                role = acc.get("role", "farm_owner")
+                print(ensure_account(db, acc["name"], acc["phone"], role,
+                                     [] if role == "platform_admin" else
                                      acc.get("farms") or [f["name"] for g in (cfg.get("groups") or [cfg]) for f in g["farms"]],
                                      pin=acc.get("pin"), pin_hash=acc.get("pin_hash"),
                                      display_aliases=acc.get("display_aliases")))
@@ -296,6 +317,7 @@ def main(argv: list[str] | None = None) -> None:
             for line in setup_group(db, a.group, farms, files):
                 print(line)
     finally:
+        scope.__exit__(None, None, None)
         db.close()
 
 

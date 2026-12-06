@@ -319,7 +319,9 @@ def to_db(days: list[DayRow], rep: Report, farm_name: str) -> None:
     db = SessionLocal()
     farm = db.query(Farm).filter_by(name=farm_name).one_or_none()
     if farm is None:
-        farm = Farm(name=farm_name, contract_type="program")
+        from ..seed import _consultancy
+
+        farm = Farm(name=farm_name, consultancy_id=_consultancy(db), contract_type="program")
         db.add(farm)
         db.flush()
         db.add(FarmInputConfig(farm_id=farm.id, grades=["jumbo", "xl", "l", "m", "s", "double", "mudae", "broken"]))

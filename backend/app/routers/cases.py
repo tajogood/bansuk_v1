@@ -29,7 +29,7 @@ from ..models import (
     User,
     UserFarm,
 )
-from ..security import BANSUK_ROLES, accessible_farm_ids, current_user, now, require_farm
+from ..security import BANSUK_ROLES, accessible_farm_ids, current_user, farm_cid, now, require_farm, staff_filter
 from ..services.flocks import age_days, flock_location_at
 from ..settings import LOCAL_TZ
 from ..storage import check_sig, save_photo, signed_url, storage
@@ -70,7 +70,7 @@ def _parse_at(s: str) -> dt.datetime:
 def _bansuk_targets(db: Session, c: NecropsyCase, *, everyone: bool = False) -> list[int]:
     if c.vet_id and not everyone:
         return [c.vet_id]
-    return [u.id for u in db.query(User).filter(User.role.in_(BANSUK_ROLES), User.active.is_(True))]
+    return [u.id for u in db.query(User).filter(staff_filter(farm_cid(db, c.farm_id)), User.active.is_(True))]
 
 
 def _farm_targets(db: Session, c: NecropsyCase) -> list[int]:
@@ -220,7 +220,7 @@ def _case_dict(db: Session, c: NecropsyCase, user: User, detail: bool = False) -
     if bansuk:
         d["vets"] = [
             {"id": u.id, "name": u.name}
-            for u in db.query(User).filter(User.role.in_(BANSUK_ROLES), User.active.is_(True)).order_by(User.name)
+            for u in db.query(User).filter(staff_filter(farm_cid(db, c.farm_id)), User.active.is_(True)).order_by(User.name)
         ]
     return d
 
@@ -319,7 +319,7 @@ def propose(case_id: int, body: ProposeIn, user: User = Depends(current_user), d
     slots = sorted({_parse_at(s) for s in body.slots})
     if body.vet_id:
         vet = db.get(User, body.vet_id)
-        if not vet or vet.role not in BANSUK_ROLES:
+        if not vet or vet.role not in BANSUK_ROLES or vet.consultancy_id != farm_cid(db, c.farm_id):
             raise HTTPException(400, "담당 수의사를 확인해 주세요")
         c.vet_id = vet.id
     elif not c.vet_id:
@@ -393,7 +393,7 @@ def confirm(case_id: int, body: ConfirmIn, user: User = Depends(current_user), d
     at = _parse_at(body.at)
     if body.vet_id:
         vet = db.get(User, body.vet_id)
-        if not vet or vet.role not in BANSUK_ROLES:
+        if not vet or vet.role not in BANSUK_ROLES or vet.consultancy_id != farm_cid(db, c.farm_id):
             raise HTTPException(400, "담당 수의사를 확인해 주세요")
         c.vet_id = vet.id
     elif not c.vet_id:
@@ -554,7 +554,7 @@ async def upload_photos(
         except ValueError as e:
             failed.append({"name": f.filename, "error": str(e)})
             continue
-        ph = CasePhoto(case_id=c.id, farm_id=c.farm_id, stage=stage, uploaded_by=user.id, **info)
+        ph = CasePhoto(case_id=c.id, farm_id=c.farm_id, consultancy_id=farm_cid(db, c.farm_id), stage=stage, uploaded_by=user.id, **info)
         db.add(ph)
         new_photos.append(ph)
         saved += 1

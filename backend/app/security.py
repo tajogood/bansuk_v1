@@ -9,6 +9,8 @@
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import datetime as dt
 import hashlib
 import hmac
@@ -17,17 +19,22 @@ import re
 import secrets
 
 from fastapi import Depends, Header, HTTPException, Request
+
 from sqlalchemy.orm import Session
 
 from .crypto import blind_index
 from .db import get_db
 from .models import AuthToken, User, UserFarm
 
+# 컨설팅사 직원 역할 (이름은 처음 쓴 회사 이름을 따랐다). 자기 컨설팅사 농장 전체를 본다.
 BANSUK_ROLES = {"bansuk_vet", "bansuk_staff", "admin"}
+# 플랫폼 관리자: 컨설팅사를 등록하고 첫 관리자 계정을 만든다. 농장 자료는 보지 않는다.
+PLATFORM_ROLE = "platform_admin"
 # 농장 쪽 역할: 농장주(전부) · 관리인(단가·수익·직원 관리 빼고 전부) · 동 담당(맡은 동 입력) · 열람(보기만)
 FARM_ROLES = {"farm_owner", "farm_manager", "farm_worker", "farm_viewer"}
 FARM_STAFF_ROLES = {"farm_manager", "farm_worker", "farm_viewer"}
 ROLE_LABELS = {
+    "platform_admin": "플랫폼 관리자",
     "admin": "반석 관리자",
     "bansuk_vet": "수의사·연구원",
     "bansuk_staff": "반석 직원",
@@ -89,14 +96,14 @@ def _too_simple_digits(p: str) -> bool:
 
 
 def pin_rule(role: str) -> dict:
-    if role in BANSUK_ROLES:
+    if role in BANSUK_ROLES or role == PLATFORM_ROLE:
         return {"kind": "password", "rule": "영문과 숫자를 섞어 8자 이상"}
     return {"kind": "digits6", "rule": "숫자 6자리"}
 
 
 def check_new_pin(user: User, new: str) -> str | None:
     """새 비밀번호가 규칙에 맞지 않으면 이유를 돌려준다."""
-    if user.role in BANSUK_ROLES:
+    if user.role in BANSUK_ROLES or user.role == PLATFORM_ROLE:
         if len(new) < 8 or not re.search(r"[A-Za-z]", new) or not re.search(r"\d", new):
             return "영문과 숫자를 섞어 8자 이상으로 정해 주세요"
         if user.phone[-4:] in new:
@@ -164,24 +171,33 @@ def _bearer(authorization: str | None) -> str:
     return authorization.split(" ", 1)[1].strip()
 
 
-def session_user(authorization: str | None = Header(default=None), db: Session = Depends(get_db)) -> User:
-    """로그인만 확인 (비밀번호 바꾸기 전에도 쓸 수 있는 곳: 내 정보, 비밀번호 변경, 로그아웃)."""
+async def session_user(authorization: str | None = Header(default=None), db: Session = Depends(get_db)) -> User:
+    """로그인만 확인 (비밀번호 바꾸기 전에도 쓸 수 있는 곳: 내 정보, 비밀번호 변경, 로그아웃).
+
+    async인 이유: 여기서 정한 컨설팅사 범위(_cid)가 이 요청의 화면 함수까지 이어지게 하려고.
+    (동기 의존성은 별도 스레드에서 돌아 거기서 바꾼 값이 돌아오지 않는다.)"""
     row = db.get(AuthToken, _token_hash(_bearer(authorization)))
     if not row or row.expires_at < now():
         raise HTTPException(401, "로그인이 만료되었습니다. 다시 로그인해 주세요")
     user = db.get(User, row.user_id)
     if not user or not user.active:
         raise HTTPException(401, "사용할 수 없는 계정입니다")
+    _cid.set(user_cid(db, user))
     return user
 
 
 VIEWER_WRITE_OK = ("/api/auth/", "/api/notifications", "/api/dashboards/")  # 대시보드는 내 화면 배치만 (기본 배치는 라우터에서 막음)
 
 
+PLATFORM_OK = ("/api/auth/", "/api/platform/")
+
+
 def current_user(request: Request, user: User = Depends(session_user)) -> User:
     """일반 화면용: 임시 비밀번호 상태면 막는다. 열람 계정은 바꾸는 요청을 모두 막는다."""
     if user.must_change_pin:
         raise HTTPException(403, detail={"code": "pin_change_required", "message": "새 비밀번호를 정해야 합니다"})
+    if user.role == PLATFORM_ROLE and not request.url.path.startswith(PLATFORM_OK):
+        raise HTTPException(403, "플랫폼 관리자는 컨설팅사 관리 화면만 쓸 수 있습니다")
     if (user.role == "farm_viewer" and request.method not in ("GET", "HEAD", "OPTIONS")
             and not request.url.path.startswith(VIEWER_WRITE_OK)):
         raise HTTPException(403, "열람 계정은 볼 수만 있습니다")
@@ -196,17 +212,103 @@ def admin_user(user: User = Depends(current_user)) -> User:
 
 # ---------- 농장 권한 ----------
 
-def accessible_farm_ids(db: Session, user: User) -> set[int] | None:
-    """None이면 전체 농장 접근 (반석 직원)."""
+# ---------- 컨설팅사 범위 ----------
+# 요청마다 로그인한 사람의 컨설팅사 id. 공유 자료(백신 목록·프로그램·규칙·공급처·신호·그룹)는
+# 이 값으로 거른다. None은 '소속 없음' 묶음(시험용)이고, NO_CID는 아무것도 맞지 않는다.
+# 요청 밖(주기 작업·초기 설정)에서는 consultancy_scope()로 정해 준다.
+NO_CID = -1
+_cid: contextvars.ContextVar[int | None] = contextvars.ContextVar("consultancy", default=None)
+
+
+def user_cid(db: Session, user: User) -> int | None:
+    if user.role == PLATFORM_ROLE:
+        return NO_CID
     if user.role in BANSUK_ROLES:
-        return None
+        return user.consultancy_id
+    from .models import Farm
+
+    row = (db.query(Farm.consultancy_id).join(UserFarm, UserFarm.farm_id == Farm.id)
+           .filter(UserFarm.user_id == user.id).order_by(Farm.id).first())
+    return row[0] if row else NO_CID
+
+
+def current_cid() -> int | None:
+    return _cid.get()
+
+
+def cid_eq(col, cid: int | None = ...):
+    """col이 지금 컨설팅사와 같다는 조건 (None끼리는 IS NULL로 비교)."""
+    c = _cid.get() if cid is ... else cid
+    return col.is_(None) if c is None else col == c
+
+
+@contextlib.contextmanager
+def consultancy_scope(cid: int | None):
+    tok = _cid.set(cid)
+    try:
+        yield
+    finally:
+        _cid.reset(tok)
+
+
+def set_scope(cid: int | None) -> None:
+    """이 요청의 남은 처리를 cid 컨설팅사 범위로 (특정 농장을 다룰 때 그 농장의 컨설팅사로 맞춘다)."""
+    _cid.set(cid)
+
+
+def consultancy_farm_ids(db: Session, cid: int | None) -> set[int]:
+    from .models import Farm
+
+    if cid == NO_CID:
+        return set()
+    return {i for (i,) in db.query(Farm.id).filter(cid_eq(Farm.consultancy_id, cid))}
+
+
+def owned(db: Session, model, obj_id, msg: str = "찾을 수 없습니다"):
+    """지금 컨설팅사의 것만 꺼낸다 (다른 컨설팅사 것은 없는 것처럼 404)."""
+    o = db.get(model, obj_id) if obj_id is not None else None
+    if o is None or o.consultancy_id != current_cid():
+        raise HTTPException(404, msg)
+    return o
+
+
+def require_own_farm(db: Session, farm_id: int | None) -> None:
+    """프로그램·신호 등에 적는 농장이 지금 컨설팅사 농장인지."""
+    if farm_id is not None and farm_id not in consultancy_farm_ids(db, current_cid()):
+        raise HTTPException(404, "농장을 찾을 수 없습니다")
+
+
+def staff_filter(cid: int | None = ...):
+    """컨설팅사 직원 계정 조건 (기본: 지금 컨설팅사)."""
+    from sqlalchemy import and_
+
+    return and_(User.role.in_(BANSUK_ROLES), cid_eq(User.consultancy_id, cid))
+
+
+def farm_cid(db: Session, farm_id: int | None) -> int | None:
+    from .models import Farm
+
+    f = db.get(Farm, farm_id) if farm_id else None
+    return f.consultancy_id if f else NO_CID
+
+
+def accessible_farm_ids(db: Session, user: User) -> set[int]:
+    """볼 수 있는 농장 id. 컨설팅사 직원은 자기 컨설팅사 농장 전체, 농장 쪽 계정은 연결된 농장."""
+    if user.role == PLATFORM_ROLE:
+        return set()
+    if user.role in BANSUK_ROLES:
+        return consultancy_farm_ids(db, user.consultancy_id)
     return {r.farm_id for r in db.query(UserFarm).filter(UserFarm.user_id == user.id)}
 
 
 def require_farm(db: Session, user: User, farm_id: int) -> None:
-    ids = accessible_farm_ids(db, user)
-    if ids is not None and farm_id not in ids:
+    if farm_id not in accessible_farm_ids(db, user):
         raise HTTPException(403, "이 농장에 대한 권한이 없습니다")
+    from .models import Farm
+
+    f = db.get(Farm, farm_id)
+    if f is not None:
+        set_scope(f.consultancy_id)
 
 
 def require_manage(db: Session, user: User, farm_id: int) -> None:

@@ -8,7 +8,7 @@ import LangToggle from "./LangToggle";
 import NotificationBell from "./NotificationBell";
 import { api, loadSession, saveSession } from "@/lib/api";
 import { pickFarm, rememberFarm } from "@/lib/currentFarm";
-import { useT } from "@/lib/i18n";
+import { brand, useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
 import { getViewMode, setViewMode, type ViewMode } from "@/lib/viewMode";
 import "../app/bansuk.css";
@@ -17,7 +17,7 @@ import "../app/palettes.css";
 import ThemePicker, { PALETTES, type Mode, type Palette } from "./ThemePicker";
 
 const BANSUK = new Set(["bansuk_vet", "bansuk_staff", "admin"]);
-const ROLE: Record<string, string> = { admin: "반석 관리자", bansuk_vet: "수의사", bansuk_staff: "반석 연구원" };
+const ROLE: Record<string, string> = { admin: "반석 관리자", bansuk_vet: "수의사", bansuk_staff: "반석 연구원", platform_admin: "플랫폼 관리자" };
 
 type Item = { href: string; label: string; group: string; icon: string; hide?: boolean };
 
@@ -162,7 +162,8 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
     };
   }, []);
 
-  const isBansuk = !!s && BANSUK.has(s.user.role);
+  const isPlatform = !!s && s.user.role === "platform_admin";
+  const isBansuk = !!s && (BANSUK.has(s.user.role) || isPlatform);
   // 농장주는 PC 화면을 고른 경우에만 데스크탑 틀을 쓴다 (입력 화면 /?mode=input 은 휴대폰 화면 그대로 가운데에)
   const farmPc = !!s && !isBansuk && view === "pc";
   const on = !!s && !s.user.must_change_pin && (isBansuk || farmPc);
@@ -230,7 +231,9 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
     { href: `/settings/?farm=${fid}`, label: t("농장 설정"), group: t("설정"), icon: "gear" },
   ] as Item[];
 
-  const items: Item[] = !isBansuk ? farmItems : [
+  const items: Item[] = isPlatform ? [
+    { href: "/", label: t("컨설팅사 관리"), group: t("설정"), icon: "users" },
+  ] : !isBansuk ? farmItems : [
     { href: "/", label: t("전체 농장 현황"), group: t("대시보드"), icon: "home" },
     { href: "/benchmark/", label: t("농장 성적 비교"), group: t("대시보드"), icon: "chart" },
     { href: "/group/", label: t("그룹 현황"), group: t("대시보드"), icon: "farm" },
@@ -276,8 +279,8 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
             </svg>
           </span>
           <span>
-            <strong>반석LTC</strong>
-            <small>{isBansuk ? t("농장 관리") : myGroup?.name ?? myFarm?.name}</small>
+            <strong>{isPlatform ? t("플랫폼 관리") : brand("반석LTC")}</strong>
+            <small>{isPlatform ? t("컨설팅사 관리") : isBansuk ? t("농장 관리") : myGroup?.name ?? myFarm?.name}</small>
           </span>
         </a>
         {!isBansuk && s.farms.length > 1 && (

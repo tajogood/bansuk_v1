@@ -118,6 +118,10 @@ EXACT: dict[str, str] = {
     "농장이 없습니다": "Farm not found",
     # 생산·보고서·분석
     "농장을 찾을 수 없습니다": "Farm not found",
+    "플랫폼 관리자는 컨설팅사 관리 화면만 쓸 수 있습니다": "Platform admins can only use the consultancy screen",
+    "플랫폼 관리자만 쓸 수 있습니다": "Only platform admins can use this", "컨설팅사가 없습니다": "Consultancy not found",
+    "같은 이름의 컨설팅사가 있습니다": "A consultancy with this name already exists", "관리자 계정이 없습니다": "Admin account not found",
+    "찾을 수 없습니다": "Not found",
     "계사를 찾을 수 없습니다": "House not found",
     "미래 날짜는 입력할 수 없습니다": "You cannot enter a future date",
     "기간은 800일 이내로 조회해 주세요": "Choose a period of 800 days or less",

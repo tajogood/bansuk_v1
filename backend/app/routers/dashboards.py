@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from ..audit import audit
 from ..db import get_db
 from ..models import DashboardLayout, Farm, FarmGroup, User
-from ..security import BANSUK_ROLES, accessible_farm_ids, current_user, require_farm
+from ..security import BANSUK_ROLES, accessible_farm_ids, current_cid, current_user, require_farm
 from ..services import catalog as cat
 
 router = APIRouter(prefix="/api", tags=["dashboards"])
@@ -73,22 +73,31 @@ def _scope_check(db: Session, user: User, scope: str) -> tuple[bool, bool]:
         fid = int(sid)
         if not db.get(Farm, fid):
             raise HTTPException(404, "농장을 찾을 수 없습니다")
-        can_see = allowed is None or fid in allowed
+        can_see = fid in allowed
         return can_see, can_see and (bansuk or user.role in ("farm_owner", "farm_manager"))
     if kind == "group":
         g = db.get(FarmGroup, int(sid))
         if not g:
             raise HTTPException(404, "그룹을 찾을 수 없습니다")
         ids = {f.id for f in db.query(Farm).filter(Farm.group_id == g.id, Farm.active.is_(True))}
-        if allowed is None:
-            return True, True
         mine = ids & allowed
+        if bansuk:
+            return bool(mine), bool(mine)
         # 그룹 기본 배치는 그 그룹 농장을 모두 볼 수 있는 농장주만
         return bool(mine), bool(ids) and ids <= allowed and user.role == "farm_owner"
     raise HTTPException(400, "잘못된 범위입니다")
 
 
+def _key(scope: str) -> str:
+    """'all'(컨설팅사 전체) 배치는 컨설팅사마다 따로 저장한다."""
+    if scope != "all":
+        return scope
+    cid = current_cid()
+    return f"all:c{'-' if cid is None else cid}"
+
+
 def _row(db: Session, board: str, scope: str, user_id: int | None) -> DashboardLayout | None:
+    scope = _key(scope)
     q = db.query(DashboardLayout).filter(DashboardLayout.board == board, DashboardLayout.scope == scope)
     q = q.filter(DashboardLayout.user_id.is_(None)) if user_id is None else q.filter(DashboardLayout.user_id == user_id)
     return q.first()
@@ -131,7 +140,7 @@ def put_layout(board: str, body: LayoutIn, scope: str = Query(..., max_length=30
     if row:
         row.layout, row.updated_by = data, user.id
     else:
-        db.add(DashboardLayout(board=board, scope=scope, user_id=uid, layout=data, updated_by=user.id))
+        db.add(DashboardLayout(board=board, scope=_key(scope), user_id=uid, layout=data, updated_by=user.id))
     if target == "default":
         audit(db, user.id, "dashboard_default_saved", detail={"board": board, "scope": scope, "items": len(body.items)})
     db.commit()

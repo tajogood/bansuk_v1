@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..geo import REGION_CENTER, farm_point, region_key
 from ..models import Farm, LabSample, LabSubmission, NecropsyCase, User
-from ..security import BANSUK_ROLES, current_user
+from ..security import BANSUK_ROLES, cid_eq, current_user
 
 router = APIRouter(prefix="/api", tags=["epidemic"])
 
@@ -28,13 +28,15 @@ MERGE_DAYS = 7
 
 
 def collect(db: Session, start: dt.date, end: dt.date, region: str | None = None) -> list[dict]:
-    """기간 안의 발생 목록 (날짜 오래된 순). 분석기 데이터 출처로도 쓴다."""
-    farms = {f.id: f for f in db.query(Farm)}
+    """기간 안의 발생 목록 (날짜 오래된 순). 분석기 데이터 출처로도 쓴다. 지금 컨설팅사 농장만."""
+    farms = {f.id: f for f in db.query(Farm).filter(cid_eq(Farm.consultancy_id))}
+    fids = list(farms) or [0]
     events: list[dict] = []
     t0, t1 = dt.datetime.combine(start, dt.time()), dt.datetime.combine(end + dt.timedelta(days=1), dt.time())
     for c in (
         db.query(NecropsyCase)
-        .filter(NecropsyCase.status.in_(("done", "shared")), NecropsyCase.performed_at >= t0, NecropsyCase.performed_at < t1)
+        .filter(NecropsyCase.status.in_(("done", "shared")), NecropsyCase.performed_at >= t0, NecropsyCase.performed_at < t1,
+                NecropsyCase.farm_id.in_(fids))
     ):
         final = [d for d in (c.final_diseases or []) if d != "undetermined"]
         codes = final if c.final_diseases else (c.suspected or [])  # 최종 진단이 있으면 그것만, 없으면 의심 질병
@@ -51,7 +53,8 @@ def collect(db: Session, start: dt.date, end: dt.date, region: str | None = None
     for s in (
         db.query(LabSubmission)
         .filter(LabSubmission.status == "issued", LabSubmission.kind.in_(("pcr", "culture", "other")),
-                LabSubmission.disease.isnot(None), LabSubmission.sampled_on >= start, LabSubmission.sampled_on <= end)
+                LabSubmission.disease.isnot(None), LabSubmission.sampled_on >= start, LabSubmission.sampled_on <= end,
+                LabSubmission.farm_id.in_(fids))
     ):
         if s.id in pos:
             events.append({"farm_id": s.farm_id, "disease": s.disease, "date": s.sampled_on, "source": "lab",
@@ -162,7 +165,7 @@ def epidemic(
             p["diseases"][e["disease"]] += 1
             p["last"] = max(p["last"], e["date"])
             p["confirmed"] += 1 if e["confirmed"] else 0
-        for f in db.query(Farm).filter(Farm.active.is_(True)):
+        for f in db.query(Farm).filter(Farm.active.is_(True), cid_eq(Farm.consultancy_id)):
             pt = farm_point(f)
             if not pt:
                 continue
@@ -179,7 +182,7 @@ def epidemic(
             if c:
                 map_points.append({"region": r["region"], "lat": c[0], "lng": c[1], "approx": True, "count": r["count"], "top": r["top"]})
 
-    all_regions = sorted({(f.region or "").split()[0] for f in db.query(Farm) if f.region})
+    all_regions = sorted({(f.region or "").split()[0] for f in db.query(Farm).filter(cid_eq(Farm.consultancy_id)) if f.region})
     return {
         "from": start.isoformat(), "to": today.isoformat(), "days": days, "region": region or None,
         "weeks": [wk.isoformat() for wk in weeks],

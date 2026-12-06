@@ -36,6 +36,8 @@ def lookup_by_token(token: str) -> dict | None:
         row = db.get(AuthToken, h)
         u = db.get(User, row.user_id) if row else None
         val = _normalize(u.display_aliases) if u else None
+        if u:
+            val = _with_brand(val, _consultancy_name(db, u))
     finally:
         db.close()
     if len(_cache) > 5000:
@@ -53,6 +55,44 @@ def _normalize(raw: dict | None) -> dict | None:
     # 거꾸로 바꾸기는 3글자 이상 이름만 ('S' 같은 짧은 글자가 메모의 다른 글자를 바꾸지 않도록)
     back = sorted(((v, k) for k, v in rep.items() if v and len(v) >= 3), key=lambda kv: -len(kv[0]))
     return {"fwd": fwd, "back": back, "mask": set(raw.get("mask") or [])}
+
+
+BRAND = "반석"
+
+
+def _consultancy_name(db, u) -> str | None:
+    from ..models import Consultancy
+    from ..security import user_cid
+
+    cid = user_cid(db, u)
+    c = db.get(Consultancy, cid) if cid and cid > 0 else None
+    return c.name if c else None
+
+
+def _batchim(word: str) -> bool:
+    ch = word[-1:] or " "
+    code = ord(ch) - 0xAC00
+    return 0 <= code < 11172 and code % 28 != 0
+
+
+def brand_pairs(name: str) -> list[tuple[str, str]]:
+    """시스템 문구의 처음 회사 이름(반석)을 그 사람 컨설팅사 이름으로. 조사는 받침에 맞춘다."""
+    b = _batchim(name)
+    pairs = [(f"{BRAND}엘티씨 · {BRAND}가금진료", name), (f"{BRAND}엘티씨 / {BRAND}가금진료", name), (f"{BRAND}엘티씨", name),
+             (f"{BRAND}가금진료", name), (f"{BRAND}LTC", name), ("Bansuk LTC", name), ("Bansuk", name)]
+    for josa_b, josa_n in (("이", "가"), ("은", "는"), ("을", "를"), ("과", "와")):
+        pairs.append((f"{BRAND}{josa_b} ", f"{name}{josa_b if b else josa_n} "))
+    pairs.append((f"{BRAND}으로", f"{name}{'으로' if b else '로'}"))
+    pairs.append((BRAND, name))
+    return pairs
+
+
+def _with_brand(al: dict | None, name: str | None) -> dict | None:
+    """처음 회사가 아닌 컨설팅사 계정이면 응답의 회사 이름을 바꾼다 (요청은 그대로)."""
+    if not name or name == BRAND:
+        return al
+    al = al or {"fwd": [], "back": [], "mask": set()}
+    return {**al, "fwd": al["fwd"] + brand_pairs(name)}
 
 
 def _sub(s: str, pairs: list[tuple[str, str]]) -> str:

@@ -19,7 +19,7 @@ import os
 from sqlalchemy.orm import Session
 
 from ..models import Farm, Flock, FlockLocation, FlockProgram, House, Notification, User, UserFarm
-from ..security import BANSUK_ROLES
+from ..security import BANSUK_ROLES, consultancy_scope
 from . import vaccines as vsvc
 
 log = logging.getLogger("bansuk.reminders")
@@ -45,7 +45,10 @@ def _send(db: Session, user_ids: list[int], kind: str, key: str, data: dict) -> 
 def run(db: Session, today: dt.date | None = None) -> int:
     """보낸 알림 수를 돌려준다."""
     today = today or vsvc.local_today()
-    bansuk = [u.id for u in db.query(User).filter(User.role.in_(BANSUK_ROLES), User.active.is_(True))]
+    # 컨설팅사 직원은 자기 컨설팅사 농장 알림만 받는다
+    staff: dict[int | None, list[int]] = {}
+    for u in db.query(User).filter(User.role.in_(BANSUK_ROLES), User.active.is_(True)):
+        staff.setdefault(u.consultancy_id, []).append(u.id)
     owners: dict[int, list[int]] = {}
     for uid, fid in (
         db.query(UserFarm.user_id, UserFarm.farm_id)
@@ -56,14 +59,18 @@ def run(db: Session, today: dt.date | None = None) -> int:
     farms = {f.id: f for f in db.query(Farm)}
     flock_ids = {fid for (fid,) in db.query(FlockProgram.flock_id).distinct()}
     sent = 0
-    week_items: list[dict] = []
+    week_items: dict[int | None, list[dict]] = {}
     week_start = today - dt.timedelta(days=today.weekday())
     week_end = week_start + dt.timedelta(days=6)
     for flock in db.query(Flock).filter(Flock.id.in_(flock_ids or [-1]), Flock.status != "closed"):
         loc = db.query(FlockLocation).filter(FlockLocation.flock_id == flock.id).order_by(FlockLocation.from_date.desc()).first()
         house = db.get(House, loc.house_id) if loc else None
         farm = farms.get(flock.farm_id)
-        for s in vsvc.schedule(db, flock, today):
+        cid = farm.consultancy_id if farm else -1
+        bansuk = staff.get(cid, [])
+        with consultancy_scope(cid):
+            sched = vsvc.schedule(db, flock, today)
+        for s in sched:
             if s["status"] in ("done", "optional") or not s["vaccine"]:
                 continue
             planned = dt.date.fromisoformat(s["planned"])
@@ -75,11 +82,11 @@ def run(db: Session, today: dt.date | None = None) -> int:
             if today - dt.timedelta(days=OVERDUE_DAYS) <= planned < today:
                 sent += _send(db, owners.get(flock.farm_id, []) + bansuk, "vaccination_overdue", f"vo:{base}", data)
             if week_start <= planned <= week_end:
-                week_items.append({**data, "farm_id": flock.farm_id})
-    if week_items:
-        summary = {"count": len(week_items), "farms": len({i["farm_id"] for i in week_items}),
+                week_items.setdefault(cid, []).append({**data, "farm_id": flock.farm_id})
+    for cid, items in week_items.items():
+        summary = {"count": len(items), "farms": len({i["farm_id"] for i in items}),
                    "from": week_start.isoformat(), "to": week_end.isoformat()}
-        sent += _send(db, bansuk, "vaccination_week", f"vw:{week_start.isoformat()}", summary)
+        sent += _send(db, staff.get(cid, []), "vaccination_week", f"vw:{week_start.isoformat()}", summary)
     db.commit()
     if sent:
         log.info("접종 알림 %d건", sent)

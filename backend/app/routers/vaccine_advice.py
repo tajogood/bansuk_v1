@@ -29,7 +29,7 @@ from ..models import (
     VaccineSignal,
     VaccineSupplier,
 )
-from ..security import BANSUK_ROLES, current_user
+from ..security import BANSUK_ROLES, cid_eq, consultancy_farm_ids, current_cid, current_user, owned, require_own_farm
 from ..services import vaccine_rules as rules
 from ..services import vaccines as svc
 from ..services.flocks import age_days
@@ -53,20 +53,24 @@ def _context(db: Session, flock_id: int | None, program_id: int | None, farm_id:
     flock = db.get(Flock, flock_id) if flock_id else None
     if flock_id and not flock:
         raise HTTPException(404, "계군을 찾을 수 없습니다")
+    if flock:
+        require_own_farm(db, flock.farm_id)
     farm = db.get(Farm, flock.farm_id if flock else farm_id) if (flock or farm_id) else None
     if farm_id and not farm:
         raise HTTPException(404, "농장을 찾을 수 없습니다")
+    if farm:
+        require_own_farm(db, farm.id)
     program = None
     if program_id:
-        program = db.get(VaccineProgram, program_id)
-        if not program:
-            raise HTTPException(404, "프로그램을 찾을 수 없습니다")
+        program = owned(db, VaccineProgram, program_id, "프로그램을 찾을 수 없습니다")
     elif flock:
         cur = svc.current_assignment(db, flock.id)
         program = db.get(VaccineProgram, cur.program_id) if cur and cur.program_id else None
+        if program is not None and program.consultancy_id != current_cid():
+            program = None
     if program is None and farm:
         program = (
-            db.query(VaccineProgram).filter(VaccineProgram.farm_id == farm.id, VaccineProgram.active.is_(True))
+            db.query(VaccineProgram).filter(VaccineProgram.farm_id == farm.id, VaccineProgram.active.is_(True), cid_eq(VaccineProgram.consultancy_id))
             .order_by(VaccineProgram.version.desc(), VaccineProgram.id.desc()).first()
         )
     # 아직 입추 전 계군은 입추일, 아니면 오늘 기준
@@ -162,16 +166,16 @@ def apply_advice(body: ApplyIn, user: User = Depends(_bansuk), db: Session = Dep
     if program:
         from sqlalchemy import func
 
-        top = db.query(func.max(VaccineProgram.version)).filter(VaccineProgram.name == program.name).scalar() or program.version
-        p = VaccineProgram(name=program.name, version=top + 1, based_on_id=program.id, farm_id=program.farm_id or (farm.id if farm else None),
+        top = db.query(func.max(VaccineProgram.version)).filter(VaccineProgram.name == program.name, cid_eq(VaccineProgram.consultancy_id)).scalar() or program.version
+        p = VaccineProgram(name=program.name, consultancy_id=current_cid(), version=top + 1, based_on_id=program.id, farm_id=program.farm_id or (farm.id if farm else None),
                            description=program.description, active=True, created_by=user.id,
                            ref_date=flock.placed_on if flock else today, change_log=log)
     else:
         if not (body.name or "").strip():
             raise HTTPException(400, "새 프로그램 이름을 적어 주세요")
-        if db.query(VaccineProgram).filter(VaccineProgram.name == body.name.strip()).first():
+        if db.query(VaccineProgram).filter(VaccineProgram.name == body.name.strip(), cid_eq(VaccineProgram.consultancy_id)).first():
             raise HTTPException(400, "같은 이름의 프로그램이 이미 있습니다")
-        p = VaccineProgram(name=body.name.strip(), version=1, farm_id=farm.id if farm else None, active=True, created_by=user.id,
+        p = VaccineProgram(name=body.name.strip(), consultancy_id=current_cid(), version=1, farm_id=farm.id if farm else None, active=True, created_by=user.id,
                            ref_date=flock.placed_on if flock else today, change_log=log)
     db.add(p)
     db.flush()
@@ -198,8 +202,7 @@ def apply_advice(body: ApplyIn, user: User = Depends(_bansuk), db: Session = Dep
 
 @router.get("/programs/{program_id}/check")
 def check(program_id: int, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
-    if not db.get(VaccineProgram, program_id):
-        raise HTTPException(404, "프로그램을 찾을 수 없습니다")
+    owned(db, VaccineProgram, program_id, "프로그램을 찾을 수 없습니다")
     return {"validation": rules.validate(rules.items_of(db, program_id), db)}
 
 
@@ -242,7 +245,7 @@ def vaccine_fit(body: FitIn, user: User = Depends(_bansuk), db: Session = Depend
     from ..services.vaccine_knowledge import typical_dose, typical_range
 
     en = current_lang() == "en"
-    vac = {v.id: v for v in db.query(Vaccine)}
+    vac = {v.id: v for v in db.query(Vaccine).filter(cid_eq(Vaccine.consultancy_id))}
     parsed = _parse_items(vac, body.items)
     others = [it for i, it in enumerate(parsed) if it is not None and i != body.index]
     rule_list = check_engine.load_checks(db)
@@ -307,7 +310,7 @@ def vaccine_fit(body: FitIn, user: User = Depends(_bansuk), db: Session = Depend
 @router.post("/programs/check")
 def check_draft(body: CheckIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
     """편집 중인 일정 검증 (저장 전)."""
-    vac = {v.id: v for v in db.query(Vaccine)}
+    vac = {v.id: v for v in db.query(Vaccine).filter(cid_eq(Vaccine.consultancy_id))}
     items = []
     for it in body.items:
         try:
@@ -353,11 +356,9 @@ def lay_stats(db: Session, flock: Flock) -> dict | None:
 @router.get("/programs/{program_id}/lineage")
 def lineage(program_id: int, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
     """같은 이름의 모든 버전: 바뀐 것, 사유, 적용 계군과 산란 성적 (운영 실적)."""
-    p = db.get(VaccineProgram, program_id)
-    if not p:
-        raise HTTPException(404, "프로그램을 찾을 수 없습니다")
+    p = owned(db, VaccineProgram, program_id, "프로그램을 찾을 수 없습니다")
     today = svc.local_today()
-    versions = db.query(VaccineProgram).filter(VaccineProgram.name == p.name, VaccineProgram.status != "discarded").order_by(VaccineProgram.version).all()
+    versions = db.query(VaccineProgram).filter(VaccineProgram.name == p.name, VaccineProgram.status != "discarded", cid_eq(VaccineProgram.consultancy_id)).order_by(VaccineProgram.version).all()
     names = {u.id: u.name for u in db.query(User.id, User.name)}
     farms = {f.id: f.name for f in db.query(Farm.id, Farm.name)}
     items = {v.id: rules.items_of(db, v.id) for v in versions}
@@ -415,7 +416,7 @@ def list_signals(user: User = Depends(_bansuk), db: Session = Depends(get_db)):
     today = svc.local_today()
     farms = {f.id: f.name for f in db.query(Farm.id, Farm.name)}
     names = {u.id: u.name for u in db.query(User.id, User.name)}
-    manual = [_signal_dict(s, farms, names, today) for s in db.query(VaccineSignal).order_by(VaccineSignal.from_date.desc(), VaccineSignal.id.desc())]
+    manual = [_signal_dict(s, farms, names, today) for s in db.query(VaccineSignal).filter(cid_eq(VaccineSignal.consultancy_id)).order_by(VaccineSignal.from_date.desc(), VaccineSignal.id.desc())]
     # 반석 데이터에서 자동으로 잡힌 유행 (전체 농장 기준, 지역별 건수 포함)
     from .epidemic import collect
 
@@ -442,14 +443,14 @@ def list_signals(user: User = Depends(_bansuk), db: Session = Depends(get_db)):
     farm_rows = [
         {"id": f.id, "name": f.name, "region": f.region, "flags": (profiles[f.id].flags if f.id in profiles else []) or [],
          "note": profiles[f.id].note if f.id in profiles else None}
-        for f in db.query(Farm).filter(Farm.active.is_(True)).order_by(Farm.name)
+        for f in db.query(Farm).filter(Farm.active.is_(True), cid_eq(Farm.consultancy_id)).order_by(Farm.name)
     ]
     return {"manual": manual, "auto": auto_list, "lookback_days": lookback, "farms": farm_rows,
             "flags": [{"code": k, "label": rules._t(v, rules.PROFILE_FLAGS_EN[k])} for k, v in rules.PROFILE_FLAGS.items()]}
 
 
 def _check_signal(body: SignalIn, db: Session) -> None:
-    if body.scope == "farm" and (not body.farm_id or not db.get(Farm, body.farm_id)):
+    if body.scope == "farm" and (not body.farm_id or body.farm_id not in consultancy_farm_ids(db, current_cid())):
         raise HTTPException(400, "농장을 골라 주세요")
     if body.scope == "region" and not (body.region or "").strip():
         raise HTTPException(400, "지역을 적어 주세요")
@@ -461,7 +462,7 @@ def _check_signal(body: SignalIn, db: Session) -> None:
 def create_signal(body: SignalIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
     _check_signal(body, db)
     s = VaccineSignal(**{**body.model_dump(), "region": (body.region or "").strip() or None,
-                         "farm_id": body.farm_id if body.scope == "farm" else None}, created_by=user.id)
+                         "farm_id": body.farm_id if body.scope == "farm" else None}, created_by=user.id, consultancy_id=current_cid())
     db.add(s)
     db.flush()
     audit(db, user.id, "vaccine_signal_saved", detail={"signal_id": s.id})
@@ -471,9 +472,7 @@ def create_signal(body: SignalIn, user: User = Depends(_bansuk), db: Session = D
 
 @router.put("/vaccine-signals/{signal_id}")
 def update_signal(signal_id: int, body: SignalIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
-    s = db.get(VaccineSignal, signal_id)
-    if not s:
-        raise HTTPException(404, "상황 신호를 찾을 수 없습니다")
+    s = owned(db, VaccineSignal, signal_id, "상황 신호를 찾을 수 없습니다")
     _check_signal(body, db)
     for k, v in body.model_dump().items():
         setattr(s, k, v)
@@ -486,9 +485,7 @@ def update_signal(signal_id: int, body: SignalIn, user: User = Depends(_bansuk),
 
 @router.delete("/vaccine-signals/{signal_id}")
 def delete_signal(signal_id: int, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
-    s = db.get(VaccineSignal, signal_id)
-    if not s:
-        raise HTTPException(404, "상황 신호를 찾을 수 없습니다")
+    s = owned(db, VaccineSignal, signal_id, "상황 신호를 찾을 수 없습니다")
     db.delete(s)
     audit(db, user.id, "vaccine_signal_deleted", detail={"signal_id": signal_id})
     db.commit()
@@ -504,6 +501,7 @@ class ProfileIn(BaseModel):
 def save_profile(farm_id: int, body: ProfileIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
     if not db.get(Farm, farm_id):
         raise HTTPException(404, "농장을 찾을 수 없습니다")
+    require_own_farm(db, farm_id)
     bad = [f for f in body.flags if f not in rules.PROFILE_FLAGS]
     if bad:
         raise HTTPException(400, "모르는 농장 특성입니다")
@@ -538,7 +536,7 @@ def list_suppliers(user: User = Depends(_bansuk), db: Session = Depends(get_db))
     from sqlalchemy import func
 
     counts = dict(db.query(VaccineOffer.supplier_id, func.count(VaccineOffer.id)).group_by(VaccineOffer.supplier_id).all())
-    return {"suppliers": [_supplier_dict(s, counts.get(s.id, 0)) for s in db.query(VaccineSupplier).order_by(VaccineSupplier.active.desc(), VaccineSupplier.name)]}
+    return {"suppliers": [_supplier_dict(s, counts.get(s.id, 0)) for s in db.query(VaccineSupplier).filter(cid_eq(VaccineSupplier.consultancy_id)).order_by(VaccineSupplier.active.desc(), VaccineSupplier.name)]}
 
 
 def _clean(body: SupplierIn) -> dict:
@@ -551,7 +549,7 @@ def _clean(body: SupplierIn) -> dict:
 
 @router.post("/vaccine-suppliers")
 def create_supplier(body: SupplierIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
-    s = VaccineSupplier(**_clean(body))
+    s = VaccineSupplier(**_clean(body), consultancy_id=current_cid())
     db.add(s)
     db.flush()
     audit(db, user.id, "vaccine_supplier_saved", detail={"supplier_id": s.id})
@@ -561,9 +559,7 @@ def create_supplier(body: SupplierIn, user: User = Depends(_bansuk), db: Session
 
 @router.put("/vaccine-suppliers/{supplier_id}")
 def update_supplier(supplier_id: int, body: SupplierIn, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
-    s = db.get(VaccineSupplier, supplier_id)
-    if not s:
-        raise HTTPException(404, "판매처를 찾을 수 없습니다")
+    s = owned(db, VaccineSupplier, supplier_id, "판매처를 찾을 수 없습니다")
     for k, v in _clean(body).items():
         setattr(s, k, v)
     audit(db, user.id, "vaccine_supplier_saved", detail={"supplier_id": s.id})
@@ -579,7 +575,7 @@ class OfferIn(BaseModel):
 
 
 def offers_of(db: Session) -> dict[int, list[dict]]:
-    sup = {s.id: s for s in db.query(VaccineSupplier)}
+    sup = {s.id: s for s in db.query(VaccineSupplier).filter(cid_eq(VaccineSupplier.consultancy_id))}
     out: dict[int, list[dict]] = {}
     for o in db.query(VaccineOffer).order_by(VaccineOffer.price.is_(None), VaccineOffer.price):
         s = sup.get(o.supplier_id)
@@ -592,12 +588,11 @@ def offers_of(db: Session) -> dict[int, list[dict]]:
 
 @router.put("/vaccines/{vaccine_id}/offers")
 def set_offers(vaccine_id: int, body: list[OfferIn], user: User = Depends(_bansuk), db: Session = Depends(get_db)):
-    if not db.get(Vaccine, vaccine_id):
-        raise HTTPException(404, "백신을 찾을 수 없습니다")
+    owned(db, Vaccine, vaccine_id, "백신을 찾을 수 없습니다")
     ids = [o.supplier_id for o in body]
     if len(set(ids)) != len(ids):
         raise HTTPException(400, "같은 판매처가 두 번 들어 있습니다")
-    if ids and db.query(VaccineSupplier).filter(VaccineSupplier.id.in_(ids)).count() != len(ids):
+    if ids and db.query(VaccineSupplier).filter(VaccineSupplier.id.in_(ids), cid_eq(VaccineSupplier.consultancy_id)).count() != len(ids):
         raise HTTPException(400, "없는 판매처가 들어 있습니다")
     db.query(VaccineOffer).filter(VaccineOffer.vaccine_id == vaccine_id).delete()
     for o in body:

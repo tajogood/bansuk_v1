@@ -14,7 +14,7 @@ from .bootstrap import ensure_admin
 from .crypto import check_key
 from .db import Base, SessionLocal, engine
 from .services import reminders
-from .routers import admin, analysis, auth, cases, daily, dashboards, viz, epidemic, farmops, flocks, setup, records, groups, imports, lab, labeling, overview, reports, vaccine_advice, vaccines
+from .routers import admin, analysis, auth, cases, daily, dashboards, viz, epidemic, farmops, flocks, setup, records, groups, imports, platform, lab, labeling, overview, reports, vaccine_advice, vaccines
 
 
 @asynccontextmanager
@@ -25,12 +25,9 @@ async def lifespan(_: FastAPI):
         Base.metadata.create_all(engine)
     with SessionLocal() as db:
         ensure_admin(db)
-        from .vaccine_library import ensure_library
+        from .consultancies import seed_all
 
-        ensure_library(db)  # 천등산 매뉴얼 백신·프로그램 (없을 때만)
-        from .services.check_engine import ensure_rules
-
-        ensure_rules(db)  # 엔진 기본 규칙 (없는 것만)
+        seed_all(db)  # 컨설팅사마다 기본 백신 목록·엔진 규칙 (없는 것만), 기본 컨설팅사는 매뉴얼 프로그램도
     task = asyncio.create_task(reminders.loop()) if reminders.enabled() else None
     yield
     if task:
@@ -87,6 +84,7 @@ app.include_router(records.router)
 app.include_router(groups.router)
 app.include_router(dashboards.router)
 app.include_router(viz.router)
+app.include_router(platform.router)
 
 
 # 운영: 빌드한 화면(frontend/out)을 같은 서버에서 내보낸다 (포트 하나, CORS 불필요).

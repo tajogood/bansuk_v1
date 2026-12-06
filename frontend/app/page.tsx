@@ -1,5 +1,6 @@
 "use client";
 
+import PlatformAdmin from "@/components/PlatformAdmin";
 import { pickFarm } from "@/lib/currentFarm";
 import BansukHome from "@/components/BansukHome";
 import BansukFarm from "@/components/BansukFarm";
@@ -226,6 +227,12 @@ export default function Page() {
       />
     );
 
+  if (session.user.role === "platform_admin")
+    return (
+      <main>
+        <PlatformAdmin token={session.token} />
+      </main>
+    );
   const isBansukUser = ["bansuk_vet", "bansuk_staff", "admin"].includes(session.user.role);
   const qs = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
   if (isBansukUser && !qs.get("farm"))

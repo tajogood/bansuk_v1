@@ -106,6 +106,7 @@ def run_query(db: Session, q: dict, allowed_farm_ids: set[int] | None) -> dict:
     farm_ids = set(q.get("farm_ids") or [])
     if allowed_farm_ids is not None:
         farm_ids = (farm_ids & allowed_farm_ids) if farm_ids else allowed_farm_ids
+        farm_ids = farm_ids or {-1}  # 볼 수 있는 농장이 없으면 아무것도 (빈 집합은 '전체'로 읽히지 않게)
     qry = db.query(DailyRecord, Flock).outerjoin(Flock, DailyRecord.flock_id == Flock.id)
     if farm_ids:
         qry = qry.filter(DailyRecord.farm_id.in_(farm_ids))

@@ -78,6 +78,7 @@ def run_events(db: Session, q: dict, allowed_farm_ids: set[int] | None) -> dict:
     farm_ids = set(q.get("farm_ids") or [])
     if allowed_farm_ids is not None:
         farm_ids = (farm_ids & allowed_farm_ids) if farm_ids else allowed_farm_ids
+        farm_ids = farm_ids or {-1}  # 볼 수 있는 농장이 없으면 아무것도 (빈 집합은 '전체'로 읽히지 않게)
     d0 = dt.date.fromisoformat(q["date_from"]) if q.get("date_from") else None
     d1 = dt.date.fromisoformat(q["date_to"]) if q.get("date_to") else None
     age_from, age_to = q.get("age_from"), q.get("age_to")
