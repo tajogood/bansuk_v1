@@ -299,6 +299,6 @@ def parse_workbook(path: str) -> tuple[list[DayRow], Report]:
     for hn in sorted(rep.houses, key=lambda h: int(re.sub(r"\D", "", h) or 99)):
         f, l = first_last[hn]
         rep.flocks.append({"house": hn, "placed_on": placed[hn].isoformat() if hn in placed else None,
-                           "breed": "LLCC", "hens": int(start_count[hn]) if hn in start_count else None,
+                           "breed": None, "hens": int(start_count[hn]) if hn in start_count else None,
                            "first": f.isoformat(), "last": l.isoformat(), "kind": "laying"})
     return days, rep

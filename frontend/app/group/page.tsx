@@ -2,6 +2,7 @@
 
 /* 그룹(회사) 현황: 한 회사의 농장들을 한 화면에서 나란히. 사장·본사가 보는 첫 화면. */
 import SimpleBoard from "@/components/dash/SimpleBoard";
+import RefSource from "@/components/RefSource";
 import HouseTreemap from "@/components/dash/HouseTreemap";
 import { useEffect, useMemo, useState } from "react";
 import LineChart, { type Series } from "@/components/viz/LineChart";
@@ -58,7 +59,7 @@ export default function GroupPage() {
     const ok = good === "up" ? p >= 0 : p <= 0;
     return <em className={Math.abs(p) < 0.5 ? "" : ok ? "up" : "down"}>{label} {p >= 0 ? "+" : ""}{p.toFixed(1)}%</em>;
   };
-  const vsStd = (w: GroupWeek) => (w.lay != null && w.std_lay != null ? w.lay - w.std_lay : null);
+  const vsStd = (w: GroupWeek) => w.std_gap ?? null; // 기준이 있는 계군끼리 비교한 차이
   const open = (fid: number, path = "/") => {
     rememberFarm(fid);
     window.location.href = `${path}?farm=${fid}`;
@@ -72,6 +73,7 @@ export default function GroupPage() {
           <div className="ph-meta">
             {k && <span>{t("농장 {a}곳 · 계사 {b}동 · {c}수", { a: k.farms, b: k.houses, c: k.birds.toLocaleString() })}</span>}
             {k && <span>{t("최근 7일 {p} · 그 전 7일과 비교", { p: k.label })}</span>}
+            {d && <RefSource refs={d.references ?? []} manageLink />}
           </div>
         </div>
         {groups && groups.length > 1 && (
@@ -91,7 +93,7 @@ export default function GroupPage() {
           <section className="bh-stats kpi dx-kpi">
             <div className="kpi-cell"><span className="kpi-label">{t("하루 평균 산란")}</span><span className="kpi-row"><strong>{k.week.eggs_day.toLocaleString()}<small>{t("개")}</small></strong></span><Delta a={k.week.eggs_day} b={k.prev.eggs_day} label={t("전주")} /></div>
             <div className="kpi-cell"><span className="kpi-label">{t("그룹 산란율")}</span><span className="kpi-row"><strong>{f1(k.week.lay)}<small>%</small></strong></span>
-              <em className={(vsStd(k.week) ?? 0) >= 0 ? "up" : "down"}>{t("주령 표준 {v}%", { v: f1(k.week.std_lay) })}</em></div>
+              <em className={(vsStd(k.week) ?? 0) >= 0 ? "up" : "down"}>{t("주령 기준 {v}%", { v: f1(k.week.std_lay) })}</em></div>
             <div className="kpi-cell"><span className="kpi-label">{t("주간 폐사율")}</span><span className="kpi-row"><strong>{f1(k.week.mort_week, 2)}<small>%</small></strong></span><em>{t("폐사·도태 {n}수", { n: k.week.deaths.toLocaleString() })}</em></div>
             <div className="kpi-cell"><span className="kpi-label">{t("사료 사용 (7일)")}</span><span className="kpi-row"><strong>{(k.week.feed / 1000).toFixed(1)}<small>t</small></strong></span><Delta a={k.week.feed} b={k.prev.feed} label={t("전주")} good="down" /></div>
             <div className="kpi-cell"><span className="kpi-label">{t("사육 수수")}</span><span className="kpi-row"><strong>{k.birds.toLocaleString()}<small>{t("수")}</small></strong></span><em>{t("마지막 기록 {d}", { d: (d.as_of ?? "").slice(5).replace("-", "/") })}</em></div>
@@ -116,7 +118,7 @@ export default function GroupPage() {
                   <dl>
                     <div><dt>{t("사육 수수")}</dt><dd>{f.birds.toLocaleString()}</dd></div>
                     <div><dt>{t("하루 평균 산란")}</dt><dd>{f.week.eggs_day.toLocaleString()}<small> {sign(pct(f.week.eggs_day, f.prev.eggs_day))}</small></dd></div>
-                    <div><dt>{t("산란율")}</dt><dd>{f1(f.week.lay)}%<small className={dev != null && dev < -2 ? "neg-t" : ""}> {t("표준 {v}", { v: f1(f.week.std_lay) })}</small></dd></div>
+                    <div><dt>{t("산란율")}</dt><dd>{f1(f.week.lay)}%<small className={dev != null && dev < -2 ? "neg-t" : ""}> {t("기준 {v}", { v: f1(f.week.std_lay) })}</small></dd></div>
                     <div><dt>{t("주간 폐사율")}</dt><dd className={f.week.mort_week != null && f.week.mort_week > 0.2 ? "neg-t" : ""}>{f1(f.week.mort_week, 2)}%</dd></div>
                     <div><dt>{t("수당 사료")}</dt><dd>{f.bench?.feed_g != null ? `${f1(f.bench.feed_g, 0)}g` : "–"}</dd></div>
                     <div><dt>{t("마지막 기록")}</dt><dd className={f.bench?.lag_days != null && f.bench.lag_days >= 3 ? "neg-t" : ""}>{f.last_date ? f.last_date.slice(5).replace("-", "/") : "–"}</dd></div>
@@ -135,7 +137,7 @@ export default function GroupPage() {
             <div className="panel-head">
               <div>
                 <h2>{t("농장별 산란율 (최근 90일)")}</h2>
-                <p className="muted-s">{t("주령이 달라 수준 차이는 표준과 함께 봐야 합니다. 같은 농장 안의 흐름 변화를 먼저 보세요")}</p>
+                <p className="muted-s">{t("주령이 달라 수준 차이는 기준과 함께 봐야 합니다. 같은 농장 안의 흐름 변화를 먼저 보세요")}</p>
               </div>
               <SmoothToggle on={smooth} set={setSmooth} />
             </div>

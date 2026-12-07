@@ -189,7 +189,7 @@ def setup_group(db: Session, group: str, farms: list[tuple[str, str, str]], file
                 closed = rear and last and last < max(last_by_house.values()) - dt.timedelta(days=7)
                 count = fl.get("start_count") or fl.get("hens") or 0
                 flock = Flock(farm_id=f.id, name=f"{placed:%y%m%d} {fl['house']}" + (" 육성" if rear else ""), placed_on=placed,
-                              placed_count=int(count), breed=fl.get("breed") or "하이라인브라운",
+                              placed_count=int(count), breed=fl.get("breed") or None,  # 일보에 품종이 없으면 비워 둔다 (추측하지 않는다)
                               source="own" if rear or importer == "feed_prod_book" else "pullet",
                               status="closed" if closed else ("rearing" if rear else "laying"),
                               closed_on=last if closed else None, close_reason="other" if closed else None,

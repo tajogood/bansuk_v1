@@ -33,7 +33,7 @@ export function BriefingPanel({ brief, farmId, compact = false }: { brief: Brief
   if (!brief) return <section className={`panel fb-brief${compact ? " is-compact" : ""}`}><div className="bh-skeleton" style={{ height: compact ? 90 : 150 }} /></section>;
   const shown = compact ? brief.alerts.slice(0, 4) : brief.alerts;
   const todoHref = (k: string, id?: number) =>
-    k === "input" ? `/?farm=${farmId}&mode=input` : k === "case" ? `/cases/?id=${id}` : k === "vaccine" ? `/?farm=${farmId}` : k === "disinfect" ? `/records/?farm=${farmId}&tab=disinfect` : "#";
+    k === "input" ? `/?farm=${farmId}&mode=input` : k === "case" ? `/cases/?id=${id}` : k === "vaccine" ? `/?farm=${farmId}` : k === "disinfect" ? `/records/?farm=${farmId}&tab=disinfect` : k === "prices" ? `/?farm=${farmId}#money` : "#";
   return (
     <section className={`panel fb-brief${compact ? " is-compact" : ""}`}>
       <div className="fb-col">
@@ -85,6 +85,7 @@ export function MoneyPanel({ brief, token, farmId, onChanged, compact = false }:
   // 단가·수익은 농장주에게만 온다 (반석·직원은 money가 비어 있음)
   if (!brief || !brief.money || !brief.economics) return null;
   const f = brief.money.farm;
+  const missing = brief.money.missing ?? [];
   const head = (
     <div className="panel-head">
       <h2>{t("수익성")} <small className="muted-c">{t("최근 7일 하루 평균, 사료비·기타 비용 기준")}</small></h2>
@@ -94,7 +95,13 @@ export function MoneyPanel({ brief, token, farmId, onChanged, compact = false }:
   return (
     <section className={`panel fb-money${compact ? " is-compact" : ""}`}>
       {head}
-      {!f ? (
+      {missing.length > 0 ? (
+        <div className="fb-missing">
+          <strong>{t("단가 입력 필요")}</strong>
+          <p>{t("빠진 단가: {list}. 넣은 단가로만 계산합니다.", { list: missing.map((m) => t(m)).join(", ") })}</p>
+          <button type="button" className="btn-primary btn-s" onClick={() => setOpen(true)}>{t("단가 넣기")}</button>
+        </div>
+      ) : !f ? (
         <p className="muted-c">{t("계산할 생산 기록이 없습니다")}</p>
       ) : (
         <>
@@ -211,27 +218,35 @@ export function FeedStockPanel({ brief, token, farmId, onChanged, compact = fals
   );
 }
 
-const EDIT_GRADES = ["jumbo", "xl", "l", "m", "s", "double", "mudae", "crack"];
-
 export function EconDialog({ token, farmId, initial, onClose, onSaved }: { token: string; farmId: number; initial: Economics; onClose: () => void; onSaved: () => void }) {
   const t = useT();
+  const str = (v: number | null | undefined) => (v == null ? "" : String(v));
+  const [econ, setEcon] = useState<Economics>(initial);
   const [prices, setPrices] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(initial.egg_prices).map(([k, v]) => [k, String(v)])));
-  const [feed, setFeed] = useState(String(initial.feed_price));
-  const [other, setOther] = useState(String(initial.other_cost));
+  const [feed, setFeed] = useState(str(initial.feed_price));
+  const [other, setOther] = useState(str(initial.other_cost));
   const [alertDays, setAlertDays] = useState(String(initial.feed_alert_days));
-  const [breed, setBreed] = useState(initial.breed);
+  const [refId, setRefId] = useState<number | null>(initial.reference_set_id);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // 고를 수 있는 비교 기준 목록은 단가 화면에서만 받아 온다
+  useEffect(() => {
+    opsApi.econ(token, farmId).then(setEcon, () => undefined);
+  }, [token, farmId]);
+  const grades = econ.grades?.length ? econ.grades : Object.keys(econ.grade_labels).filter((g) => g in initial.egg_prices);
+  const refs = econ.references ?? [];
+  const picked = refs.find((r) => r.id === refId);
+  const num = (v: string) => (v.trim() === "" ? null : Number(v));
   const save = async () => {
     setBusy(true);
     setErr(null);
     try {
       await opsApi.saveEcon(token, farmId, {
-        egg_prices: Object.fromEntries(Object.entries(prices).filter(([, v]) => v !== "").map(([k, v]) => [k, Number(v)])),
-        feed_price: Number(feed),
-        other_cost: Number(other),
+        egg_prices: Object.fromEntries(Object.entries(prices).filter(([, v]) => v.trim() !== "").map(([k, v]) => [k, Number(v)])),
+        feed_price: num(feed),
+        other_cost: num(other),
         feed_alert_days: Number(alertDays),
-        breed,
+        reference_set_id: refId,
       });
       onSaved();
     } catch (e) {
@@ -239,30 +254,34 @@ export function EconDialog({ token, farmId, initial, onClose, onSaved }: { token
       setBusy(false);
     }
   };
+  const empty = (v: string) => v.trim() === "";
   return (
     <div className="pd-backdrop" onClick={onClose}>
       <div className="pd ec" role="dialog" aria-modal="true" aria-label={t("단가 설정")} onClick={(e) => e.stopPropagation()}>
         <h2>{t("단가 설정")}</h2>
-        <p className="muted-c">{t("수익성과 손익분기 계산에 씁니다. 실제 거래 단가로 바꿔 주세요.")}</p>
+        <p className="muted-c">{t("실제 거래 단가를 넣어 주세요. 빈 칸이 있으면 수익과 손익분기를 계산하지 않습니다 (예시 값으로 채우지 않습니다).")}</p>
         <h3>{t("계란 판 단가 (30구, 원)")}</h3>
         <div className="ec-grid">
-          {EDIT_GRADES.map((g) => (
-            <label key={g}>
-              {t(initial.grade_labels[g] ?? g)}
-              <input type="number" inputMode="numeric" value={prices[g] ?? ""} onChange={(e) => setPrices({ ...prices, [g]: e.target.value })} />
+          {grades.map((g) => (
+            <label key={g} className={empty(prices[g] ?? "") ? "is-empty" : ""}>
+              {t(econ.grade_labels[g] ?? g)}
+              <input type="number" inputMode="numeric" min={0} value={prices[g] ?? ""} placeholder={t("입력")}
+                onChange={(e) => setPrices({ ...prices, [g]: e.target.value })} />
             </label>
           ))}
         </div>
         <div className="ec-grid ec-grid3">
-          <label>{t("사료 단가 (원/kg)")}<input type="number" inputMode="numeric" value={feed} onChange={(e) => setFeed(e.target.value)} /></label>
-          <label>{t("기타 비용 (원/수/일)")}<input type="number" inputMode="numeric" value={other} onChange={(e) => setOther(e.target.value)} /><small>{t("인건비·전기·약품·포장 등")}</small></label>
+          <label className={empty(feed) ? "is-empty" : ""}>{t("사료 단가 (원/kg)")}<input type="number" inputMode="numeric" min={0} value={feed} placeholder={t("입력")} onChange={(e) => setFeed(e.target.value)} /></label>
+          <label className={empty(other) ? "is-empty" : ""}>{t("기타 비용 (원/수/일)")}<input type="number" inputMode="numeric" min={0} value={other} placeholder={t("입력")} onChange={(e) => setOther(e.target.value)} /><small>{t("인건비·전기·약품·포장 등")}</small></label>
           <label>{t("사료 알림 (남은 일수)")}<input type="number" inputMode="decimal" step="0.5" value={alertDays} onChange={(e) => setAlertDays(e.target.value)} /></label>
         </div>
         <label className="ec-breed">
-          {t("품종 표준")}
-          <select value={breed} onChange={(e) => setBreed(e.target.value)}>
-            {initial.breeds.map((b) => <option key={b.key} value={b.key}>{t(b.label)}</option>)}
+          {t("비교 기준")}
+          <select value={refId ?? ""} onChange={(e) => setRefId(e.target.value ? Number(e.target.value) : null)}>
+            <option value="">{t("자동: 계군 품종에 맞는 기준")}</option>
+            {refs.map((r) => <option key={r.id} value={r.id}>{`${t(r.kind_label)} · ${r.name}`}</option>)}
           </select>
+          <small>{picked ? picked.source : t("품종이 맞는 공식 기준표 → 같은 품종 자체 데이터 → 전체 자체 데이터 순으로 고릅니다. 맞는 기준이 없으면 비교하지 않습니다.")}</small>
         </label>
         {err && <p className="warn warn-error">{err}</p>}
         <div className="pd-actions">

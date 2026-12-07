@@ -9,7 +9,8 @@ from statistics import median
 from sqlalchemy.orm import Session
 
 from ..models import DailyRecord, Farm, Flock, House
-from .farmops import economics, standard
+from .farmops import economics  # noqa: F401
+from .references import judge, resolver, standard, used
 from .flocks import age_days
 from .metrics import total_eggs
 
@@ -35,7 +36,8 @@ def _stats(recs: list[DailyRecord], flocks: dict[int, Flock], breed: str) -> dic
         eggs += e
         lay_birds += r.bird_count
         age_w += wk * r.bird_count
-        s = standard(breed, "lay", wk)
+        cur = breed.of(fl)  # breed: references.Resolver
+        s = standard(cur, "lay", wk)
         if s is not None:
             dev_sum += (lay - s) * r.bird_count
             dev_w += r.bird_count
@@ -44,7 +46,7 @@ def _stats(recs: list[DailyRecord], flocks: dict[int, Flock], breed: str) -> dic
             if r.egg_weight:
                 mass += e * r.egg_weight / 1000
         if r.egg_weight:
-            se = standard(breed, "egg_weight", wk)
+            se = standard(cur, "egg_weight", wk)
             if se is not None:
                 eggw_dev += (r.egg_weight - se) * r.bird_count
                 eggw_w += r.bird_count
@@ -82,6 +84,7 @@ def benchmark(db: Session, today: dt.date, window: int = 28, farm_ids: list[int]
         houses[h.farm_id] += 1
 
     rows = []
+    resolvers = []
     for f in farms:
         recs = by_farm.get(f.id, [])
         if not recs:
@@ -90,7 +93,8 @@ def benchmark(db: Session, today: dt.date, window: int = 28, farm_ids: list[int]
         last = max(r.date for r in recs)
         cur = [r for r in recs if r.date > last - dt.timedelta(days=window)]
         prev = [r for r in recs if last - dt.timedelta(days=window * 2) < r.date <= last - dt.timedelta(days=window)]
-        breed = economics(db, f.id).breed
+        breed = resolver(db, f.id)
+        resolvers.append(breed)
         s = _stats(cur, flocks, breed)
         p = _stats(prev, flocks, breed) if prev else None
         # 입력 성실도: 최근 14일 동안 '입력해야 할 동×날' 중 들어온 비율
@@ -119,18 +123,25 @@ def benchmark(db: Session, today: dt.date, window: int = 28, farm_ids: list[int]
         q = lambda p: xs[min(len(xs) - 1, int(p * (len(xs) - 1) + 0.5))]  # noqa: E731
         return {"min": xs[0], "q1": q(0.25), "median": round(median(xs), 3), "q3": q(0.75), "max": xs[-1]}
 
-    # 방문이 필요한 농장(성적)과 입력이 밀린 농장(데이터)을 나눠서
+    # 방문이 필요한 농장(성적)과 입력이 밀린 농장(데이터)을 나눠서.
+    # 판정은 고정 폭이 아니라 이번에 비교하는 농장들의 분포(사분위)로 한다 (references.judge)
+    def off(key: str, value, higher_is_better: bool) -> bool:
+        d = dist(key)
+        if not d or value is None or n < 4:
+            return False
+        return judge(value, d["median"], d["q1"], d["q3"], higher_is_better) is not None
+
     attention, data_issues = [], []
     for r in rows:
         why = []
         if r.get("quartile") == 4 and n >= 4:
-            why.append(f"산란율 표준 대비 {r['lay_dev']:+.1f}%p (하위 25%)")
-        if r.get("mort_trend") is not None and r["mort_trend"] > 0.1:
-            why.append(f"주간 폐사율 {r['mort_trend']:+.2f}%p 증가")
-        if r.get("lay_dev_trend") is not None and r["lay_dev_trend"] < -2:
-            why.append(f"표준 대비 산란 {r['lay_dev_trend']:+.1f}%p 악화")
-        if r.get("mort_week") is not None and r["mort_week"] > 0.25:
-            why.append(f"주간 폐사율 {r['mort_week']:.2f}%")
+            why.append(f"산란율 기준 대비 {r['lay_dev']:+.1f}%p (하위 25%)")
+        if off("mort_trend", r.get("mort_trend"), False):
+            why.append(f"주간 폐사율 {r['mort_trend']:+.2f}%p 증가 (다른 농장보다 큼)")
+        if off("lay_dev_trend", r.get("lay_dev_trend"), True):
+            why.append(f"기준 대비 산란 {r['lay_dev_trend']:+.1f}%p 악화 (다른 농장보다 큼)")
+        if off("mort_week", r.get("mort_week"), False):
+            why.append(f"주간 폐사율 {r['mort_week']:.2f}% (다른 농장보다 높음)")
         if why:
             attention.append({"farm_id": r["farm_id"], "farm": r["farm"], "reasons": why, "lay_dev": r.get("lay_dev")})
         if r.get("no_data") or r.get("lag_days", 0) >= 3 or (r.get("completeness") is not None and r["completeness"] < 70):
@@ -140,6 +151,7 @@ def benchmark(db: Session, today: dt.date, window: int = 28, farm_ids: list[int]
     data_issues.sort(key=lambda d: -(d["lag_days"] or 999))
     rows.sort(key=lambda r: (r.get("rank") is None, r.get("rank") or 0))
     return {"as_of": today.isoformat(), "window": window, "farms": rows, "attention": attention, "data_issues": data_issues,
+            "references": used(*resolvers),
             "dist": {k: dist(k) for k in ("lay_dev", "mort_week", "feed_g", "fcr", "crack", "completeness")},
             "total": {"farms": len(rows), "birds": sum(r.get("birds") or 0 for r in rows),
                       "lay_dev": round(sum((r.get("lay_dev") or 0) * (r.get("birds") or 0) for r in ranked) / (sum(r.get("birds") or 0 for r in ranked) or 1), 1) if ranked else None}}

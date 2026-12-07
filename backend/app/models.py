@@ -142,6 +142,8 @@ class Flock(Base):
     placed_on: Mapped[dt.date] = mapped_column(Date)
     placed_count: Mapped[int] = mapped_column(Integer)
     breed: Mapped[str | None] = mapped_column(String(50))  # 예: 갈색, 백색, Hy-Line Brown
+    # 이 계군만 다른 비교 기준을 쓸 때 (없으면 농장 기본값 → 품종에 맞는 기준)
+    reference_set_id: Mapped[int | None] = mapped_column(ForeignKey("reference_set.id", ondelete="SET NULL"))
     hatchery: Mapped[str | None] = mapped_column(String(100))
     placed_age_days: Mapped[int | None] = mapped_column(Integer)  # 입추 때 일령 (중추 구입이면 100일 넘게)
     source: Mapped[str | None] = mapped_column(String(20))  # chick(병아리) | pullet(중추 구입) | own(자체 육성)
@@ -912,13 +914,62 @@ class FarmEconomics(Base):
 
     farm_id: Mapped[int] = mapped_column(ForeignKey("farm.id"), primary_key=True)
     egg_prices: Mapped[dict] = mapped_column(JSON, default=dict)  # {"xl": 5500, ...} 원/판
-    feed_price: Mapped[float] = mapped_column(Float, default=600)  # 원/kg
-    other_cost: Mapped[float] = mapped_column(Float, default=45)  # 원/수/일 (인건비·전기·약품 등)
+    # 단가는 농장이 직접 넣은 값만 쓴다 (예시 값으로 채우지 않는다). 빠진 것이 있으면 수익을 계산하지 않는다
+    feed_price: Mapped[float | None] = mapped_column(Float)  # 원/kg
+    other_cost: Mapped[float | None] = mapped_column(Float)  # 원/수/일 (인건비·전기·약품 등)
     feed_alert_days: Mapped[float] = mapped_column(Float, default=1)  # 사료가 이 일수보다 적게 남으면 알림
-    breed: Mapped[str] = mapped_column(String(40), default="hyline_brown")  # 표준 곡선
+    breed: Mapped[str | None] = mapped_column(String(40))  # (예전 값, 쓰지 않음)
+    # 이 농장 계군의 기본 비교 기준 (없으면 계군 품종에 맞는 공식 기준 → 자체 데이터 기준 순으로 고른다)
+    reference_set_id: Mapped[int | None] = mapped_column(ForeignKey("reference_set.id", ondelete="SET NULL"))
     # 경보 설정: {"sensitivity": "normal", "metrics": {"lay": {"mode": "auto|fixed|off", "fixed": 3.0}, ...}}
     alert_settings: Mapped[dict | None] = mapped_column(JSON)
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class ReferenceSet(Base):
+    """비교 기준 곡선 묶음 (주령별 산란율·난중·수당 사료·누적 폐사 등).
+
+    기준값은 반드시 출처가 있어야 한다. 코드에 숫자를 적어 두지 않는다.
+      kind="official": 품종사 공식 기준표 (문서명·발행월·쪽을 source_* 에 적는다). 플랫폼 공용(consultancy_id 없음) 가능.
+      kind="data":     우리 계군 기록에서 계산 (method 에 계산 방법·기간, sample_flocks 에 계군 수). 컨설팅사마다.
+      kind="model":    예측 모델 결과 (model_version). 아직 없음.
+    """
+
+    __tablename__ = "reference_set"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    consultancy_id: Mapped[int | None] = mapped_column(ForeignKey("consultancy.id"), index=True)  # 없으면 모든 컨설팅사 공용
+    kind: Mapped[str] = mapped_column(String(10))  # official | data | model
+    name: Mapped[str] = mapped_column(String(160))
+    breed: Mapped[str | None] = mapped_column(String(80))  # 품종 이름 (없으면 품종 구분 없이)
+    breed_aliases: Mapped[list | None] = mapped_column(JSON)  # 계군 품종 칸에 적는 다른 이름들
+    source_title: Mapped[str | None] = mapped_column(String(300))  # 공식: 문서명
+    source_url: Mapped[str | None] = mapped_column(String(500))
+    source_date: Mapped[str | None] = mapped_column(String(20))  # 발행 (예: 2024-01)
+    source_note: Mapped[str | None] = mapped_column(String(300))  # 쪽·표 이름, 기준(국제·지역) 등
+    method: Mapped[str | None] = mapped_column(String(400))  # 데이터: 계산 방법·기간
+    sample_flocks: Mapped[int | None] = mapped_column(Integer)
+    model_version: Mapped[str | None] = mapped_column(String(80))
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
+    computed_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+
+
+class ReferencePoint(Base):
+    """기준 곡선의 한 점: 지표 × 주령 → 값 (데이터 기준은 하위·상위 25%와 표본 수도)."""
+
+    __tablename__ = "reference_point"
+    __table_args__ = (UniqueConstraint("set_id", "metric", "week", name="uq_refpoint"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    set_id: Mapped[int] = mapped_column(ForeignKey("reference_set.id", ondelete="CASCADE"), index=True)
+    metric: Mapped[str] = mapped_column(String(24))  # lay | egg_weight | feed_g | water_ml | body_weight | mort_cum | hh_eggs_cum
+    week: Mapped[float] = mapped_column(Float)
+    value: Mapped[float] = mapped_column(Float)
+    low: Mapped[float | None] = mapped_column(Float)
+    high: Mapped[float | None] = mapped_column(Float)
+    n: Mapped[int | None] = mapped_column(Integer)
 
 
 class FeedStockCheck(Base):

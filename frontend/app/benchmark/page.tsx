@@ -1,7 +1,8 @@
 "use client";
 
-/* 농장 성적 비교 (반석 경영진): 주령이 달라도 공정하게 '표준 대비'로 줄 세운다. 돈 정보는 없다. */
+/* 농장 성적 비교 (컨설팅사 경영진): 주령이 달라도 공정하게 '기준 대비'로 줄 세운다. 기준은 출처 있는 DB 기준만. 돈 정보는 없다. */
 import SimpleBoard from "@/components/dash/SimpleBoard";
+import RefSource from "@/components/RefSource";
 import { useEffect, useState } from "react";
 import { dashApi, loadSession, type Benchmark } from "@/lib/api";
 import { useT } from "@/lib/i18n";
@@ -37,7 +38,8 @@ export default function BenchmarkPage() {
         <div>
           <h1>{t("농장 성적 비교")}</h1>
           <div className="ph-meta">
-            <span>{t("주령이 달라도 공정하게 품종 표준 대비로 비교합니다")}</span>
+            <span>{t("주령이 달라도 공정하게 같은 주령의 기준 대비로 비교합니다")}</span>
+            {d && <RefSource refs={d.references} manageLink />}
             <span>{t("단가·수익은 포함하지 않습니다")}</span>
           </div>
         </div>
@@ -55,7 +57,7 @@ export default function BenchmarkPage() {
             { key: "summary", title: t("전체 요약"), w: 12, node: (
           <section className="bh-stats kpi dx-kpi">
             <div className="kpi-cell"><span className="kpi-label">{t("관리 농장")}</span><span className="kpi-row"><strong>{d.total.farms}<small>{t("곳")}</small></strong></span><em>{t("{n}수", { n: d.total.birds.toLocaleString() })}</em></div>
-            <div className="kpi-cell"><span className="kpi-label">{t("전체 표준 대비 산란율")}</span><span className="kpi-row"><strong>{sign(d.total.lay_dev)}<small>%p</small></strong></span><em>{t("수수 가중 평균")}</em></div>
+            <div className="kpi-cell"><span className="kpi-label">{t("전체 기준 대비 산란율")}</span><span className="kpi-row"><strong>{sign(d.total.lay_dev)}<small>%p</small></strong></span><em>{t("수수 가중 평균")}</em></div>
             <div className="kpi-cell"><span className="kpi-label">{t("중간 농장")}</span><span className="kpi-row"><strong>{sign(med)}<small>%p</small></strong></span><em>{t("상위 25% {a} · 하위 25% {b}", { a: sign(d.dist.lay_dev?.q3), b: sign(d.dist.lay_dev?.q1) })}</em></div>
             <div className={`kpi-cell${d.attention.length ? " is-neg" : ""}`}><span className="kpi-label">{t("방문이 필요한 농장")}</span><span className="kpi-row"><strong>{d.attention.length}<small>{t("곳")}</small></strong></span><em>{t("성적 기준")}</em></div>
             <div className="kpi-cell"><span className="kpi-label">{t("입력이 밀린 농장")}</span><span className="kpi-row"><strong>{d.data_issues.length}<small>{t("곳")}</small></strong></span><em>{t("3일 이상 또는 입력률 70% 미만")}</em></div>
@@ -93,7 +95,7 @@ export default function BenchmarkPage() {
               <div className="panel-head">
                 <div>
                   <h2>{t("농장 순위 (최근 {n}일)", { n: d.window })}</h2>
-                  <p className="muted-s">{t("표준 대비 산란율 순. 막대 가운데 선이 품종 표준, 점선이 중간 농장입니다")}</p>
+                  <p className="muted-s">{t("기준 대비 산란율 순. 막대 가운데 선이 기준, 점선이 중간 농장입니다")}</p>
                 </div>
               </div>
               <div className="sh-scroll">
@@ -101,7 +103,7 @@ export default function BenchmarkPage() {
                   <thead>
                     <tr>
                       <th>{t("순위")}</th><th>{t("농장")}</th><th>{t("수수")}</th><th>{t("주령")}</th><th>{t("산란율")}</th>
-                      <th className="bm-bar-h">{t("표준 대비")}</th><th>{t("직전 기간 대비")}</th><th>{t("주간 폐사율")}</th><th>{t("수당 사료")}</th>
+                      <th className="bm-bar-h">{t("기준 대비")}</th><th>{t("직전 기간 대비")}</th><th>{t("주간 폐사율")}</th><th>{t("수당 사료")}</th>
                       <th>{t("사료요구율")}</th><th>{t("난중 차이")}</th><th>{t("파란율")}</th><th>{t("입력률")}</th>
                     </tr>
                   </thead>
@@ -134,7 +136,7 @@ export default function BenchmarkPage() {
                   </tbody>
                 </table>
               </div>
-              <p className="fc-note">{t("주간 폐사율은 폐사+도태를 평균 수수로 나눈 값, 사료요구율은 사료 kg ÷ 계란 kg입니다. 표준은 품종 공개 기준표의 근사값입니다.")}</p>
+              <p className="fc-note">{t("주간 폐사율은 폐사+도태를 평균 수수로 나눈 값, 사료요구율은 사료 kg ÷ 계란 kg입니다. 기준이 없는 계군은 기준 대비에서 빠집니다.")}</p>
             </section>
             ) },
           ]} />

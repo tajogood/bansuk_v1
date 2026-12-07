@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 from ..models import DailyRecord, Farm, Flock, FlockLocation, House
 from .flocks import age_days, flock_location_at, starting_count
 from .metrics import compute
+from .references import Resolver, used
 
 ND = NormalDist()
 METRICS = ("lay", "water", "feed", "mort")
@@ -110,10 +111,10 @@ def _nb_quantile(p_tail: float, mu: float, phi: float) -> int:
     return k
 
 
-def _std_daily_mort(breed: str, week: float) -> float | None:
-    from .farmops import standard
+def _std_daily_mort(curve, week: float) -> float | None:
+    from .references import standard
 
-    a, b = standard(breed, "mort_cum", week), standard(breed, "mort_cum", week + 1)
+    a, b = standard(curve, "mort_cum", week), standard(curve, "mort_cum", week + 1)
     if a is None or b is None:
         return None
     return max(0.0, (b - a) / 7 / 100)
@@ -143,9 +144,14 @@ def _fixed_series(vals: list[tuple[dt.date, float, DailyRecord]], metric: str) -
     return same / (len(raw) - 1) >= 0.7
 
 
-def analyze(recs: list[DailyRecord], flock: Flock, breed: str, metric: str, cfg: dict) -> dict:
-    """한 계사·한 지표의 날짜별 기대값·범위·판정. recs 는 현재 계군 기간의 기록(날짜 오름차순)."""
-    from .farmops import standard
+def analyze(recs: list[DailyRecord], flock: Flock, refs, metric: str, cfg: dict) -> dict:
+    """한 계사·한 지표의 날짜별 기대값·범위·판정. recs 는 현재 계군 기간의 기록(날짜 오름차순).
+
+    refs: references.Resolver (또는 None). 주령에 따른 자연스러운 변화는 그 계군의 기준 곡선 모양으로 보정하고,
+    기준이 없으면 최근 실제 값만으로 본다."""
+    from .references import standard
+
+    breed = refs.of(flock) if refs is not None else None  # 이 계군의 기준 곡선 (출처 있는 DB 값)
 
     mc = cfg["metrics"][metric]
     kw, kd, h = SENS[cfg["sensitivity"]]
@@ -260,7 +266,7 @@ def analyze(recs: list[DailyRecord], flock: Flock, breed: str, metric: str, cfg:
     return out
 
 
-def _mort_point(prior, x: float, r: DailyRecord, breed: str, week: float, mc: dict, kw: float, kd: float) -> dict:
+def _mort_point(prior, x: float, r: DailyRecord, breed, week: float, mc: dict, kw: float, kd: float) -> dict:
     birds = r.bird_count or 0
     if mc["mode"] == "fixed":
         pct = x / birds * 100 if birds else 0
@@ -333,7 +339,7 @@ def as_of_date(db: Session, farm: Farm, today: dt.date) -> dt.date | None:
     return r[0] if r else None
 
 
-def house_metrics(item: dict, breed: str, cfg: dict) -> dict[str, dict]:
+def house_metrics(item: dict, breed, cfg: dict) -> dict[str, dict]:
     laying = item["house"].kind == "laying"
     return {m: analyze(item["recs"], item["flock"], breed, m, cfg) for m in METRICS if laying or m != "lay"}
 
@@ -399,7 +405,7 @@ def _odds(p: float) -> str:
     return f"약 {n:.0f}분의 1"
 
 
-def preview(db: Session, farm: Farm, breed: str, cfg: dict, as_of: dt.date, days: int = 90) -> dict:
+def preview(db: Session, farm: Farm, breed, cfg: dict, as_of: dt.date, days: int = 90) -> dict:
     """이 설정이면 지난 days 일 동안 경보가 몇 번 났을지 (지표별, 계사 합계)."""
     cut = (as_of - dt.timedelta(days=days)).isoformat()
     counts = {m: 0 for m in METRICS}
@@ -428,11 +434,14 @@ def preview(db: Session, farm: Farm, breed: str, cfg: dict, as_of: dt.date, days
 
 # ---------------------------------------------------------------- 생산 예측
 
-def _forecast_house(item: dict, breed: str, origin: dt.date, days: int) -> list[float] | None:
+def _forecast_house(item: dict, refs, origin: dt.date, days: int) -> list[float] | None:
     """origin 까지의 기록으로 다음 days 일 산란수를 예측. 표준 곡선 × 계군 수준 × 남은 수수."""
-    from .farmops import standard
+    from .references import standard
 
     flock = item["flock"]
+    breed = refs.of(flock) if refs is not None else None  # 기준 곡선이 없으면 예측하지 않는다
+    if breed is None:
+        return None
     recs = [r for r in item["recs"] if r.date <= origin]
     lays = [(r.date, compute(r).get("lay_rate"), r.bird_count) for r in recs[-28:]]
     lays = [(d, v, b) for d, v, b in lays if v and b]
@@ -459,8 +468,8 @@ def _forecast_house(item: dict, breed: str, origin: dt.date, days: int) -> list[
     return out
 
 
-def forecast(items: list[dict], breed: str, as_of: dt.date, weeks: int = 8) -> dict:
-    from .farmops import standard
+def forecast(items: list[dict], breed, as_of: dt.date, weeks: int = 8) -> dict:
+    from .references import standard
 
     rows = []
     total = [0.0] * weeks
@@ -516,9 +525,9 @@ def forecast(items: list[dict], breed: str, as_of: dt.date, weeks: int = 8) -> d
 
 # ---------------------------------------------------------------- 형제 계사 비교
 
-def siblings(db: Session, items: list[dict], breed: str, as_of: dt.date) -> list[dict]:
+def siblings(db: Session, items: list[dict], breed, as_of: dt.date) -> list[dict]:
     """같은 날(±3일) 들어온 계군을 가진 계사끼리 최근 28일 성적을 나란히."""
-    from .farmops import standard
+    from .references import standard
 
     groups: list[list[dict]] = []
     for it in sorted(items, key=lambda x: x["flock"].placed_on):
@@ -540,7 +549,7 @@ def siblings(db: Session, items: list[dict], breed: str, as_of: dt.date) -> list
                 return round(sum(xs) / len(xs), 1) if xs else None
 
             lay = avg("lay_rate")
-            s = standard(breed, "lay", age_days(it["flock"], as_of) / 7) if it["house"].kind == "laying" else None
+            s = standard(breed.of(it["flock"]) if breed is not None else None, "lay", age_days(it["flock"], as_of) / 7) if it["house"].kind == "laying" else None
             start = starting_count(db, it["loc"]) or 0
             # 전입 후 손실은 계군 기간 전체로 (it["recs"] 는 최근 몇 달만 담고 있다)
             dead = (db.query(func.coalesce(func.sum(DailyRecord.mortality), 0))
@@ -606,7 +615,7 @@ def _events(db: Session, it: dict, cut: str, as_of: dt.date) -> list[dict]:
     return sorted(out, key=lambda e: e["date"])
 
 
-def dashboard(db: Session, farm: Farm, breed: str, cfg: dict, today: dt.date, days: int = 90) -> dict:
+def dashboard(db: Session, farm: Farm, breed, cfg: dict, today: dt.date, days: int = 90) -> dict:
     as_of = as_of_date(db, farm, today)
     if not as_of:
         return {"as_of": None, "houses": [], "forecast": None, "siblings": [], "settings": cfg}
@@ -630,8 +639,10 @@ def dashboard(db: Session, farm: Farm, breed: str, cfg: dict, today: dt.date, da
                        "flock": it["flock"].name, "age_weeks": age_days(it["flock"], as_of) // 7,
                        "birds": it["recs"][-1].bird_count if it["recs"] else None, "metrics": metrics,
                        "alerts": alerts})
-    return {"as_of": as_of.isoformat(), "days": days, "houses": houses, "forecast": forecast(items, breed, as_of),
-            "siblings": siblings(db, items, breed, as_of), "settings": cfg}
+    fc = forecast(items, breed, as_of)
+    sib = siblings(db, items, breed, as_of)
+    return {"as_of": as_of.isoformat(), "days": days, "houses": houses, "forecast": fc, "siblings": sib, "settings": cfg,
+            "references": used(breed) if isinstance(breed, Resolver) else []}
 
 
 # ---------------------------------------------------------------- 이상 신호 요약 (농장 홈 히트맵, 반석 홈 우선순위)
@@ -663,7 +674,7 @@ def _point_level(p: dict) -> str:
 _cache: dict = {}
 
 
-def farm_signals(db: Session, farm: Farm, breed: str, cfg: dict, today: dt.date, days: int = 14) -> dict:
+def farm_signals(db: Session, farm: Farm, breed, cfg: dict, today: dt.date, days: int = 14) -> dict:
     """농장의 계사별 최근 days 일 상태와 농장 등급·근거·다음 조치.
 
     같은 농장·같은 마지막 기록·같은 설정이면 1분 동안 다시 계산하지 않는다 (반석 홈이 농장 수만큼 부른다)."""
@@ -682,7 +693,7 @@ def farm_signals(db: Session, farm: Farm, breed: str, cfg: dict, today: dt.date,
     return out
 
 
-def _farm_signals(db: Session, farm: Farm, breed: str, cfg: dict, today: dt.date, days: int) -> dict:
+def _farm_signals(db: Session, farm: Farm, breed, cfg: dict, today: dt.date, days: int) -> dict:
     as_of = as_of_date(db, farm, today)
     dates = [(today - dt.timedelta(days=days - 1 - i)).isoformat() for i in range(days)]
     if not as_of:

@@ -97,6 +97,20 @@ def enabled() -> bool:
     return os.environ.get("BANSUK_REMINDERS", "1") not in ("0", "false", "off")
 
 
+_ref_day: dt.date | None = None
+
+
+def _daily_references(db) -> None:
+    """하루 한 번 자체 데이터 비교 기준을 다시 계산한다."""
+    global _ref_day
+    from .reference_data import compute_all
+
+    today = dt.date.today()
+    if _ref_day != today:
+        compute_all(db)
+        _ref_day = today
+
+
 async def loop() -> None:
     """앱이 떠 있는 동안 주기적으로 돈다 (서버 한 대 기준)."""
     from ..db import SessionLocal
@@ -106,6 +120,7 @@ async def loop() -> None:
             def work():
                 with SessionLocal() as db:
                     run(db)
+                    _daily_references(db)
 
             await asyncio.to_thread(work)
         except Exception:  # noqa: BLE001 — 알림 실패로 서버가 죽으면 안 된다

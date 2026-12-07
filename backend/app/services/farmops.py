@@ -20,69 +20,62 @@ GRADES = ["jumbo", "xl", "l", "m", "s", "double", "mudae", "muzung", "crack", "b
 GRADE_LABEL = {"jumbo": "왕란", "xl": "특란", "l": "대란", "m": "중란", "s": "소란", "double": "쌍란",
                "mudae": "무대", "muzung": "무중", "crack": "크랙", "broken": "파란", "mixed": "혼합",
                "pass": "합격란", "light": "경란", "dirty": "오란", "fertile": "유정란", "smallmed": "중소란", "blood": "혈란·파기"}
-# 예시 단가 (원/판, 30구). 농장에서 실제 거래 단가로 바꾼다.
-DEFAULT_EGG_PRICES = {"jumbo": 6000, "xl": 5500, "l": 5000, "m": 4500, "s": 3800, "double": 5000,
-                      "mudae": 3000, "muzung": 3000, "crack": 1500, "broken": 0,
-                      "pass": 7500, "light": 3000, "dirty": 1500, "fertile": 7500, "smallmed": 5500, "blood": 0}
+# 단가는 농장이 넣은 값만 쓴다. 예시 단가로 수익을 계산하지 않는다 (빠지면 '단가 입력 필요').
 
-# 품종 표준 (주령 → 값). 하이라인 브라운 공개 성적 기준표를 바탕으로 한 근사값이다.
-# 정확한 값은 품종사 최신 기준표로 바꾼다.
-BREEDS = {
-    "hyline_brown": {
-        "label": "하이라인 브라운",
-        "lay": [(18, 8), (19, 30), (20, 55), (21, 75), (22, 86), (23, 91), (24, 93), (25, 94), (26, 95), (30, 95),
-                (35, 94.3), (40, 93.2), (45, 91.8), (50, 90.2), (55, 88.4), (60, 86.5), (65, 84.4), (70, 82),
-                (75, 79.5), (80, 77), (85, 74.5), (90, 72), (100, 67)],
-        "egg_weight": [(20, 50.5), (22, 53.5), (24, 56.5), (26, 58.5), (28, 59.8), (30, 60.7), (35, 62), (40, 62.8),
-                       (45, 63.4), (50, 63.9), (55, 64.3), (60, 64.7), (70, 65.3), (80, 65.8), (90, 66.2), (100, 66.5)],
-        "feed_g": [(18, 90), (20, 97), (22, 103), (24, 107), (26, 110), (30, 112), (40, 113), (60, 113), (80, 112),
-                   (100, 112)],
-        # 누적 폐사율(%), 18주 입식 기준 근사
-        "mort_cum": [(18, 0), (30, 1.0), (40, 1.8), (50, 2.8), (60, 3.8), (70, 4.8), (80, 5.9), (90, 7.0), (100, 8.0)],
-    },
-}
-
-
-def standard(breed: str, key: str, week: float) -> float | None:
-    pts = BREEDS.get(breed, BREEDS["hyline_brown"]).get(key)
-    if not pts or week < pts[0][0]:
-        return None
-    if week >= pts[-1][0]:
-        return pts[-1][1]
-    i = bisect_left([p[0] for p in pts], week)
-    (w0, v0), (w1, v1) = pts[i - 1], pts[i]
-    return round(v0 + (v1 - v0) * (week - w0) / (w1 - w0), 2)
+# 품종·주령별 기준값은 코드에 두지 않는다: services/references.py (DB의 공식·자체 데이터·모델 기준)
+from .references import band, resolver, standard  # noqa: E402,F401
 
 
 def economics(db: Session, farm_id: int) -> FarmEconomics:
     e = db.get(FarmEconomics, farm_id)
     if e is None:
-        e = FarmEconomics(farm_id=farm_id, egg_prices=dict(DEFAULT_EGG_PRICES), feed_price=600, other_cost=45,
-                          feed_alert_days=1, breed="hyline_brown")
+        e = FarmEconomics(farm_id=farm_id, egg_prices={}, feed_price=None, other_cost=None, feed_alert_days=1)
         db.add(e)
         db.flush()
     return e
 
 
-def econ_dict(e: FarmEconomics) -> dict:
-    prices = {**DEFAULT_EGG_PRICES, **(e.egg_prices or {})}
-    return {"egg_prices": prices, "feed_price": e.feed_price, "other_cost": e.other_cost,
-            "feed_alert_days": e.feed_alert_days, "breed": e.breed,
-            "breeds": [{"key": k, "label": v["label"]} for k, v in BREEDS.items()],
-            "grade_labels": GRADE_LABEL}
+def farm_grades(db: Session, farm_id: int) -> list[str]:
+    """이 농장이 입력하는 계란 규격."""
+    from ..models import FarmInputConfig
+    from ..settings import DEFAULT_GRADES
+
+    cfg = db.get(FarmInputConfig, farm_id)
+    return [g for g in ((cfg.grades if cfg else None) or DEFAULT_GRADES) if g in GRADES]
+
+
+def price_gaps(db: Session, e: FarmEconomics) -> list[str]:
+    """수익 계산에 빠진 단가 (이 농장 규격 중 단가가 없는 것, 사료 단가, 기타 비용)."""
+    grades = farm_grades(db, e.farm_id)
+    prices = e.egg_prices or {}
+    out = [GRADE_LABEL.get(g, g) for g in grades if prices.get(g) is None]
+    if e.feed_price is None:
+        out.append("사료 단가")
+    if e.other_cost is None:
+        out.append("기타 비용")
+    return out
+
+
+def econ_dict(e: FarmEconomics, db: Session | None = None) -> dict:
+    return {"egg_prices": dict(e.egg_prices or {}), "feed_price": e.feed_price, "other_cost": e.other_cost,
+            "feed_alert_days": e.feed_alert_days, "reference_set_id": e.reference_set_id,
+            "grade_labels": GRADE_LABEL, "missing": price_gaps(db, e) if db is not None else None,
+            "grades": farm_grades(db, e.farm_id) if db is not None else None}
 
 
 def _eggs(r: DailyRecord) -> dict[str, float]:
     return {g: getattr(r, f"egg_{g}", None) or 0 for g in GRADES}
 
 
-def day_money(r: DailyRecord, prices: dict, feed_price: float, other_cost: float) -> dict | None:
-    """하루 매출(계란)·사료비·기타비·이익 (원)."""
+def day_money(r: DailyRecord, prices: dict, feed_price: float | None, other_cost: float | None) -> dict | None:
+    """하루 매출(계란)·사료비·기타비·이익 (원). 그날 나온 규격의 단가나 사료 단가·기타 비용이 없으면 None (추정하지 않는다)."""
     eggs = _eggs(r)
     total = sum(eggs.values())
     if not total and not r.feed_kg:
         return None
-    rev = sum(n / 30 * (prices.get(g) or 0) for g, n in eggs.items())
+    if feed_price is None or other_cost is None or any(n and prices.get(g) is None for g, n in eggs.items()):
+        return None
+    rev = sum(n / 30 * prices[g] for g, n in eggs.items() if n)
     feed = (r.feed_kg or 0) * feed_price
     other = (r.bird_count or 0) * other_cost
     return {"revenue": rev, "feed_cost": feed, "other_cost": other, "profit": rev - feed - other, "eggs": total}
@@ -143,7 +136,9 @@ def feed_stock(db: Session, house: House, recs: list[DailyRecord], alert_days: f
 
 def briefing(db: Session, farm: Farm, today: dt.date) -> dict:
     e = economics(db, farm.id)
-    ed = econ_dict(e)
+    refs = resolver(db, farm)
+    used_refs: dict[int, dict] = {}
+    ed = econ_dict(e, db)
     prices = ed["egg_prices"]
     since = today - dt.timedelta(days=70)
     houses = [h for h in farm.houses if h.active]
@@ -168,7 +163,7 @@ def briefing(db: Session, farm: Farm, today: dt.date) -> dict:
         cfg = stats.settings_of(e.alert_settings)
         for item in stats.current_houses(db, farm, as_of, lookback=110):
             if item["recs"] and item["recs"][-1].date == as_of:
-                alerts.extend(stats.alerts_for(item, stats.house_metrics(item, e.breed, cfg), as_of))
+                alerts.extend(stats.alerts_for(item, stats.house_metrics(item, refs, cfg), as_of))
 
     for h in houses:
         recs = by_house.get(h.id, [])
@@ -206,12 +201,18 @@ def briefing(db: Session, farm: Farm, today: dt.date) -> dict:
 
         lay = m_last.get("lay_rate")
         lay_prev = _avg([m.get("lay_rate") for m in m_prev])
-        std_lay = standard(e.breed, "lay", week) if laying else None
+        cur = refs.of(flock) if laying else None
+        if cur:
+            used_refs[cur.id] = cur.meta()
+        std_lay = standard(cur, "lay", week)
+        lay_lo, _ = band(cur, "lay", week)
         eggw = last.egg_weight
-        std_eggw = standard(e.breed, "egg_weight", week) if laying else None
+        std_eggw = standard(cur, "egg_weight", week)
+        eggw_lo, eggw_hi = band(cur, "egg_weight", week)
         feed_g = m_last.get("feed_per_bird_g")
         feed_prev = _avg([m.get("feed_per_bird_g") for m in m_prev])
-        std_feed = standard(e.breed, "feed_g", week) if laying else None
+        std_feed = standard(cur, "feed_g", week)
+        feed_lo, feed_hi = band(cur, "feed_g", week)
         water_prev = _avg([r.water_l for r in prev])
         mort_prev = _avg([r.mortality for r in prev])
         birds = last.bird_count or 0
@@ -220,9 +221,10 @@ def briefing(db: Session, farm: Farm, today: dt.date) -> dict:
         if laying and lay is not None and lay > 100:
             alert("warn", h.name, "data", f"산란율 {lay:.1f}% (100% 초과)",
                   "산란수가 수수보다 많습니다. 수수(분모)에 빠진 닭이 있거나 산란수 집계 시점이 다른지 확인하세요")
-        if laying and lay and std_lay and lay - std_lay <= -5:
-            alert("warn", h.name, "std", f"표준보다 산란율 {lay - std_lay:.1f}%p 낮음",
-                  f"{week:.0f}주령 표준 {std_lay:.1f}%, 실제 {lay:.1f}%")
+        # 기준 대비 알림은 기준에 범위(자체 데이터: 하위 25%, 공식: 기준표 범위)가 있을 때만. 고정 폭(예: 5%p)은 쓰지 않는다
+        if laying and lay is not None and lay_lo is not None and lay < lay_lo and lay <= 100:
+            alert("warn", h.name, "std", f"산란율이 기준 범위보다 낮음 ({lay:.1f}%)",
+                  f"{week:.0f}주령 {cur.name}: 아래쪽 {lay_lo:.1f}%, 가운데 {std_lay:.1f}% ({cur.source})")
         # 계란 품질: 파란·오란(깨진 알) 비율
         def _crack(r: DailyRecord) -> float | None:
             tot = sum(_eggs(r).values()) + (r.egg_crack or 0) + (r.egg_broken or 0)
@@ -283,6 +285,8 @@ def briefing(db: Session, farm: Farm, today: dt.date) -> dict:
             "flock_id": flock.id, "age_weeks": int(week), "age_days": age_days(flock, last.date), "date": last.date.isoformat(),
             "birds": birds, "lay": lay, "std_lay": std_lay, "lay_prev": lay_prev,
             "egg_weight": eggw, "std_egg_weight": std_eggw, "feed_g": feed_g, "std_feed_g": std_feed,
+            "std_lay_low": lay_lo, "std_feed_low": feed_lo, "std_feed_high": feed_hi,
+            "std_egg_weight_low": eggw_lo, "std_egg_weight_high": eggw_hi, "reference_id": cur.id if cur else None,
             "mortality": last.mortality, "water_l": last.water_l, "water_prev": water_prev,
             "crack_rate": round(crack, 2) if crack is not None else None,
             "money": money, "cull": cull,
@@ -325,6 +329,10 @@ def briefing(db: Session, farm: Farm, today: dt.date) -> dict:
     if entered < len([r for r in rows if not r.get("empty")]):
         todo.append({"kind": "input", "title": "오늘 기록 입력", "detail": f"{entered}/{len([r for r in rows if not r.get('empty')])}동 입력"})
 
+    if ed["missing"]:
+        todo.append({"kind": "prices", "title": "단가 입력 필요",
+                     "detail": "수익·손익분기는 단가를 넣어야 계산합니다: " + ", ".join(ed["missing"][:4])
+                     + (" 외" if len(ed["missing"]) > 4 else "")})
     order = {"danger": 0, "warn": 1, "info": 2}
     alerts.sort(key=lambda a: order[a["level"]])
     farm_money = None
@@ -332,8 +340,8 @@ def briefing(db: Session, farm: Farm, today: dt.date) -> dict:
         farm_money = {k: sum(m[k] for m in money_rows) for k in ("revenue", "feed_cost", "other_cost", "profit")}
     return {"as_of": as_of.isoformat() if as_of else None, "alerts": alerts, "todo": todo, "houses": rows,
             "withdrawals": wds,
-            "feed": feeds, "money": {"farm": farm_money, "houses": money_rows}, "economics": ed,
-            "breed_label": BREEDS.get(e.breed, BREEDS["hyline_brown"])["label"]}
+            "feed": feeds, "money": {"farm": farm_money, "houses": money_rows, "missing": ed["missing"]}, "economics": ed,
+            "references": list(used_refs.values())}
 
 
 def egg_stock(db: Session, farm_id: int, today: dt.date) -> dict:

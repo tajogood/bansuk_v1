@@ -1,7 +1,8 @@
 "use client";
 
-/* 계군 현황: 지금 돌고 있는 계군을 한 장씩. 표준에서 많이 벗어난 계군이 맨 앞. */
+/* 계군 현황: 지금 돌고 있는 계군을 한 장씩. 기준 범위에서 많이 벗어난 계군이 맨 앞. */
 import SimpleBoard from "@/components/dash/SimpleBoard";
+import RefSource from "@/components/RefSource";
 import { useEffect, useState } from "react";
 import { dashApi, loadSession, type FlockStatus, type FlockStatusDash } from "@/lib/api";
 import { pickFarm } from "@/lib/currentFarm";
@@ -51,14 +52,15 @@ export default function FlockStatusPage() {
   const s = d?.summary;
   const farmName = session.farms.find((f) => f.id === farmId)?.name;
   const LEVEL: Record<string, string> = { bad: t("위험"), watch: t("관찰"), ok: t("정상") };
-  // good: 높을수록 좋음(up) / 낮을수록 좋음(down) / 판단 안 함(none). tol: 이만큼 벗어나면 빨강
-  const vs = (v: number | null, std: number | null, unit: string, d = 1, good: "up" | "down" | "none" = "up", tol = 2) => {
+  // 빨강은 기준의 범위(lo: 이보다 낮으면, hi: 이보다 높으면)를 벗어날 때만. 범위가 없으면 색을 넣지 않는다 (고정 폭 없음)
+  type N = number | null | undefined;
+  const vs = (v: N, std: N, unit: string, d = 1, lo?: N, hi?: N) => {
     if (v == null) return <b>–</b>;
-    const off = std == null || good === "none" ? 0 : good === "down" ? v - std : std - v;
+    const out = (lo != null && v < lo) || (hi != null && v > hi);
     return (
       <>
-        <b className={off > tol ? "neg" : ""}>{f1(v, d)}<i>{unit}</i></b>
-        {std != null && <small>{t("표준 {v}", { v: f1(std, d) })}</small>}
+        <b className={out ? "neg" : ""}>{f1(v, d)}<i>{unit}</i></b>
+        {std != null && <small>{t("기준 {v}", { v: f1(std, d) })}</small>}
       </>
     );
   };
@@ -71,7 +73,8 @@ export default function FlockStatusPage() {
           <div className="ph-meta">
             <span>{farmName}</span>
             {d?.as_of && <span>{t("{d} 기록 기준", { d: d.as_of.slice(5).replace("-", "/") })}</span>}
-            <span>{t("표준에서 많이 벗어난 계군부터 보여 줍니다")}</span>
+            <span>{t("기준 범위에서 많이 벗어난 계군부터 보여 줍니다")}</span>
+            {d && <RefSource refs={d.references ?? []} manageLink={!!session && !session.user.role.startsWith("farm_")} />}
           </div>
         </div>
       </header>
@@ -87,9 +90,9 @@ export default function FlockStatusPage() {
             <div className="kpi-cell"><span className="kpi-label">{t("돌고 있는 계군")}</span><span className="kpi-row"><strong>{s.flocks}<small>{t("개")}</small></strong></span><em>{t("산란 {a} · 육성 {b}", { a: s.laying, b: s.rearing })}</em></div>
             <div className="kpi-cell"><span className="kpi-label">{t("사육 수수")}</span><span className="kpi-row"><strong>{s.birds.toLocaleString()}<small>{t("수")}</small></strong></span><em>{t("산란계 평균 {n}주령", { n: s.avg_age ?? "–" })}</em></div>
             <div className="kpi-cell"><span className="kpi-label">{t("평균 산란율 (수수 가중)")}</span><span className="kpi-row"><strong>{f1(s.lay)}<small>%</small></strong></span>
-              <em className={s.lay != null && s.std_lay != null ? (s.lay >= s.std_lay - 1 ? "up" : "down") : ""}>{t("표준 {v}%", { v: f1(s.std_lay) })}</em></div>
+              <em className={s.lay != null && s.std_lay != null ? (s.lay >= s.std_lay - 1 ? "up" : "down") : ""}>{t("기준 {v}%", { v: f1(s.std_lay) })}</em></div>
             <div className={`kpi-cell${s.bad ? " is-neg" : ""}`}><span className="kpi-label">{t("위험 계군")}</span><span className="kpi-row"><strong>{s.bad}<small>{t("개")}</small></strong></span><em>{t("관찰 {n}개", { n: s.watch })}</em></div>
-            <div className="kpi-cell"><span className="kpi-label">{t("정상 계군")}</span><span className="kpi-row"><strong>{s.flocks - s.bad - s.watch}<small>{t("개")}</small></strong></span><em>{t("표준 범위 안")}</em></div>
+            <div className="kpi-cell"><span className="kpi-label">{t("정상 계군")}</span><span className="kpi-row"><strong>{s.flocks - s.bad - s.watch}<small>{t("개")}</small></strong></span><em>{t("기준 범위 안")}</em></div>
           </section>
             ) },
             { key: "cards", title: t("계군별 카드"), w: 12, node: (
@@ -106,19 +109,19 @@ export default function FlockStatusPage() {
                 {c.rearing ? (
                   <div className="fs-rear">
                     <div><span>{t("수수")}</span><b>{c.birds?.toLocaleString() ?? "–"}</b></div>
-                    <div><span>{t("산란사 이동까지")}</span><b>{t("약 {n}주", { n: c.to_transfer ?? "–" })}</b></div>
+                    <div><span>{t("산란사 이동까지")}</span><b title={t("이 농장 계군이 실제로 산란사로 옮긴 주령(중앙값)으로 계산합니다")}>{c.to_transfer != null ? t("약 {n}주", { n: c.to_transfer }) : t("이동 기록 없음")}</b></div>
                     <div><span>{t("수당 사료")}</span><b>{f1(c.feed_g, 0)}g</b></div>
                   </div>
                 ) : (
                   <>
                     <MiniCurve weeks={c.weeks} />
-                    <p className="fs-curve-legend"><i className="me" />{t("산란율")} <i className="std" />{t("표준")} <span>{t("최근 {n}주", { n: c.weeks.length })}</span></p>
+                    <p className="fs-curve-legend"><i className="me" />{t("산란율")} <i className="std" />{t("기준")} <span>{t("최근 {n}주", { n: c.weeks.length })}</span></p>
                     <dl className="fs-metrics">
-                      <div><dt>{t("산란율")}</dt><dd>{vs(c.lay, c.std_lay, "%")}</dd></div>
-                      <div><dt>{t("누적 산란")}</dt><dd>{vs(c.hh_eggs, c.std_hh_eggs, t("개"), 1, "up", (c.std_hh_eggs ?? 0) * 0.05)}</dd></div>
-                      <div><dt>{t("누적 폐사")}</dt><dd>{vs(c.mort_cum_pct, c.std_mort_cum, "%", 2, "down", 1.5)}</dd></div>
-                      <div><dt>{t("난중")}</dt><dd>{vs(c.egg_weight, c.std_egg_weight, "g", 1, "up", 1.5)}</dd></div>
-                      <div><dt>{t("수당 사료")}</dt><dd>{vs(c.feed_g, c.std_feed_g, "g", 0, "down", 8)}</dd></div>
+                      <div><dt>{t("산란율")}</dt><dd>{vs(c.lay, c.std_lay, "%", 1, c.std_lay_low)}</dd></div>
+                      <div><dt>{t("누적 산란")}</dt><dd>{vs(c.hh_eggs, c.std_hh_eggs, t("개"), 1, c.std_hh_eggs_low)}</dd></div>
+                      <div><dt>{t("누적 폐사")}</dt><dd>{vs(c.mort_cum_pct, c.std_mort_cum, "%", 2, null, c.std_mort_cum_high)}</dd></div>
+                      <div><dt>{t("난중")}</dt><dd>{vs(c.egg_weight, c.std_egg_weight, "g", 1, c.std_egg_weight_low)}</dd></div>
+                      <div><dt>{t("수당 사료")}</dt><dd>{vs(c.feed_g, c.std_feed_g, "g", 0, null, c.std_feed_high)}</dd></div>
                       <div><dt>{t("수수")}</dt><dd><b>{c.birds?.toLocaleString() ?? "–"}<i>{t("수")}</i></b><small>{t("생존 {v}%", { v: f1(c.livability) })}</small></dd></div>
                     </dl>
                   </>

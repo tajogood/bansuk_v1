@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import DailyRecord, Farm, Flock, FlockLocation, House, UserFarm  # noqa: E402
-from tests.helpers import make_user  # noqa: E402
+from tests.helpers import add_reference, make_user, set_prices  # noqa: E402
 
 T = dt.date.today()
 
@@ -44,6 +44,8 @@ def client():
     db.add_all([mgr, vet])
     db.flush()
     db.add(UserFarm(user_id=mgr.id, farm_id=farm.id))
+    add_reference(db, [farm])  # 비교 기준은 DB에 등록된 것만 쓴다 (시험용 기준표)
+    set_prices(db, farm)  # 단가는 농장이 넣은 값만 쓴다
     db.commit()
     ids = {"farm": farm.id}
     db.close()

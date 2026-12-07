@@ -14,7 +14,7 @@ from .bootstrap import ensure_admin
 from .crypto import check_key
 from .db import Base, SessionLocal, engine
 from .services import reminders
-from .routers import admin, analysis, auth, cases, daily, dashboards, viz, epidemic, farmops, flocks, setup, records, groups, imports, platform, lab, labeling, overview, reports, vaccine_advice, vaccines
+from .routers import admin, analysis, auth, cases, daily, dashboards, viz, epidemic, farmops, flocks, setup, records, groups, imports, platform, references, lab, labeling, overview, reports, vaccine_advice, vaccines
 
 
 @asynccontextmanager
@@ -31,6 +31,9 @@ async def lifespan(_: FastAPI):
         from .services.input_fit import fit_all
 
         fit_all(db)  # 일보를 올렸는데 아직 입력 화면을 맞추지 않은 농장 (한 번만)
+        from .services.reference_data import compute_all
+
+        compute_all(db)  # 자체 데이터 비교 기준 (주령별 중앙값·사분위)
     task = asyncio.create_task(reminders.loop()) if reminders.enabled() else None
     yield
     if task:
@@ -88,6 +91,7 @@ app.include_router(groups.router)
 app.include_router(dashboards.router)
 app.include_router(viz.router)
 app.include_router(platform.router)
+app.include_router(references.router)
 
 
 # 운영: 빌드한 화면(frontend/out)을 같은 서버에서 내보낸다 (포트 하나, CORS 불필요).

@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 
 from ..models import DailyRecord, Farm, FarmGroup, Flock, House
 from .benchmark import benchmark
-from .farmops import economics, standard
+from .farmops import economics  # noqa: F401
+from .references import resolver, standard, used
 from .flocks import age_days
 from .metrics import total_eggs
 
@@ -25,7 +26,8 @@ def group_dashboard(db: Session, group: FarmGroup, farm_ids: list[int], today: d
     flocks = {f.id: f for f in db.query(Flock).filter(Flock.farm_id.in_(ids))}
     houses = db.query(House).filter(House.farm_id.in_(ids), House.active.is_(True)).all()
     # 날짜 × 농장: 계란, 산란 수수, 표준 산란율(수수 가중), 폐사
-    day: dict[tuple[int, dt.date], dict] = defaultdict(lambda: {"eggs": 0, "hens": 0, "std_w": 0.0, "std_n": 0, "deaths": 0, "birds": 0, "feed": 0.0})
+    refs: dict = {}  # 농장별 기준 고르기 (출처 있는 DB 기준만)
+    day: dict[tuple[int, dt.date], dict] = defaultdict(lambda: {"eggs": 0, "hens": 0, "std_w": 0.0, "std_n": 0, "ref_eggs": 0, "deaths": 0, "birds": 0, "feed": 0.0})
     for r in db.query(DailyRecord).filter(DailyRecord.farm_id.in_(ids), DailyRecord.date >= start, DailyRecord.date <= last):
         x = day[(r.farm_id, r.date)]
         e = total_eggs(r)
@@ -37,10 +39,12 @@ def group_dashboard(db: Session, group: FarmGroup, farm_ids: list[int], today: d
             x["hens"] += r.bird_count
             fl = flocks.get(r.flock_id)
             if fl:
-                s = standard(economics(db, r.farm_id).breed, "lay", age_days(fl, r.date) / 7)
+                rv = refs.get(r.farm_id) or refs.setdefault(r.farm_id, resolver(db, r.farm_id))
+                s = standard(rv.of(fl), "lay", age_days(fl, r.date) / 7)
                 if s is not None:
                     x["std_w"] += s * r.bird_count
                     x["std_n"] += r.bird_count
+                    x["ref_eggs"] += e  # 기준이 있는 계군끼리만 비교 (기준 없는 계군이 차이를 흐리지 않게)
     dates = [start + dt.timedelta(days=i) for i in range((last - start).days + 1)]
     trend = []
     for d in dates:
@@ -65,6 +69,7 @@ def group_dashboard(db: Session, group: FarmGroup, farm_ids: list[int], today: d
         n_days = len({d for (f, d) in day if (fid is None or f == fid) and a <= d <= z}) or 1
         return {"eggs": eggs, "eggs_day": round(eggs / n_days), "lay": round(eggs / hens * 100, 1) if hens else None,
                 "std_lay": round(sum(v["std_w"] for v in xs) / stdn, 1) if stdn else None,
+                "std_gap": round((sum(v["ref_eggs"] for v in xs) - sum(v["std_w"] for v in xs) / 100) / stdn * 100, 1) if stdn else None,
                 "deaths": sum(v["deaths"] for v in xs), "feed": round(sum(v["feed"] for v in xs)),
                 "mort_week": round(sum(v["deaths"] for v in xs) / (sum(v["birds"] for v in xs) / n_days) / n_days * 700, 3) if sum(v["birds"] for v in xs) else None}
 
@@ -87,4 +92,5 @@ def group_dashboard(db: Session, group: FarmGroup, farm_ids: list[int], today: d
     kpi = {"birds": sum(r["birds"] for r in farm_rows), "houses": sum(r["houses"] for r in farm_rows), "farms": len(farm_rows),
            "week": cur, "prev": prev, "label": f"{w0:%m/%d} ~ {last:%m/%d}"}
     return {"group": {"id": group.id, "name": group.name}, "as_of": last.isoformat(), "farms": farm_rows, "bench": bench,
-            "trend": trend, "kpi": kpi, "farm_names": {str(f.id): f.name for f in farms}}
+            "trend": trend, "kpi": kpi, "farm_names": {str(f.id): f.name for f in farms},
+            "references": used(*refs.values())}

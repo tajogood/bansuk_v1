@@ -13,7 +13,7 @@ from app.main import app  # noqa: E402
 from app.models import DailyRecord, Farm, Flock, FlockLocation, House, UserFarm  # noqa: E402
 from app.services import stats  # noqa: E402
 from app.services.vaccines import local_today  # noqa: E402
-from tests.helpers import make_user  # noqa: E402
+from tests.helpers import add_reference, make_user  # noqa: E402
 
 BIRDS = 10000
 
@@ -66,6 +66,7 @@ def client():
     db.flush()
     db.add_all([UserFarm(user_id=owner.id, farm_id=f.id), UserFarm(user_id=viewer.id, farm_id=f.id),
                 UserFarm(user_id=stranger.id, farm_id=other.id)])
+    add_reference(db, [f])  # 비교 기준은 DB에 등록된 것만 쓴다 (시험용 기준표)
     db.commit()
     db.close()
     with TestClient(app) as c:

@@ -318,3 +318,39 @@ label.ad-inline {
 .pf-admins li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ad-fit { display: flex; align-items: center; gap: 10px; margin: 4px 0 8px; flex-wrap: wrap; }
 .ad-fit small { flex: 1 1 220px; line-height: 1.45; }
+
+/* 비교 기준 관리 (components/RefManager) */
+.rf-body { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; padding: 0 16px 24px; align-items: start; }
+.rf-list { display: flex; flex-direction: column; gap: 12px; }
+.rf-kind { margin-bottom: 8px; }
+.rf-kind h2 { margin: 0 0 2px; font-size: 1rem; }
+.rf-kind p { margin: 0; font-size: 0.8125rem; }
+.rf-k.k-official { color: var(--st-info); }
+.rf-k.k-data { color: var(--bs-barn); }
+.rf-k.k-model { color: var(--st-observe); }
+.rf-empty { margin: 6px 0 0; font-size: 0.875rem; }
+.rf-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.rf-rows li { display: flex; align-items: center; gap: 8px; border: 1px solid var(--bs-line); border-radius: 10px; }
+.rf-rows li.is-sel { border-color: var(--bs-barn); box-shadow: 0 0 0 1px var(--bs-barn) inset; }
+.rf-rows li.is-off { opacity: 0.6; }
+.rf-row { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 10px 12px; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
+.rf-row strong { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 0.9375rem; }
+.rf-row small { color: var(--bs-ink-3); font-size: 0.8125rem; line-height: 1.4; }
+.rf-toggle { margin-right: 10px; min-height: 32px; padding: 0 12px; }
+.rf-detail h2 { margin: 0 0 10px; font-size: 1.125rem; }
+.rf-src { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0 0 14px; font-size: 0.875rem; }
+.rf-src dt { color: var(--bs-ink-3); }
+.rf-src dd { margin: 0; }
+.rf-metrics { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.rf-metrics button { padding: 5px 12px; border-radius: 999px; border: 1px solid var(--bs-line); background: none; color: inherit; font: inherit; font-size: 0.8125rem; cursor: pointer; }
+.rf-metrics button.on { background: var(--bs-barn); border-color: var(--bs-barn); color: #fff; }
+.rf-table { margin-top: 12px; font-size: 0.875rem; }
+.rf-table summary { cursor: pointer; color: var(--bs-barn); }
+.rf-note { color: var(--bs-barn); }
+.rf-steps { margin: 0 0 12px; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; font-size: 0.9375rem; }
+.rf-steps input[type="file"] { display: block; margin-top: 6px; }
+.rf-preview { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--st-ok-soft); font-size: 0.875rem; }
+.rf-preview small { color: var(--bs-ink-3); }
+.rf-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.rf-form .rf-wide { grid-column: 1 / -1; }
+@media (max-width: 860px) { .rf-body { grid-template-columns: 1fr; } .rf-form { grid-template-columns: 1fr; } }

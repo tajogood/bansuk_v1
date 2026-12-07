@@ -1,8 +1,9 @@
 "use client";
 
-/* 계군 성적표: 입추수 기준 누적 성적을 품종 표준·이전 계군과 같은 주령에서 비교한다. */
+/* 계군 성적표: 입추수 기준 누적 성적을 비교 기준(출처 있는 DB 기준)·이전 계군과 같은 주령에서 비교한다. */
 import { useEffect, useMemo, useState } from "react";
 import LineChart, { type Series } from "@/components/viz/LineChart";
+import RefSource from "@/components/RefSource";
 import { cardApi, loadSession, type FlockCard } from "@/lib/api";
 import { pickFarm } from "@/lib/currentFarm";
 import { useT } from "@/lib/i18n";
@@ -42,12 +43,12 @@ export default function FlockCardPage() {
     (card?.peers ?? []).map((p, i) => ({ id: `p${p.id}`, name: p.name, color: PEER[i % PEER.length], values: weeks.map((w) => p.weeks[String(w.week)]?.[key] ?? null) }));
   const laySeries: Series[] = [
     { id: "me", name: t("이 계군"), color: "#17614a", values: weeks.map((w) => w.lay) },
-    { id: "std", name: t("{b} 표준", { b: card?.breed_label ?? "" }), color: "#e3a008", dashed: true, values: weeks.map((w) => w.std_lay) },
+    { id: "std", name: card?.reference ? t("기준 · {b}", { b: card.reference.name }) : t("기준"), color: "#e3a008", dashed: true, values: weeks.map((w) => w.std_lay) },
     ...peerSeries("lay"),
   ];
   const hhSeries: Series[] = [
     { id: "me", name: t("이 계군"), color: "#17614a", values: weeks.map((w) => w.hh_eggs) },
-    { id: "std", name: t("{b} 표준", { b: card?.breed_label ?? "" }), color: "#e3a008", dashed: true, values: weeks.map((w) => w.std_hh_eggs) },
+    { id: "std", name: card?.reference ? t("기준 · {b}", { b: card.reference.name }) : t("기준"), color: "#e3a008", dashed: true, values: weeks.map((w) => w.std_hh_eggs) },
     ...peerSeries("hh_eggs"),
   ];
 
@@ -64,7 +65,7 @@ export default function FlockCardPage() {
         <div>
           <h1>{t("계군 성적표")}</h1>
           <p>
-            {card ? <>{card.flock.name ?? t("{d} 입추", { d: card.flock.placed_on })} · {card.breed_label}{s ? ` · ${t("{n}주령", { n: s.age_weeks })}` : ""}</> : " "}
+            {card ? <>{card.flock.name ?? t("{d} 입추", { d: card.flock.placed_on })}{s ? ` · ${t("{n}주령", { n: s.age_weeks })}` : ""}</> : " "}
           </p>
         </div>
         <button type="button" className="btn-ghost fc-print" onClick={() => window.print()}>{t("인쇄")}</button>
@@ -78,18 +79,18 @@ export default function FlockCardPage() {
         <>
           <p className="fc-note">
             {t("{w}주령 수수 {n}수를 기준으로 누적합니다 (입추 {p}수).", { n: s.base_birds.toLocaleString(), w: s.from_week, p: s.placed.toLocaleString() })}
-            {" "}{t("표준은 품종 공개 기준표의 근사값입니다.")}
           </p>
+          <p className="fc-note"><RefSource refs={card.reference ? [card.reference] : []} detail manageLink={!!session && !session.user.role.startsWith("farm_")} /></p>
           <section className="fc-sum">
             <div>
               <span>{t("입추수당 누적 산란")}</span>
               <strong>{f1(s.hh_eggs)}<small>{t("개")}</small></strong>
-              <em className={hhGap == null ? "" : hhGap >= 0 ? "up" : "down"}>{t("표준 {v}", { v: f1(s.std_hh_eggs) })}{hhGap != null && ` (${hhGap >= 0 ? "+" : ""}${f1(hhGap)})`}</em>
+              <em className={hhGap == null ? "" : s.std_hh_eggs_low != null ? (s.hh_eggs != null && s.hh_eggs < s.std_hh_eggs_low ? "down" : "up") : ""}>{t("기준 {v}", { v: f1(s.std_hh_eggs) })}{hhGap != null && ` (${hhGap >= 0 ? "+" : ""}${f1(hhGap)})`}</em>
             </div>
             <div>
               <span>{t("생존율")}</span>
               <strong>{f1(s.livability, 1)}<small>%</small></strong>
-              <em className={mGap == null ? "" : mGap <= 0 ? "up" : "down"}>{t("누적 폐사 {v}% · 표준 {s}%", { v: f1(s.mort_cum_pct, 2), s: f1(s.std_mort_cum, 1) })}</em>
+              <em className={mGap == null || s.std_mort_cum_high == null ? "" : s.mort_cum_pct != null && s.mort_cum_pct > s.std_mort_cum_high ? "down" : "up"}>{t("누적 폐사 {v}% · 기준 {s}%", { v: f1(s.mort_cum_pct, 2), s: f1(s.std_mort_cum, 1) })}</em>
             </div>
             <div>
               <span>{t("피크 산란율")}</span>
@@ -149,8 +150,8 @@ export default function FlockCardPage() {
               <table className="sh-table fc-weeks">
                 <thead>
                   <tr>
-                    <th>{t("주령")}</th><th>{t("수수")}</th><th>{t("산란율")}</th><th>{t("표준")}</th><th>{t("난중")}</th><th>{t("표준")}</th>
-                    <th>{t("수당 사료")}</th><th>{t("주간 폐사")}</th><th>{t("누적 폐사")}</th><th>{t("누적 산란")}</th><th>{t("표준")}</th>
+                    <th>{t("주령")}</th><th>{t("수수")}</th><th>{t("산란율")}</th><th>{t("기준")}</th><th>{t("난중")}</th><th>{t("기준")}</th>
+                    <th>{t("수당 사료")}</th><th>{t("주간 폐사")}</th><th>{t("누적 폐사")}</th><th>{t("누적 산란")}</th><th>{t("기준")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -158,7 +159,7 @@ export default function FlockCardPage() {
                     <tr key={w.week}>
                       <td>{t("{n}주", { n: w.week })}{w.days < 7 && <small className="fc-days"> {t("{n}일", { n: w.days })}</small>}</td>
                       <td>{w.birds?.toLocaleString() ?? "–"}</td>
-                      <td className={w.lay != null && w.std_lay != null && w.lay < w.std_lay - 5 ? "neg" : "strong"}>{f1(w.lay)}</td>
+                      <td className={w.lay != null && w.std_lay_low != null && w.lay < w.std_lay_low ? "neg" : "strong"}>{f1(w.lay)}</td>
                       <td className="fc-std">{f1(w.std_lay)}</td>
                       <td>{f1(w.egg_weight)}</td>
                       <td className="fc-std">{f1(w.std_egg_weight)}</td>

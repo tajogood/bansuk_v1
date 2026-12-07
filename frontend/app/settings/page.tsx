@@ -545,7 +545,7 @@ function Alerts({ can, token, farmId, done, fail }: { can: boolean; token: strin
     <>
       <section className="sh-card sh-wide st-alerts">
         <h2>{t("경보 기준")}</h2>
-        <p className="st-hint">{t("경보는 계사마다 평소 흔들림 폭에 맞춰 울립니다. 매일 들쭉날쭉한 동은 기준이 넓어지고, 고른 동은 좁아집니다. 산란율은 주령 표준 곡선을 따라 기대값을 잡습니다.")}</p>
+        <p className="st-hint">{t("경보는 계사마다 평소 흔들림 폭에 맞춰 울립니다. 매일 들쭉날쭉한 동은 기준이 넓어지고, 고른 동은 좁아집니다. 산란율은 비교 기준의 주령 곡선을 따라 기대값을 잡습니다 (기준이 없으면 최근 실제 값).")}</p>
         <h3>{t("민감도")}</h3>
         <div className="sh-seg st-seg3" role="radiogroup" aria-label={t("민감도")}>
           {SENS.map(([k, l, help]) => (

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from ..models import DailyRecord, Farm, Flock
 from .farmops import briefing
 from .flockcard import flock_card
+from .references import judge
 
 
 def _level(reasons: list[tuple[str, str]]) -> str:
@@ -20,39 +21,38 @@ def flock_board(db: Session, farm: Farm) -> dict:
     if last is None:
         return {"as_of": None, "flocks": [], "summary": None}
     br = briefing(db, farm, last)
+    move_wk = transfer_age(db, farm.id)  # 이 농장 계군들이 실제로 산란사로 옮긴 주령 (기록이 없으면 표시하지 않음)
     cards = []
+    refs: dict[int, dict] = {r["id"]: r for r in br.get("references") or []}
     for h in br["houses"]:
         if h.get("empty") or not h.get("flock_id"):
             continue
         flock = db.get(Flock, h["flock_id"])
         c = flock_card(db, flock, compare=False)
         s = c["summary"] or {}
+        if c.get("reference"):
+            refs.setdefault(c["reference"]["id"], c["reference"])
         weeks = c["weeks"][-16:]
         rearing = h.get("kind") == "rearing" or flock.status == "rearing"
         reasons: list[tuple[str, str]] = []
+        # 판정은 비교 기준의 범위로만 한다 (references.judge). 기준이나 범위가 없으면 판정하지 않는다
         lay, std = h.get("lay"), h.get("std_lay")
-        if not rearing and lay is not None and std is not None:
-            if lay < std - 5:
-                reasons.append(("bad", f"산란율 표준보다 {std - lay:.1f}%p 낮음"))
-            elif lay < std - 2:
-                reasons.append(("watch", f"산란율 표준보다 {std - lay:.1f}%p 낮음"))
-        if s.get("hh_eggs") and s.get("std_hh_eggs"):
-            gap = (s["hh_eggs"] - s["std_hh_eggs"]) / s["std_hh_eggs"] * 100
-            if gap < -8:
-                reasons.append(("watch", f"누적 산란 표준 대비 {gap:.0f}%"))
-        if s.get("mort_cum_pct") is not None and s.get("std_mort_cum") is not None:
-            over = s["mort_cum_pct"] - s["std_mort_cum"]
-            if over > 3:
-                reasons.append(("bad", f"누적 폐사 표준보다 {over:.1f}%p 높음"))
-            elif over > 1.5:
-                reasons.append(("watch", f"누적 폐사 표준보다 {over:.1f}%p 높음"))
+        if not rearing and lay is not None and lay <= 100:
+            lv = judge(lay, std, h.get("std_lay_low"), None)
+            if lv:
+                reasons.append((lv, f"산란율 {lay:.1f}% (기준 가운데 {std:.1f}%, 아래쪽 {h['std_lay_low']:.1f}%)"))
+        lv = judge(s.get("hh_eggs"), s.get("std_hh_eggs"), s.get("std_hh_eggs_low"), None)
+        if lv:
+            reasons.append((lv, f"누적 산란 {s['hh_eggs']:.0f}개 (기준 {s['std_hh_eggs']:.0f}개)"))
+        lv = judge(s.get("mort_cum_pct"), s.get("std_mort_cum"), None, s.get("std_mort_cum_high"), higher_is_better=False)
+        if lv:
+            reasons.append((lv, f"누적 폐사 {s['mort_cum_pct']:.1f}% (기준 {s['std_mort_cum']:.1f}%, 위쪽 {s['std_mort_cum_high']:.1f}%)"))
         wk = [w for w in weeks if w.get("birds")][-1:]
         if wk and wk[0]["birds"]:
             weekly = wk[0]["mort_week"] / wk[0]["birds"] * 100 * (7 / max(1, wk[0]["days"]))
-            if weekly > 0.3:
-                reasons.append(("bad", f"이번 주 폐사율 {weekly:.2f}%"))
-            elif weekly > 0.15:
-                reasons.append(("watch", f"이번 주 폐사율 {weekly:.2f}%"))
+            lv = judge(weekly, wk[0].get("std_mort_week"), None, wk[0].get("std_mort_week_high"), higher_is_better=False)
+            if lv:
+                reasons.append((lv, f"이번 주 폐사율 {weekly:.2f}% (기준 위쪽 {wk[0]['std_mort_week_high']:.2f}%)"))
         if h.get("withdrawal_until"):
             reasons.append(("watch", f"휴약 중 ~{h['withdrawal_until'][5:].replace('-', '/')}"))
         if h.get("cull") and h["cull"]["days"] <= 30:
@@ -62,11 +62,16 @@ def flock_board(db: Session, farm: Farm) -> dict:
             "placed_on": flock.placed_on.isoformat(), "rearing": rearing, "age_weeks": h.get("age_weeks"), "birds": h.get("birds"),
             "lay": lay, "std_lay": std, "egg_weight": h.get("egg_weight"), "std_egg_weight": h.get("std_egg_weight"),
             "feed_g": h.get("feed_g"), "std_feed_g": h.get("std_feed_g"),
+            # 기준 범위 (화면 색칠도 고정 폭이 아니라 이 범위로)
+            "std_lay_low": h.get("std_lay_low"), "std_feed_high": h.get("std_feed_high"),
+            "std_egg_weight_low": h.get("std_egg_weight_low"), "std_hh_eggs_low": s.get("std_hh_eggs_low"),
+            "std_mort_cum_high": s.get("std_mort_cum_high"),
             "hh_eggs": s.get("hh_eggs"), "std_hh_eggs": s.get("std_hh_eggs"), "livability": s.get("livability"),
             "mort_cum_pct": s.get("mort_cum_pct"), "std_mort_cum": s.get("std_mort_cum"), "peak_lay": s.get("peak_lay"),
-            "to_transfer": max(0, 18 - (h.get("age_weeks") or 0)) if rearing else None,
+            "to_transfer": max(0, round(move_wk - (h.get("age_weeks") or 0))) if rearing and move_wk is not None else None,
             "cull": h.get("cull"), "withdrawal_until": h.get("withdrawal_until"),
             "weeks": [{"week": w["week"], "lay": w["lay"], "std": w["std_lay"]} for w in weeks],
+            "reference_id": (c.get("reference") or {}).get("id"),
             "level": _level(reasons), "reasons": [r for _, r in sorted(reasons, key=lambda x: x[0] != "bad")],
         })
     order = {"bad": 0, "watch": 1, "ok": 2}
@@ -78,7 +83,32 @@ def flock_board(db: Session, farm: Farm) -> dict:
         "bad": sum(1 for c in cards if c["level"] == "bad"), "watch": sum(1 for c in cards if c["level"] == "watch"),
         "birds": sum(c["birds"] or 0 for c in cards),
         "lay": round(sum((c["lay"] or 0) * (c["birds"] or 0) for c in laying) / birds, 1) if birds else None,
-        "std_lay": round(sum((c["std_lay"] or 0) * (c["birds"] or 0) for c in laying if c["std_lay"]) / birds, 1) if birds else None,
+        "std_lay": _wavg([(c["std_lay"], c["birds"]) for c in laying]),
         "avg_age": round(sum((c["age_weeks"] or 0) * (c["birds"] or 0) for c in laying) / birds) if birds else None,
     }
-    return {"as_of": last.isoformat(), "flocks": cards, "summary": summary}
+    return {"as_of": last.isoformat(), "flocks": cards, "summary": summary, "references": list(refs.values())}
+
+
+def _wavg(pairs: list[tuple[float | None, float | None]]) -> float | None:
+    """수수 가중 평균. 값이 있는 계군만 (기준이 없는 계군을 0으로 세지 않는다)."""
+    xs = [(v, w) for v, w in pairs if v is not None and w]
+    tot = sum(w for _, w in xs)
+    return round(sum(v * w for v, w in xs) / tot, 1) if tot else None
+
+
+
+def transfer_age(db: Session, farm_id: int) -> float | None:
+    """이 농장 계군이 육성사에서 산란사로 옮긴 주령의 중앙값 (이동 기록에서). 기록이 없으면 None."""
+    from statistics import median
+
+    from ..models import FlockLocation, House
+
+    kinds = {h.id: h.kind for h in db.query(House).filter(House.farm_id == farm_id)}
+    ages = []
+    for fl in db.query(Flock).filter(Flock.farm_id == farm_id):
+        locs = sorted(db.query(FlockLocation).filter(FlockLocation.flock_id == fl.id), key=lambda x: x.from_date)
+        for a, b in zip(locs, locs[1:]):
+            if kinds.get(a.house_id) == "rearing" and kinds.get(b.house_id) != "rearing":
+                ages.append(((b.from_date - fl.placed_on).days + (fl.placed_age_days or 0)) / 7)
+                break
+    return round(median(ages), 1) if ages else None

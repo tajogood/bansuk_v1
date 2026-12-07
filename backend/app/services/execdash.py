@@ -8,7 +8,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..models import BirdShipment, DailyRecord, EggShipment, Farm, House
-from .farmops import DEFAULT_EGG_PRICES, GRADES, briefing, day_money, economics
+from .farmops import GRADES, briefing, day_money, economics, price_gaps
 
 
 def _month(d: dt.date) -> str:
@@ -22,7 +22,7 @@ def _shift_month(d: dt.date, n: int) -> dt.date:
 
 def exec_dashboard(db: Session, farm: Farm) -> dict:
     e = economics(db, farm.id)
-    prices = {**DEFAULT_EGG_PRICES, **(e.egg_prices or {})}
+    prices = dict(e.egg_prices or {})  # 농장이 넣은 단가만
     last = db.query(func.max(DailyRecord.date)).filter(DailyRecord.farm_id == farm.id).scalar()
     if last is None:
         return {"as_of": None, "months": [], "kpi": None, "buyers": [], "flocks": [], "capacity": None, "grades": {}}
@@ -125,10 +125,19 @@ def exec_dashboard(db: Session, farm: Farm) -> dict:
                 "houses": len(houses), "occupied": occupied}
 
     flocks = [{"house": h["house"], "age_weeks": h.get("age_weeks"), "birds": h.get("birds"), "lay": h.get("lay"),
-               "std_lay": h.get("std_lay"), "money": h.get("money"), "cull": h.get("cull")}
+               "std_lay": h.get("std_lay"), "std_lay_low": h.get("std_lay_low"), "money": h.get("money"), "cull": h.get("cull")}
               for h in br["houses"] if not h.get("empty") and h.get("kind") != "rearing"]
     flocks.sort(key=lambda x: (x["money"] or {}).get("profit", 0))
     tot = sum(grade_mix.values()) or 1
+    # 단가가 빠졌으면 생산액·비용·마진을 비운다 (0으로 보이면 '이익 0'으로 읽힌다). 실제 출고 매출은 그대로
+    missing = price_gaps(db, e)
+    if missing:
+        est = ("est_revenue", "revenue", "feed_cost", "other_cost", "margin", "feed_cost_per_egg", "cost")
+        for row in months + [v for v in kpi.values() if isinstance(v, dict)]:
+            for k in est:
+                if k in row:
+                    row[k] = None
     return {"as_of": last.isoformat(), "months": months, "kpi": kpi, "buyers": buyers[:8], "capacity": capacity,
             "flocks": flocks, "grades": {g: round(v / tot * 100, 1) for g, v in grade_mix.items() if v},
-            "prices": {"feed_price": e.feed_price, "other_cost": e.other_cost}}
+            "prices": {"feed_price": e.feed_price, "other_cost": e.other_cost}, "price_missing": missing,
+            "references": br.get("references") or []}

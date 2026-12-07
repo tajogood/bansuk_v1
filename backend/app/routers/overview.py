@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..geo import farm_point
 from ..models import DailyRecord, Farm, House, NecropsyCase, User
+from ..services.references import resolver
 from ..security import BANSUK_ROLES, accessible_farm_ids, current_user
 from ..services.flocks import flock_location_at
 from ..services.metrics import total_eggs
@@ -77,7 +78,7 @@ def overview(days: int = 90, user: User = Depends(_bansuk), db: Session = Depend
 
     def _signal(f: Farm) -> dict:
         e = _fo.economics(db, f.id)
-        s = _st.farm_signals(db, f, e.breed, _st.settings_of(e.alert_settings), today)
+        s = _st.farm_signals(db, f, resolver(db, f), _st.settings_of(e.alert_settings), today)
         return {"level": s["level"], "stale_days": s["stale_days"], "as_of": s["as_of"], "action": s["action"],
                 "counts": s["counts"],
                 "evidence": [{"level": a["level"], "house": a["house"], "kind": a["kind"], "title": a["title"],

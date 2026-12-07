@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import DailyRecord, Farm, FarmGroup, User
+from ..services.references import resolver
 from ..security import BANSUK_ROLES, accessible_farm_ids, current_user, require_farm
 from ..services import farmops as fo, stats
 from ..services.metrics import total_eggs
@@ -33,7 +34,7 @@ METRIC_KO = {"lay": "산란율 하락", "water": "음수 감소", "feed": "사�
 
 def _signals(db: Session, farm: Farm, days: int) -> dict:
     e = fo.economics(db, farm.id)
-    return stats.farm_signals(db, farm, e.breed, stats.settings_of(e.alert_settings), local_today(), days)
+    return stats.farm_signals(db, farm, resolver(db, farm), stats.settings_of(e.alert_settings), local_today(), days)
 
 
 @router.get("/farms/{farm_id}/flows")

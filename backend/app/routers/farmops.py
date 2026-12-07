@@ -14,6 +14,8 @@ from sqlalchemy.orm import Session
 from ..audit import audit
 from ..db import get_db
 from ..models import BirdShipment, EggShipment, Farm, FeedStockCheck, Flock, House, User
+from ..services.references import options as ref_options
+from ..services.references import resolver
 from ..security import current_user, require_farm, require_manage, require_owner, sees_prices
 
 
@@ -56,10 +58,10 @@ def get_briefing(farm_id: int, user: User = Depends(current_user), db: Session =
 
 class EconIn(BaseModel):
     egg_prices: dict[str, float] = Field(default_factory=dict)
-    feed_price: float = Field(gt=0, lt=10000)
-    other_cost: float = Field(ge=0, lt=10000)
+    feed_price: float | None = Field(default=None, gt=0, lt=10000)
+    other_cost: float | None = Field(default=None, ge=0, lt=10000)
     feed_alert_days: float = Field(default=1, ge=0, le=60)
-    breed: str = "hyline_brown"
+    reference_set_id: int | None = None  # 농장 기본 비교 기준 (없으면 계군 품종에 맞춰 자동)
 
 
 @router.get("/farms/{farm_id}/economics")
@@ -67,7 +69,7 @@ def get_econ(farm_id: int, user: User = Depends(current_user), db: Session = Dep
     require_owner(db, user, farm_id)
     e = farmops.economics(db, farm_id)
     db.commit()
-    return farmops.econ_dict(e)
+    return {**farmops.econ_dict(e, db), "references": ref_options(db)}
 
 
 @router.put("/farms/{farm_id}/economics")
@@ -76,10 +78,12 @@ def put_econ(farm_id: int, body: EconIn, user: User = Depends(current_user), db:
     e = farmops.economics(db, farm_id)
     e.egg_prices = {g: float(v) for g, v in body.egg_prices.items() if g in farmops.GRADES and 0 <= v < 100000}
     e.feed_price, e.other_cost, e.feed_alert_days = body.feed_price, body.other_cost, body.feed_alert_days
-    e.breed = body.breed if body.breed in farmops.BREEDS else "hyline_brown"
+    if body.reference_set_id and body.reference_set_id not in {o["id"] for o in ref_options(db)}:
+        raise HTTPException(400, "고를 수 없는 비교 기준입니다")
+    e.reference_set_id = body.reference_set_id
     audit(db, user.id, "economics_updated", target_farm_id=farm_id)
     db.commit()
-    return farmops.econ_dict(e)
+    return {**farmops.econ_dict(e, db), "references": ref_options(db)}
 
 
 class StockIn(BaseModel):
@@ -287,7 +291,7 @@ class AlertSettingsIn(BaseModel):
 def _alert_payload(db: Session, farm: Farm, cfg: dict) -> dict:
     e = farmops.economics(db, farm.id)
     as_of = stats.as_of_date(db, farm, dt.date.today())
-    pv = stats.preview(db, farm, e.breed, cfg, as_of) if as_of else None
+    pv = stats.preview(db, farm, resolver(db, farm), cfg, as_of) if as_of else None
     return {"settings": cfg, "defaults": stats.settings_of(None), "preview": pv, "preview_days": 90,
             "as_of": as_of.isoformat() if as_of else None, "labels": stats.LABEL}
 
@@ -325,7 +329,7 @@ def put_alert_settings(farm_id: int, body: AlertSettingsIn, user: User = Depends
 def get_stats(farm_id: int, days: int = 90, user: User = Depends(current_user), db: Session = Depends(get_db)):
     farm = _farm(db, user, farm_id)
     e = farmops.economics(db, farm_id)
-    out = stats.dashboard(db, farm, e.breed, stats.settings_of(e.alert_settings), dt.date.today(),
+    out = stats.dashboard(db, farm, resolver(db, farm), stats.settings_of(e.alert_settings), dt.date.today(),
                           days=max(28, min(days, 180)))
     db.commit()
     out["farm"] = {"id": farm.id, "name": farm.name}
@@ -338,7 +342,7 @@ def get_signals(farm_id: int, days: int = 14, user: User = Depends(current_user)
     """계사×날짜 상태(정상·관찰·주의·긴급·미입력)와 농장 등급·근거·다음 조치."""
     farm = _farm(db, user, farm_id)
     e = farmops.economics(db, farm_id)
-    out = stats.farm_signals(db, farm, e.breed, stats.settings_of(e.alert_settings), local_today(),
+    out = stats.farm_signals(db, farm, resolver(db, farm), stats.settings_of(e.alert_settings), local_today(),
                              days=max(7, min(days, 28)))
     db.commit()
     return out

@@ -233,6 +233,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
 
   const items: Item[] = isPlatform ? [
     { href: "/", label: t("컨설팅사 관리"), group: t("설정"), icon: "users" },
+    { href: "/references/", label: t("공용 비교 기준"), group: t("설정"), icon: "chart" },
   ] : !isBansuk ? farmItems : [
     { href: "/", label: t("전체 농장 현황"), group: t("대시보드"), icon: "home" },
     { href: "/benchmark/", label: t("농장 성적 비교"), group: t("대시보드"), icon: "chart" },
@@ -246,6 +247,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
     { href: "/stats/", label: t("생산 통계"), group: t("분석"), icon: "chart" },
     { href: "/analysis/", label: t("데이터 분석기"), group: t("분석"), icon: "chart" },
     { href: "/report/", label: t("계군 성적 보고서"), group: t("분석"), icon: "report" },
+    { href: "/references/", label: t("비교 기준"), group: t("분석"), icon: "chart" },
     { href: "/admin/", label: t("계정·농장 관리"), group: t("설정"), icon: "users", hide: s.user.role !== "admin" },
     { href: "/help/", label: t("사용법 전체 보기"), group: t("도움말"), icon: "report" },
   ].filter((i) => !i.hide);

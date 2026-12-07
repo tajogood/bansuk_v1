@@ -1,0 +1,290 @@
+"use client";
+
+/**
+ * 비교 기준 관리. 화면의 '기준 대비'는 모두 여기 등록된 기준에서만 나온다.
+ *   공식 기준표: 품종사 관리 가이드 등 문서의 값을 출처(문서명·발행월)와 함께 등록
+ *   자체 데이터: 우리 계군 기록에서 주령별 중앙값·사분위로 계산 (계군 수·기간이 출처)
+ *   예측 모델:   모델이 낸 기준 (모델 버전이 출처)
+ * 컨설팅사 화면(/references)과 플랫폼 관리자 화면이 같이 쓴다. platform 이면 모든 컨설팅사가 같이 쓰는 공식 기준만 다룬다.
+ */
+import { useCallback, useEffect, useMemo, useState } from "react";
+import LineChart, { type Series } from "@/components/viz/LineChart";
+import { platformRefApi, refApi, type RefIn, type RefKind, type RefList, type RefPoint, type RefPreview, type RefSet } from "@/lib/api";
+import { locale, useT } from "@/lib/i18n";
+import "../app/analysis.css";
+import "../app/admin.css";
+
+const KIND_ORDER: RefKind[] = ["official", "data", "model"];
+const KIND_HELP: Record<RefKind, string> = {
+  official: "품종사가 펴낸 기준표를 출처와 함께 등록한 것",
+  data: "우리 계군 기록에서 주령별로 계산한 것 (가운데: 중앙값, 범위: 하위~상위 25%)",
+  model: "예측 모델이 낸 기준 (모델 버전과 함께)",
+};
+
+type Draft = { name: string; breed: string; aliases: string; source_title: string; source_date: string; source_url: string; source_note: string };
+const EMPTY: Draft = { name: "", breed: "", aliases: "", source_title: "", source_date: "", source_url: "", source_note: "" };
+
+const fmtTime = (s: string | null) =>
+  s ? new Date(s + (s.endsWith("Z") || s.includes("+") ? "" : "Z")).toLocaleString(locale(), { dateStyle: "short", timeStyle: "short" }) : "";
+
+export default function RefManager({ token, mode, isAdmin }: { token: string; mode: "consultancy" | "platform"; isAdmin: boolean }) {
+  const t = useT();
+  const api = mode === "platform" ? platformRefApi : refApi;
+  const [list, setList] = useState<RefList | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [sel, setSel] = useState<RefSet | null>(null);
+  const [metric, setMetric] = useState("lay");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  // 공식 기준 등록
+  const [adding, setAdding] = useState(false);
+  const [preview, setPreview] = useState<RefPreview | null>(null);
+  const [draft, setDraft] = useState<Draft>(EMPTY);
+  const [formErr, setFormErr] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    api.list(token).then(setList, (e) => setErr((e as Error).message));
+  }, [api, token]);
+  useEffect(load, [load]);
+
+  const open = async (id: number) => {
+    try {
+      const s = await api.get(token, id);
+      setSel(s);
+      setMetric(s.metrics?.includes("lay") ? "lay" : s.metrics?.[0] ?? "lay");
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+
+  const recompute = async () => {
+    setBusy(true);
+    setNote(null);
+    try {
+      const r = await refApi.recompute(token);
+      setNote(r.made.length ? t("다시 계산했습니다: {list}", { list: r.made.join(", ") }) : t("계산할 수 있는 계군이 부족합니다 (주령마다 계군 3개 이상 필요)"));
+      load();
+      if (sel) open(sel.id);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggle = async (s: RefSet) => {
+    try {
+      await api.patch(token, s.id, { active: !s.active });
+      load();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+
+  const onFile = async (f: File | undefined) => {
+    if (!f) return;
+    setFormErr(null);
+    setPreview(null);
+    try {
+      setPreview(await api.preview(token, f));
+    } catch (e) {
+      setFormErr((e as Error).message);
+    }
+  };
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!preview) return;
+    setBusy(true);
+    setFormErr(null);
+    const body: RefIn = {
+      name: draft.name.trim(), breed: draft.breed.trim(),
+      breed_aliases: draft.aliases.split(",").map((a) => a.trim()).filter(Boolean),
+      source_title: draft.source_title.trim(), source_date: draft.source_date.trim(),
+      source_url: draft.source_url.trim() || null, source_note: draft.source_note.trim() || null,
+      points: preview.points,
+    };
+    try {
+      const s = await api.create(token, body);
+      setAdding(false);
+      setPreview(null);
+      setDraft(EMPTY);
+      load();
+      open(s.id);
+    } catch (e2) {
+      setFormErr((e2 as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const metricLabel = (m: string) => {
+    const x = list?.metrics[m];
+    return x ? `${t(x.label)} (${x.unit})` : m;
+  };
+
+  const chart = useMemo(() => {
+    const pts = (sel?.points ?? []).filter((p) => p.metric === metric).sort((a, b) => a.week - b.week);
+    const labels = pts.map((p) => String(Math.floor(p.week)));
+    const series: Series[] = [{ id: "v", name: t("가운데"), color: "#17614a", values: pts.map((p) => p.value) }];
+    if (pts.some((p) => p.low != null)) series.push({ id: "lo", name: t("하한"), color: "#94a3b8", dashed: true, values: pts.map((p) => p.low) });
+    if (pts.some((p) => p.high != null)) series.push({ id: "hi", name: t("상한"), color: "#94a3b8", dashed: true, values: pts.map((p) => p.high) });
+    return { labels, series, pts };
+  }, [sel, metric, t]);
+
+  const groups = KIND_ORDER.map((k) => ({ k, rows: (list?.references ?? []).filter((r) => r.kind === k) }));
+  const canEdit = (s: RefSet) => isAdmin && (mode === "platform" ? s.shared : !s.shared);
+
+  return (
+    <div className="an-wrap rf">
+      <header className="an-head">
+        <h1>{mode === "platform" ? t("공용 비교 기준") : t("비교 기준")}</h1>
+        <span className="an-spacer" />
+        {mode === "consultancy" && (
+          <button type="button" className="ad-btn" disabled={busy} onClick={recompute}>{t("자체 데이터 기준 다시 계산")}</button>
+        )}
+        {isAdmin && (
+          <button type="button" className="ad-btn an-primary" onClick={() => { setAdding(true); setPreview(null); setDraft(EMPTY); setFormErr(null); }}>
+            {t("공식 기준표 등록")}
+          </button>
+        )}
+      </header>
+      <p className="an-muted an-pad">
+        {mode === "platform"
+          ? t("여기 등록한 공식 기준표는 모든 컨설팅사가 같이 씁니다. 출처(문서명·발행월)가 없으면 등록할 수 없습니다.")
+          : t("화면의 '기준 대비'는 여기 있는 기준만 씁니다. 계군마다 품종이 맞는 공식 기준표를 먼저 쓰고, 없으면 같은 품종의 자체 데이터, 그다음 전체 자체 데이터를 씁니다. 맞는 기준이 없으면 비교하지 않습니다.")}
+      </p>
+      {err && <p className="an-error an-pad">{err}</p>}
+      {note && <p className="an-muted an-pad rf-note">{note}</p>}
+
+      <div className="rf-body">
+        <div className="rf-list">
+          {groups.map(({ k, rows }) => (mode === "platform" && k !== "official" ? null : (
+            <section key={k} className="an-card">
+              <div className="rf-kind">
+                <h2 className={`rf-k k-${k}`}>{t(list?.kinds?.[k] ?? ({ official: "공식 기준", data: "자체 데이터", model: "예측 모델" } as const)[k])}</h2>
+                <p className="an-muted">{t(KIND_HELP[k])}</p>
+              </div>
+              {rows.length === 0 ? (
+                <p className="an-muted rf-empty">
+                  {k === "official" ? (isAdmin ? t("등록된 공식 기준표가 없습니다. 품종사 관리 가이드를 양식에 옮겨 등록하세요.") : t("등록된 공식 기준표가 없습니다."))
+                    : k === "data" ? t("아직 계산된 기준이 없습니다. 주령마다 계군 3개 이상 기록이 쌓이면 매일 자동으로 계산합니다.")
+                    : t("아직 예측 모델 기준이 없습니다.")}
+                </p>
+              ) : (
+                <ul className="rf-rows">
+                  {rows.map((r) => (
+                    <li key={r.id} className={`${sel?.id === r.id ? "is-sel" : ""}${r.active ? "" : " is-off"}`}>
+                      <button type="button" className="rf-row" onClick={() => open(r.id)}>
+                        <strong>{r.name}{r.shared && mode === "consultancy" && <span className="ad-badge">{t("공용")}</span>}{!r.active && <span className="ad-badge s-inactive">{t("사용 안 함")}</span>}</strong>
+                        <small>{r.source}</small>
+                        <small className="rf-meta">
+                          {r.breed ? t("품종 {b}", { b: r.breed }) : t("품종 구분 없음")}
+                          {r.weeks ? ` · ${t("{a}~{b}주령", { a: Math.floor(r.weeks[0]), b: Math.floor(r.weeks[1]) })}` : ""}
+                          {r.metrics?.length ? ` · ${r.metrics.map((m) => t(list?.metrics[m]?.label ?? m)).join(", ")}` : ""}
+                          {r.computed_at ? ` · ${t("계산 {d}", { d: fmtTime(r.computed_at) })}` : ""}
+                        </small>
+                      </button>
+                      {canEdit(r) && (
+                        <button type="button" className="ad-btn rf-toggle" onClick={() => toggle(r)}>{r.active ? t("끄기") : t("켜기")}</button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )))}
+        </div>
+
+        <section className="an-card rf-detail">
+          {!sel ? (
+            <p className="an-muted rf-empty">{t("왼쪽에서 기준을 고르면 주령별 곡선과 출처를 보여 줍니다.")}</p>
+          ) : (
+            <>
+              <h2>{sel.name}</h2>
+              <dl className="rf-src">
+                <dt>{t("종류")}</dt><dd>{t(sel.kind_label)}</dd>
+                {sel.kind === "official" && <>
+                  <dt>{t("출처")}</dt><dd>{sel.source_url ? <a href={sel.source_url} target="_blank" rel="noreferrer">{sel.source_title}</a> : sel.source_title}</dd>
+                  <dt>{t("발행")}</dt><dd>{sel.source_date ?? "–"}</dd>
+                  {sel.source_note && <><dt>{t("메모")}</dt><dd>{sel.source_note}</dd></>}
+                </>}
+                {sel.kind === "data" && <>
+                  <dt>{t("계산 방법")}</dt><dd>{sel.method}</dd>
+                  <dt>{t("계군 수")}</dt><dd>{sel.sample_flocks ?? "–"}</dd>
+                  <dt>{t("계산 시각")}</dt><dd>{fmtTime(sel.computed_at)}</dd>
+                </>}
+                {sel.kind === "model" && <><dt>{t("모델 버전")}</dt><dd>{sel.model_version ?? "–"}</dd></>}
+                <dt>{t("품종")}</dt><dd>{sel.breed ?? t("구분 없음")}{sel.breed_aliases?.length ? ` (${sel.breed_aliases.join(", ")})` : ""}</dd>
+              </dl>
+              {sel.metrics && sel.metrics.length > 1 && (
+                <div className="rf-metrics" role="tablist">
+                  {sel.metrics.map((m) => (
+                    <button key={m} type="button" role="tab" aria-selected={metric === m} className={metric === m ? "on" : ""} onClick={() => setMetric(m)}>
+                      {metricLabel(m)}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {chart.pts.length > 0 ? (
+                <>
+                  <LineChart dates={chart.labels} series={chart.series} height={260} fmtDate={(d) => t("{n}주", { n: d })}
+                    unit={list?.metrics[metric]?.unit ?? ""} label={metricLabel(metric)} />
+                  <details className="rf-table">
+                    <summary>{t("값 표로 보기 ({n}개 주령)", { n: chart.pts.length })}</summary>
+                    <table className="ad-table">
+                      <thead><tr><th>{t("주령")}</th><th className="num">{t("가운데")}</th><th className="num">{t("하한")}</th><th className="num">{t("상한")}</th>{sel.kind === "data" && <th className="num">{t("계군 수")}</th>}</tr></thead>
+                      <tbody>
+                        {chart.pts.map((p: RefPoint) => (
+                          <tr key={p.week}><td>{Math.floor(p.week)}</td><td className="num">{p.value}</td><td className="num">{p.low ?? "–"}</td><td className="num">{p.high ?? "–"}</td>{sel.kind === "data" && <td className="num">{p.n ?? "–"}</td>}</tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </details>
+                </>
+              ) : <p className="an-muted">{t("이 지표의 값이 없습니다.")}</p>}
+            </>
+          )}
+        </section>
+      </div>
+
+      {adding && (
+        <div className="ad-drawer-bg" onClick={() => setAdding(false)}>
+          <form className="ad-drawer ad-drawer-wide" onClick={(e) => e.stopPropagation()} onSubmit={save}>
+            <h2>{t("공식 기준표 등록")}</h2>
+            <ol className="rf-steps">
+              <li>
+                {t("양식을 내려받아 기준표의 주령별 값을 옮겨 적습니다.")}{" "}
+                <button type="button" className="ad-btn" onClick={() => refApi.template(token).catch((e) => setFormErr((e as Error).message))}>{t("양식 내려받기")}</button>
+              </li>
+              <li>
+                {t("채운 파일을 올립니다.")}
+                <input type="file" accept=".xlsx" onChange={(e) => onFile(e.target.files?.[0])} />
+              </li>
+            </ol>
+            {preview && (
+              <p className="rf-preview">
+                {t("{n}개 값을 읽었습니다: {list}", { n: preview.points.length, list: preview.metrics.map((m) => t(list?.metrics[m]?.label ?? m)).join(", ") })}
+                {preview.ignored_columns.length > 0 && <small>{t("읽지 않은 칸: {list}", { list: preview.ignored_columns.join(", ") })}</small>}
+              </p>
+            )}
+            <div className="rf-form">
+              <label>{t("이름")}<input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} required maxLength={160} placeholder={t("예: 하이라인 브라운 상업용 기준")} /></label>
+              <label>{t("품종")}<input value={draft.breed} onChange={(e) => setDraft({ ...draft, breed: e.target.value })} required maxLength={80} placeholder={t("계군에 적는 품종 이름")} /></label>
+              <label className="rf-wide">{t("같은 품종의 다른 이름 (쉼표로)")}<input value={draft.aliases} onChange={(e) => setDraft({ ...draft, aliases: e.target.value })} placeholder={t("예: Hy-Line Brown, 하이라인")} /></label>
+              <label className="rf-wide">{t("출처 문서명")}<input value={draft.source_title} onChange={(e) => setDraft({ ...draft, source_title: e.target.value })} required minLength={2} maxLength={300} placeholder={t("기준표가 실린 문서 제목")} /></label>
+              <label>{t("발행 (연-월)")}<input value={draft.source_date} onChange={(e) => setDraft({ ...draft, source_date: e.target.value })} required pattern="\d{4}(-\d{2})?" placeholder="2024-01" /></label>
+              <label>{t("문서 주소 (있으면)")}<input type="url" value={draft.source_url} onChange={(e) => setDraft({ ...draft, source_url: e.target.value })} maxLength={500} /></label>
+              <label className="rf-wide">{t("메모 (쪽·표 번호 등)")}<input value={draft.source_note} onChange={(e) => setDraft({ ...draft, source_note: e.target.value })} maxLength={300} /></label>
+            </div>
+            {formErr && <p className="an-error">{formErr}</p>}
+            <div className="an-actions">
+              <button type="button" onClick={() => setAdding(false)}>{t("취소")}</button>
+              <button type="submit" className="an-primary" disabled={busy || !preview}>{t("등록")}</button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

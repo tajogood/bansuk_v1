@@ -5,6 +5,7 @@
    위: 요약 띠 8개 (생산·사료·계란)
    가운데: 지표 추이 (동별) + 오른쪽 접종·부검
    아래: 동별 현황 표 (모든 지표), 규격 분포, 일별 상세 기록 (CSV 내려받기) */
+import RefSource from "@/components/RefSource";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Dashboard from "./Dashboard";
 import HomeCases from "./HomeCases";
@@ -185,11 +186,12 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk", embed
           </section>
     ) },
     ...(who === "farm" ? { money: { title: t("돈 계산"), render: () => <MoneyPanel brief={brief} token={token} farmId={farmId} onChanged={reload} /> } } : {}),
-    table: { title: t("동별 현황 표 (표준 비교)"), render: () => (
+    table: { title: t("동별 현황 표 (기준 비교)"), render: () => (
       <section className="panel bf-table-panel">
         <div className="panel-head">
-          <h2>{t("동별 현황")} <small className="muted-c">{t("최근 7일 평균, 폐사는 7일 합계")}{brief ? ` · ${t("표준: {b}", { b: t(brief.breed_label) })}` : ""}</small></h2>
+          <h2>{t("동별 현황")} <small className="muted-c">{t("최근 7일 평균, 폐사는 7일 합계")}</small></h2>
         </div>
+        {brief && <p className="bf-ref"><RefSource refs={brief.references} manageLink={who === "bansuk"} /></p>}
         <div className="bf-scroll">
           <table className="dt bf-ht">
             <thead>
@@ -240,10 +242,10 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk", embed
                     {has("lay_rate") && <td className="num strong">
                       {rearing ? "–" : fmt(a?.lay)}
                       {!rearing && dl !== null && <span className={`delta ${dl <= -2 ? "bad" : dl < 0 ? "soft" : "good"}`}> {dl > 0 ? "▲" : dl < 0 ? "▼" : ""}{Math.abs(dl).toFixed(1)}</span>}
-                      {!rearing && <StdNote v={a?.lay} s={std.get(h.house.id)?.std_lay} />}
+                      {!rearing && <StdNote v={a?.lay} s={std.get(h.house.id)?.std_lay} lo={std.get(h.house.id)?.std_lay_low} />}
                     </td>}
                     {has("mortality") && <td className="num">{int(a?.deaths)}<small className="muted-c"> {a?.deathPct != null ? `${a.deathPct.toFixed(2)}%` : ""}</small></td>}
-                    {has("feed_per_bird_g") && <td className="num">{fmt(a?.feedG)}g{!rearing && <StdNote v={a?.feedG} s={std.get(h.house.id)?.std_feed_g} up={false} />}</td>}
+                    {has("feed_per_bird_g") && <td className="num">{fmt(a?.feedG)}g{!rearing && <StdNote v={a?.feedG} s={std.get(h.house.id)?.std_feed_g} lo={std.get(h.house.id)?.std_feed_low} hi={std.get(h.house.id)?.std_feed_high} />}</td>}
                     {has("fcr") && <td className="num">{rearing ? "–" : fmt(a?.fcr, 2)}</td>}
                     {has("egg_weight") && <td className="num">{rearing ? "–" : fmt(a?.eggW)}{!rearing && <StdNote v={a?.eggW} s={std.get(h.house.id)?.std_egg_weight} />}</td>}
                     {has("egg_mass") && <td className="num">{rearing ? "–" : `${fmt(a?.massG)}g`}</td>}
@@ -373,15 +375,18 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk", embed
   );
 }
 
-/* 표준 대비 작은 글씨: 표준 88.3 (+1.2) */
-function StdNote({ v, s, up = true }: { v: number | null | undefined; s: number | null | undefined; up?: boolean }) {
+/* 기준 대비 작은 글씨: 기준 88.3 (+1.2).
+   벗어남 표시는 기준의 범위(lo~hi: 자체 데이터는 하위·상위 25%, 공식 기준은 기준표 범위)로만 한다. 범위가 없으면 색을 넣지 않는다. */
+type N = number | null | undefined;
+function StdNote({ v, s, lo, hi }: { v: N; s: N; lo?: N; hi?: N }) {
   const t = useT();
   if (s == null) return null;
   const d = v != null ? v - s : null;
-  const good = d == null ? true : up ? d >= -3 : d <= 15;
+  const off = v != null && ((lo != null && v < lo) || (hi != null && v > hi));
+  const range = lo != null || hi != null ? t("범위 {a}~{b}", { a: lo != null ? lo.toFixed(1) : "", b: hi != null ? hi.toFixed(1) : "" }) : t("범위 정보 없음");
   return (
-    <small className={`std-note${good ? "" : " is-off"}`}>
-      {t("표준 {s}", { s: s.toFixed(1) })}{d != null && ` (${d > 0 ? "+" : ""}${d.toFixed(1)})`}
+    <small className={`std-note${off ? " is-off" : ""}`} title={range}>
+      {t("기준 {s}", { s: s.toFixed(1) })}{d != null && ` (${d > 0 ? "+" : ""}${d.toFixed(1)})`}
     </small>
   );
 }

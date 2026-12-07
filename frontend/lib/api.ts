@@ -586,6 +586,24 @@ export type Overview = {
 };
 export const overviewApi = { get: (t: string, days = 90) => request<Overview>(`/api/bansuk/overview?days=${days}`, {}, t) };
 
+/* ---------- 비교 기준 (출처 있는 DB 기준만) ---------- */
+export type RefKind = "official" | "data" | "model";
+/** 화면에서 쓴 비교 기준과 출처 (공식 기준표 / 자체 데이터 / 예측 모델) */
+export type RefMeta = { id: number; kind: RefKind; kind_label: string; name: string; breed: string | null; source: string; how?: string };
+export type RefOption = RefMeta & { shared: boolean };
+export type RefPoint = { metric: string; week: number; value: number; low: number | null; high: number | null; n: number | null };
+export type RefSet = RefOption & {
+  breed_aliases: string[] | null; source_title: string | null; source_url: string | null; source_date: string | null;
+  source_note: string | null; method: string | null; sample_flocks: number | null; model_version: string | null; active: boolean;
+  computed_at: string | null; metrics?: string[]; weeks?: [number, number] | null; points?: RefPoint[];
+};
+export type RefPreview = { points: RefPoint[]; ignored_columns: string[]; metrics: string[] };
+export type RefList = { references: RefSet[]; metrics: Record<string, { label: string; unit: string }>; kinds?: Record<string, string> };
+export type RefIn = {
+  name: string; breed?: string | null; breed_aliases?: string[]; source_title: string; source_url?: string | null; source_date: string;
+  source_note?: string | null; points: RefPoint[];
+};
+
 /* ---------- 농장 운영: 브리핑·단가·사료 실측·출하 ---------- */
 export type BriefAlert = { level: "danger" | "warn" | "info"; house: string | null; kind: string; title: string; detail: string };
 export type BriefTodo = { kind: string; title: string; detail?: string; date?: string; case_id?: number };
@@ -596,6 +614,8 @@ export type BriefHouse = {
   flock_id?: number; age_weeks?: number; age_days?: number; date?: string; birds?: number;
   lay?: number | null; std_lay?: number | null; lay_prev?: number | null;
   egg_weight?: number | null; std_egg_weight?: number | null; feed_g?: number | null; std_feed_g?: number | null;
+  std_lay_low?: number | null; std_feed_low?: number | null; std_feed_high?: number | null; reference_id?: number | null;
+  std_egg_weight_low?: number | null; std_egg_weight_high?: number | null;
   mortality?: number | null; water_l?: number | null; water_prev?: number | null;
   money?: BriefMoney | null; cull?: BriefCull;
 };
@@ -604,13 +624,16 @@ export type FeedStock = {
   basis: "measured" | "estimated"; checked_on: string | null; last_in: { date: string; kg: number } | null; alert: boolean;
 };
 export type Economics = {
-  egg_prices: Record<string, number>; feed_price: number; other_cost: number; feed_alert_days: number; breed: string;
-  breeds: { key: string; label: string }[]; grade_labels: Record<string, string>;
+  /** 농장이 넣은 단가만 (예시 단가 없음). 빠진 것은 missing 에 */
+  egg_prices: Record<string, number>; feed_price: number | null; other_cost: number | null; feed_alert_days: number;
+  reference_set_id: number | null; grade_labels: Record<string, string>; missing: string[] | null; references?: RefOption[];
+  /** 이 농장이 입력하는 규격 */
+  grades?: string[] | null;
 };
 export type Briefing = {
   as_of: string | null; alerts: BriefAlert[]; todo: BriefTodo[]; houses: BriefHouse[]; feed: FeedStock[];
-  money: { farm: BriefMoney | null; houses: (BriefMoney & { house_id: number; house: string; cull: BriefCull })[] } | null;
-  economics: Economics | null; breed_label: string; withdrawals?: Withdrawal[];
+  money: { farm: BriefMoney | null; houses: (BriefMoney & { house_id: number; house: string; cull: BriefCull })[]; missing?: string[] | null } | null;
+  economics: Economics | null; references: RefMeta[]; withdrawals?: Withdrawal[];
 };
 export type EggShip = { id: number; date: string; buyer: string; grade: string; grade_label: string; trays: number; price: number | null; amount: number | null; note: string | null };
 export type BirdShip = { id: number; date: string; house: string | null; flock: string | null; flock_id: number | null; count: number; buyer: string | null; price: number | null; avg_weight: number | null; amount: number | null; full: boolean; note: string | null };
@@ -625,7 +648,7 @@ export type Shipments = {
 export const opsApi = {
   briefing: (t: string, farmId: number) => request<Briefing>(`/api/farms/${farmId}/briefing`, {}, t),
   econ: (t: string, farmId: number) => request<Economics>(`/api/farms/${farmId}/economics`, {}, t),
-  saveEcon: (t: string, farmId: number, body: Pick<Economics, "egg_prices" | "feed_price" | "other_cost" | "feed_alert_days" | "breed">) =>
+  saveEcon: (t: string, farmId: number, body: Pick<Economics, "egg_prices" | "feed_price" | "other_cost" | "feed_alert_days" | "reference_set_id">) =>
     request<Economics>(`/api/farms/${farmId}/economics`, { method: "PUT", body: JSON.stringify(body) }, t),
   feedStock: (t: string, farmId: number, body: { house_id: number; date: string; kg: number }) =>
     request<{ ok: boolean }>(`/api/farms/${farmId}/feed-stock`, { method: "POST", body: JSON.stringify(body) }, t),
@@ -691,13 +714,15 @@ export type CardWeek = {
   week: number; days: number; birds: number | null; lay: number | null; std_lay: number | null; egg_weight: number | null; std_egg_weight: number | null;
   feed_g: number | null; std_feed_g: number | null; mort_week: number; mort_cum_pct: number | null; std_mort_cum: number | null;
   hh_eggs: number | null; std_hh_eggs: number | null; hh_mass_kg: number | null;
+  std_lay_low?: number | null; std_mort_week?: number | null; std_mort_week_high?: number | null;
 };
 export type FlockCard = {
   flock: { id: number; name: string | null; placed_on: string; status: string; closed_on: string | null };
-  breed: string; breed_label: string;
+  reference: RefMeta | null;
   summary: {
     age_weeks: number; from_week: number; placed: number; base_birds: number; birds: number | null; hh_eggs: number | null; std_hh_eggs: number | null;
     mort_cum_pct: number | null; std_mort_cum: number | null; livability: number | null; peak_lay: number | null; peak_week: number | null;
+    std_hh_eggs_low?: number | null; std_mort_cum_high?: number | null;
     weeks_over_90: number; hh_mass_kg: number | null; fcr: number | null;
   } | null;
   weeks: CardWeek[];
@@ -708,19 +733,21 @@ export const cardApi = { get: (t: string, flockId: number) => request<FlockCard>
 // ---------- 대시보드 (경영) ----------
 export type ExecMonth = {
   month: string; eggs: number | null; days?: number; trays?: number; lay?: number | null; feed_kg?: number; deaths?: number; trays_sold?: number;
-  egg_revenue?: number; bird_revenue?: number; revenue?: number; sales?: number; feed_cost?: number; other_cost?: number; margin?: number; feed_cost_per_egg?: number | null;
+  egg_revenue?: number; bird_revenue?: number; revenue?: number | null; sales?: number; feed_cost?: number | null; other_cost?: number | null; margin?: number | null; feed_cost_per_egg?: number | null;
 };
-export type ExecPeriod = { eggs: number; revenue: number; sales: number; cost: number; feed_cost: number; margin: number; avg_price: number | null; days: number };
+/** 단가가 빠졌으면 생산액·비용·마진은 null (예시 단가로 채우지 않는다) */
+export type ExecPeriod = { eggs: number; revenue: number | null; sales: number; cost: number | null; feed_cost: number | null; margin: number | null; avg_price: number | null; days: number };
 export type ExecDash = {
   as_of: string | null; months: ExecMonth[];
   kpi: { this: ExecPeriod; prev: ExecPeriod; last_year: ExecPeriod; label_this: string; label_prev: string } | null;
   buyers: { buyer: string; trays: number; revenue: number; share: number; avg_price: number | null }[];
   capacity: { birds: number; capacity: number | null; rate: number | null; houses: number; occupied: number } | null;
-  flocks: { house: string; age_weeks: number | null; birds: number | null; lay: number | null; std_lay: number | null;
+  flocks: { house: string; age_weeks: number | null; birds: number | null; lay: number | null; std_lay: number | null; std_lay_low?: number | null;
     money: { revenue: number; feed_cost: number; other_cost: number; profit: number; feed_cost_per_tray: number | null; breakeven_lay: number | null } | null;
     cull: { days: number; date: string; slope_week: number } | null }[];
   grades: Record<string, number>;
-  prices?: { feed_price: number; other_cost: number };
+  prices?: { feed_price: number | null; other_cost: number | null };
+  price_missing?: string[]; references?: RefMeta[];
 };
 export type FlockStatus = {
   house_id: number; house: string; flock_id: number; flock: string; placed_on: string; rearing: boolean; age_weeks: number | null; birds: number | null;
@@ -728,10 +755,13 @@ export type FlockStatus = {
   hh_eggs: number | null; std_hh_eggs: number | null; livability: number | null; mort_cum_pct: number | null; std_mort_cum: number | null; peak_lay: number | null;
   to_transfer: number | null; cull: { days: number; date: string } | null; withdrawal_until: string | null;
   weeks: { week: number; lay: number | null; std: number | null }[]; level: "ok" | "watch" | "bad"; reasons: string[];
+  reference_id?: number | null;
+  std_lay_low?: number | null; std_feed_high?: number | null; std_egg_weight_low?: number | null; std_hh_eggs_low?: number | null; std_mort_cum_high?: number | null;
 };
 export type FlockStatusDash = {
   as_of: string | null; flocks: FlockStatus[];
   summary: { flocks: number; laying: number; rearing: number; bad: number; watch: number; birds: number; lay: number | null; std_lay: number | null; avg_age: number | null } | null;
+  references?: RefMeta[];
 };
 export type BenchFarm = {
   farm_id: number; farm: string; region: string | null; no_data?: boolean; houses?: number; last_date?: string; lag_days?: number; completeness?: number;
@@ -744,6 +774,7 @@ export type Benchmark = {
   attention: { farm_id: number; farm: string; reasons: string[] }[];
   data_issues: { farm_id: number; farm: string; lag_days: number | null; completeness: number | null; last_date: string | null }[];
   dist: Record<string, Dist>; total: { farms: number; birds: number; lay_dev: number | null };
+  references?: RefMeta[];
 };
 export type BiosecDash = {
   as_of: string; months: string[];
@@ -766,7 +797,7 @@ export const dashApi = {
 };
 
 // ---------- 그룹 (회사) ----------
-export type GroupWeek = { eggs: number; eggs_day: number; lay: number | null; std_lay: number | null; deaths: number; feed: number; mort_week: number | null };
+export type GroupWeek = { eggs: number; eggs_day: number; lay: number | null; std_lay: number | null; std_gap?: number | null; deaths: number; feed: number; mort_week: number | null };
 export type GroupFarm = {
   farm_id: number; farm: string; region: string | null; houses: number; laying_houses: number; birds: number; last_date: string | null;
   flocks: number; rearing: number; week: GroupWeek; prev: GroupWeek; bench: BenchFarm | undefined;
@@ -774,7 +805,7 @@ export type GroupFarm = {
 export type GroupDash = {
   group: { id: number; name: string }; as_of: string | null; farms: GroupFarm[]; bench: Benchmark;
   trend: Record<string, number | string | null>[]; kpi: { birds: number; houses: number; farms: number; week: GroupWeek; prev: GroupWeek; label: string } | null;
-  farm_names?: Record<string, string>;
+  farm_names?: Record<string, string>; references?: RefMeta[];
 };
 export const groupApi = {
   list: (t: string) => request<{ groups: { id: number; name: string; farms: { id: number; name: string }[] }[] }>(`/api/groups`, {}, t),
@@ -794,7 +825,7 @@ export type StatHouse = { house_id: number; house: string; kind: string; events:
 export type StatForecast = { week_starts: string[]; total: number[]; history_starts: string[]; history: number[]; houses: { house: string; house_id: number; weeks: number[]; last_week: number; age_weeks: number; onset: boolean }[]; checks: { origin: string; predicted: number; actual: number; error_pct: number; houses: number }[]; mape: number | null; last_week_total: number };
 export type StatSiblingRow = { house: string; house_id: number; lay: number | null; lay_vs_std: number | null; feed_g: number | null; water_ml: number | null; mort28_pct: number | null; loss_pct: number | null; birds: number | null };
 export type StatSiblings = { placed_on: string; age_weeks: number; houses: StatSiblingRow[]; flags: { house: string; key: string; text: string }[] };
-export type StatsDash = { as_of: string | null; days: number; houses: StatHouse[]; forecast: StatForecast | null; siblings: StatSiblings[]; settings: AlertSettings; farm: { id: number; name: string }; can_edit: boolean };
+export type StatsDash = { as_of: string | null; days: number; houses: StatHouse[]; forecast: StatForecast | null; siblings: StatSiblings[]; settings: AlertSettings; farm: { id: number; name: string }; can_edit: boolean; references?: RefMeta[] };
 
 export const statsApi = {
   dash: (t: string, farmId: number, days = 90) => request<StatsDash>(`/api/farms/${farmId}/stats?days=${days}`, {}, t),
@@ -861,4 +892,43 @@ export type VizHouse = {
 export const vizApi = {
   flows: (t: string, farmId: number, days = 30) => request<Flows>(`/api/farms/${farmId}/flows?days=${days}`, {}, t),
   houses: (t: string, scope: string) => request<{ as_of: string; houses: VizHouse[] }>(`/api/viz/houses?scope=${encodeURIComponent(scope)}`, {}, t),
+};
+
+// ---------- 비교 기준 관리 ----------
+const jpost = (b: unknown) => ({ method: "POST", body: JSON.stringify(b) });
+export const refApi = {
+  list: (t: string) => request<RefList>(`/api/references`, {}, t),
+  get: (t: string, id: number) => request<RefSet>(`/api/references/${id}`, {}, t),
+  recompute: (t: string) => request<{ made: string[] }>(`/api/references/recompute`, { method: "POST" }, t),
+  preview: (t: string, file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return request<RefPreview>(`/api/references/preview`, { method: "POST", body: fd }, t);
+  },
+  create: (t: string, b: RefIn) => request<RefSet>(`/api/references`, jpost(b), t),
+  patch: (t: string, id: number, b: Partial<{ active: boolean; name: string; breed_aliases: string[]; source_note: string }>) =>
+    request<RefSet>(`/api/references/${id}`, { method: "PATCH", body: JSON.stringify(b) }, t),
+  /** 기준표 엑셀 양식 내려받기 */
+  template: async (t: string) => {
+    const res = await fetch(`${API_URL}/api/references-template.xlsx`, { headers: { Authorization: `Bearer ${t}`, "Accept-Language": storedLang() } });
+    if (!res.ok) throw new ApiError(res.status, tr("양식을 받지 못했습니다"));
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "reference-template.xlsx";
+    a.click();
+    URL.revokeObjectURL(url);
+  },
+};
+export const platformRefApi = {
+  list: (t: string) => request<RefList>(`/api/platform/references`, {}, t),
+  get: (t: string, id: number) => request<RefSet>(`/api/platform/references/${id}`, {}, t),
+  preview: (t: string, file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return request<RefPreview>(`/api/platform/references/preview`, { method: "POST", body: fd }, t);
+  },
+  create: (t: string, b: RefIn) => request<RefSet>(`/api/platform/references`, jpost(b), t),
+  patch: (t: string, id: number, b: Partial<{ active: boolean; name: string; breed_aliases: string[]; source_note: string }>) =>
+    request<RefSet>(`/api/platform/references/${id}`, { method: "PATCH", body: JSON.stringify(b) }, t),
 };

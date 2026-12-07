@@ -1,4 +1,4 @@
-"""계군 성적표: 주령별 누적 성적(입추수 기준)을 품종 표준과 나란히."""
+"""계군 성적표: 주령별 누적 성적(입추수 기준)을 비교 기준(출처 있는 DB 기준 곡선)과 나란히."""
 from __future__ import annotations
 
 from collections import defaultdict
@@ -6,7 +6,8 @@ from collections import defaultdict
 from sqlalchemy.orm import Session
 
 from ..models import DailyRecord, Flock
-from .farmops import BREEDS, GRADES, economics, standard
+from .farmops import GRADES
+from .references import band, resolver, standard
 from .flocks import age_days
 
 
@@ -15,7 +16,7 @@ def _eggs(r: DailyRecord) -> int:
 
 
 def flock_card(db: Session, flock: Flock, compare: bool = True) -> dict:
-    breed = economics(db, flock.farm_id).breed
+    breed = resolver(db, flock.farm_id).of(flock)  # 기준 곡선 (없으면 비교하지 않는다)
     recs = (db.query(DailyRecord).filter(DailyRecord.flock_id == flock.id).order_by(DailyRecord.date).all())
     placed = (flock.placed_count or 0) + (flock.extra_count or 0)
     by_week: dict[int, list[DailyRecord]] = defaultdict(list)
@@ -61,18 +62,22 @@ def flock_card(db: Session, flock: Flock, compare: bool = True) -> dict:
         lay = eggs / (avg_birds * n) * 100 if avg_birds and n and eggs else None
         feed_g = feed * 1000 / (avg_birds * n) if avg_birds and n and feed else None
         s_lay = standard(breed, "lay", w + 0.5)
-        if s_lay is not None:
+        s_hh = standard(breed, "hh_eggs_cum", w + 0.5)  # 기준표에 누적 산란이 있으면 그대로
+        if s_hh is None and s_lay is not None and standard(breed, "mort_cum", w + 0.5) is not None:
+            # 없으면 같은 기준의 산란율·누적 폐사로 쌓는다 (기준 곡선에서 나온 값만 쓴다)
             std_from = w if std_from is None else std_from
-            s_liv = 1 - (standard(breed, "mort_cum", w + 0.5) or 0) / 100
-            std_cum += 7 * s_lay / 100 * s_liv
+            std_cum += 7 * s_lay / 100 * (1 - standard(breed, "mort_cum", w + 0.5) / 100)
         weeks.append({
             "week": w, "days": n, "birds": round(avg_birds) if avg_birds else None,
             "lay": round(lay, 1) if lay else None, "std_lay": s_lay,
             "egg_weight": round(eggw, 1) if eggw else None, "std_egg_weight": standard(breed, "egg_weight", w + 0.5),
             "feed_g": round(feed_g, 1) if feed_g else None, "std_feed_g": standard(breed, "feed_g", w + 0.5),
+            "std_lay_low": band(breed, "lay", w + 0.5)[0], "std_mort_cum_high": band(breed, "mort_cum", w + 0.5)[1],
+            "std_hh_eggs_low": band(breed, "hh_eggs_cum", w + 0.5)[0] if s_hh is not None else None,
+            "std_mort_week": standard(breed, "mort_week", w + 0.5), "std_mort_week_high": band(breed, "mort_week", w + 0.5)[1],
             "mort_week": loss, "mort_cum_pct": round(cum_loss / base * 100, 2) if base else None,
             "std_mort_cum": standard(breed, "mort_cum", w + 0.5),
-            "hh_eggs": round(cum_eggs / base, 1) if base else None, "std_hh_eggs": round(std_cum, 1) if std_from is not None else None,
+            "hh_eggs": round(cum_eggs / base, 1) if base else None, "std_hh_eggs": s_hh if s_hh is not None else (round(std_cum, 1) if std_from is not None else None),
             "hh_mass_kg": round(cum_mass / base, 2) if base and cum_mass else None,
         })
     laying = [x for x in weeks if x["lay"]]
@@ -83,8 +88,8 @@ def flock_card(db: Session, flock: Flock, compare: bool = True) -> dict:
     if last:
         summary = {
             "age_weeks": last["week"], "from_week": base_week, "placed": placed, "base_birds": base, "birds": last["birds"],
-            "hh_eggs": last["hh_eggs"], "std_hh_eggs": last["std_hh_eggs"],
-            "mort_cum_pct": last["mort_cum_pct"], "std_mort_cum": last["std_mort_cum"],
+            "hh_eggs": last["hh_eggs"], "std_hh_eggs": last["std_hh_eggs"], "std_hh_eggs_low": last["std_hh_eggs_low"],
+            "mort_cum_pct": last["mort_cum_pct"], "std_mort_cum": last["std_mort_cum"], "std_mort_cum_high": last["std_mort_cum_high"],
             "livability": round(100 - last["mort_cum_pct"], 2) if last["mort_cum_pct"] is not None else None,
             "peak_lay": peak["lay"] if peak else None, "peak_week": peak["week"] if peak else None,
             "weeks_over_90": sum(1 for x in laying if x["lay"] >= 90),
@@ -109,5 +114,5 @@ def flock_card(db: Session, flock: Flock, compare: bool = True) -> dict:
     peers = peers[:5]
     return {"peers": peers, "flock": {"id": flock.id, "name": flock.name, "placed_on": flock.placed_on.isoformat(), "status": flock.status,
                       "closed_on": flock.closed_on.isoformat() if flock.closed_on else None},
-            "breed": breed, "breed_label": BREEDS.get(breed, BREEDS["hyline_brown"])["label"],
+            "reference": breed.meta() if breed else None,
             "summary": summary, "weeks": weeks}

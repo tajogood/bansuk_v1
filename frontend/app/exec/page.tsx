@@ -2,6 +2,7 @@
 
 /* 경영 대시보드 (농장주 전용): 이번 달 얼마 남나, 어디서 벌고 어디로 나가나. */
 import SimpleBoard from "@/components/dash/SimpleBoard";
+import RefSource from "@/components/RefSource";
 import { useEffect, useMemo, useState } from "react";
 import Columns from "@/components/viz/Columns";
 import { dashApi, loadSession, type ExecDash, type ExecPeriod } from "@/lib/api";
@@ -12,13 +13,14 @@ import "../dash.css";
 
 const GRADE: Record<string, string> = { jumbo: "왕란", xl: "특란", l: "대란", m: "중란", s: "소란", double: "쌍란", mudae: "무대란", muzung: "무정란", crack: "크랙", broken: "파란", pass: "합격란", light: "경란", dirty: "오란", fertile: "유정란", smallmed: "중소란", blood: "혈란·파기" };
 const GRADE_C: Record<string, string> = { jumbo: "#0f4d3a", xl: "#17614a", l: "#4f8f72", m: "#93bfa8", s: "#c6dccf", double: "#e3a008", mudae: "#d9b56b", muzung: "#c9c2ad", crack: "#c96a4a", broken: "#9d3b2a", pass: "#17614a", fertile: "#17614a", smallmed: "#93bfa8", light: "#d9b56b", dirty: "#c96a4a", blood: "#9d3b2a" };
-const won = (v: number) => {
+const won = (v: number | null | undefined) => {
+  if (v == null) return "–";
   const a = Math.abs(v);
   if (a >= 1e8) return `${Number((v / 1e8).toFixed(a >= 1e10 ? 0 : a >= 1e9 ? 1 : 2))}억`;
   if (a >= 1e4) return `${Math.round(v / 1e4).toLocaleString()}만`;
   return Math.round(v).toLocaleString();
 };
-const pct = (a: number, b: number) => (b ? ((a - b) / Math.abs(b)) * 100 : null);
+const pct = (a: number | null | undefined, b: number | null | undefined) => (a != null && b ? ((a - b) / Math.abs(b)) * 100 : null);
 
 export default function ExecPage() {
   const t = useT();
@@ -42,7 +44,7 @@ export default function ExecPage() {
   const k = d?.kpi;
   const farm = session.farms.find((f) => f.id === farmId);
 
-  const Delta = ({ a, b, good = "up", label }: { a: number; b: number; good?: "up" | "down"; label: string }) => {
+  const Delta = ({ a, b, good = "up", label }: { a: number | null; b: number | null; good?: "up" | "down"; label: string }) => {
     const p = pct(a, b);
     if (p == null) return <em>{label} –</em>;
     const ok = good === "up" ? p >= 0 : p <= 0;
@@ -65,7 +67,9 @@ export default function ExecPage() {
           <div className="ph-meta">
             <span>{farm?.name}</span>
             {k && <span>{t("이번 달 {a} · 지난달 같은 기간과 비교", { a: k.label_this })}</span>}
-            <span>{t("생산액은 설정 단가 기준 추정")} <a href={`/?farm=${farmId}#econ`}>{t("단가 설정")}</a></span>
+            {d?.price_missing?.length
+              ? <span className="ref-src is-none">{t("단가 입력 필요: {list}", { list: d.price_missing.map((m) => t(m)).join(", ") })} <a href={`/?farm=${farmId}#money`}>{t("단가 넣기")}</a></span>
+              : <span>{t("생산액은 농장이 넣은 단가로 계산")} <a href={`/?farm=${farmId}#money`}>{t("단가 설정")}</a></span>}
           </div>
         </div>
       </header>
@@ -79,10 +83,10 @@ export default function ExecPage() {
           <section className="bh-stats kpi dx-kpi" aria-label={t("이번 달 요약")}>
             {card(t("이번 달 생산"), Math.round(k.this.eggs / 30).toLocaleString(), t("판"), <Delta a={k.this.eggs} b={k.prev.eggs} label={t("전월")} />)}
             {card(t("생산액"), won(k.this.revenue), t("원"), <Delta a={k.this.revenue} b={k.prev.revenue} label={t("전월")} />)}
-            {card(t("사료비"), won(k.this.feed_cost), t("원"), <em>{t("계란 1개당 {v}원", { v: k.this.eggs ? (k.this.feed_cost / k.this.eggs).toFixed(1) : "–" })}</em>)}
+            {card(t("사료비"), won(k.this.feed_cost), t("원"), <em>{t("계란 1개당 {v}원", { v: k.this.eggs && k.this.feed_cost != null ? (k.this.feed_cost / k.this.eggs).toFixed(1) : "–" })}</em>)}
             {card(t("추정 마진"), won(k.this.margin), t("원"),
-              <em className={k.this.margin >= k.prev.margin ? "up" : "down"}>{t("전월 {a} · 전년 {b}", { a: won(P(k.prev).margin), b: won(k.last_year.margin) })}</em>,
-              k.this.margin < 0 ? "is-neg" : "")}
+              <em className={k.this.margin == null || k.prev.margin == null ? "" : k.this.margin >= k.prev.margin ? "up" : "down"}>{t("전월 {a} · 전년 {b}", { a: won(P(k.prev).margin), b: won(k.last_year.margin) })}</em>,
+              k.this.margin != null && k.this.margin < 0 ? "is-neg" : "")}
             {card(t("실제 출고 매출"), k.this.sales ? won(k.this.sales) : "–", k.this.sales ? t("원") : "",
               <em>{k.this.avg_price ? t("평균 {v}원/판", { v: k.this.avg_price.toLocaleString() }) : t("출하 단가를 넣으면 보입니다")}</em>)}
           </section>
@@ -101,7 +105,7 @@ export default function ExecPage() {
                 fmt={won}
                 bars={[
                   { id: "rev", name: t("생산액"), color: "#8bbfa4", values: months.map((m) => m.revenue ?? null) },
-                  { id: "cost", name: t("비용"), color: "#c9cfc8", values: months.map((m) => (m.feed_cost ?? 0) + (m.other_cost ?? 0)) },
+                  { id: "cost", name: t("비용"), color: "#c9cfc8", values: months.map((m) => (m.feed_cost == null && m.other_cost == null ? null : (m.feed_cost ?? 0) + (m.other_cost ?? 0))) },
                 ]}
                 line={{ id: "margin", name: t("마진"), color: "#17614a", values: months.map((m) => m.margin ?? null) }}
                 height={260}
@@ -182,12 +186,13 @@ export default function ExecPage() {
                 <div>
                   <h2>{t("계군별 수익성 (최근 7일 평균)")}</h2>
                   <p className="muted-s">{t("하루 이익이 낮은 동부터. 손익분기 산란율 아래로 내려가는 날이 출하 검토 시점입니다")}</p>
+                  <RefSource refs={d.references ?? []} />
                 </div>
               </div>
               <div className="sh-scroll">
                 <table className="dt dx-flocks">
                   <thead>
-                    <tr><th>{t("동")}</th><th>{t("주령")}</th><th>{t("수수")}</th><th>{t("산란율")}</th><th>{t("표준")}</th><th>{t("하루 이익")}</th><th>{t("사료비/판")}</th><th>{t("손익분기 산란율")}</th><th>{t("출하 검토")}</th></tr>
+                    <tr><th>{t("동")}</th><th>{t("주령")}</th><th>{t("수수")}</th><th>{t("산란율")}</th><th>{t("기준")}</th><th>{t("하루 이익")}</th><th>{t("사료비/판")}</th><th>{t("손익분기 산란율")}</th><th>{t("출하 검토")}</th></tr>
                   </thead>
                   <tbody>
                     {d.flocks.map((f) => (
@@ -195,7 +200,7 @@ export default function ExecPage() {
                         <td><strong>{f.house}</strong></td>
                         <td>{f.age_weeks ?? "–"}{t("주")}</td>
                         <td>{f.birds?.toLocaleString() ?? "–"}</td>
-                        <td className={f.lay != null && f.std_lay != null && f.lay < f.std_lay - 3 ? "neg" : ""}>{f.lay ?? "–"}%</td>
+                        <td className={f.lay != null && f.std_lay_low != null && f.lay < f.std_lay_low ? "neg" : ""}>{f.lay ?? "–"}%</td>
                         <td className="fc-std">{f.std_lay != null ? `${f.std_lay.toFixed(1)}%` : "–"}</td>
                         <td className={f.money && f.money.profit < 0 ? "neg" : "strong"}>{f.money ? `${won(f.money.profit)}${t("원")}` : "–"}</td>
                         <td>{f.money?.feed_cost_per_tray?.toLocaleString() ?? "–"}{f.money?.feed_cost_per_tray ? t("원") : ""}</td>

@@ -1301,7 +1301,12 @@ html[data-theme="dark"] .fs-list .link-s { color: #7fe0b0; }
 .ec-grid label, .ec-breed { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 600; }
 .ec-grid label small { font-weight: 400; color: var(--bs-ink-3); }
 .ec-grid input, .ec-breed select { font: inherit; font-size: 15px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--bs-line); background: var(--bs-surface-solid); color: inherit; min-width: 0; }
-.ec-breed { margin-top: 14px; max-width: 260px; }
+.ec-breed { margin-top: 14px; max-width: 420px; }
+.ec-breed small { font-weight: 400; color: var(--bs-ink-3); }
+.ec-grid label.is-empty input { border-color: var(--st-observe); background: var(--st-observe-soft); }
+.fb-missing { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 12px 14px; border-radius: 12px; background: var(--st-observe-soft); }
+.fb-missing strong { color: var(--st-observe); }
+.fb-missing p { margin: 0; flex: 1 1 260px; font-size: 0.875rem; }
 .pd-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 @media (max-width: 560px) { .ec-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ec-grid3 { grid-template-columns: 1fr; } }
 .md-ship { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; border-radius: 14px; background: #fff; border: 1px solid #e3e7e4; text-decoration: none; color: inherit; }
@@ -1682,3 +1687,16 @@ html[data-theme="dark"] .kpi .kpi-cell.is-on .kpi-label { color: var(--bs-yolk);
 @media (max-width: 900px) {
   body.bs-on .bs-side { position: static; height: auto; }
 }
+
+/* 비교 기준 출처 (components/RefSource) */
+.ref-src { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 0.8125rem; color: var(--bs-ink-3); font-weight: 400; }
+.ref-src-k { color: var(--bs-ink-3); }
+.ref-chip { display: inline-flex; align-items: baseline; gap: 5px; padding: 1px 8px; border-radius: 999px; background: var(--st-missing-soft); color: var(--bs-ink); max-width: 100%; }
+.ref-chip b { font-weight: 600; font-size: 0.75rem; }
+.ref-chip.k-official b { color: var(--st-info); }
+.ref-chip.k-data b { color: var(--bs-barn); }
+.ref-chip.k-model b { color: var(--st-observe); }
+.ref-chip small { color: var(--bs-ink-3); font-size: 0.75rem; white-space: normal; }
+.ref-src.is-none { color: var(--st-observe); }
+.ref-src a { color: var(--bs-barn); }
+.bf-ref { margin: -4px 0 10px; }
