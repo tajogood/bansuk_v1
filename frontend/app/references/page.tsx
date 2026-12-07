@@ -1,6 +1,6 @@
 "use client";
 
-/* 비교 기준 관리 (컨설팅사 직원은 보기·자체 데이터 다시 계산, 관리자는 공식 기준표 등록, 플랫폼 관리자는 공용 기준). */
+/* 비교 기준 관리 (컨설팅사 직원은 보기·자체 데이터 다시 계산, 관리자는 품종사 기준표 등록, 플랫폼 관리자는 공용 기준). */
 import { useEffect, useState } from "react";
 import RefManager from "@/components/RefManager";
 import { loadSession } from "@/lib/api";

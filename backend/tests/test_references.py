@@ -96,13 +96,14 @@ def test_official_reference_needs_source_and_reads_template(db):
         r = c.post("/api/references/preview", headers=h, files={"file": ("std.xlsx", buf.getvalue())})
         assert r.status_code == 200, r.text
         pts = r.json()["points"]
-        assert {"metric": "lay", "week": 20.0, "value": 55.0, "low": 50.0, "high": None} in pts
+        assert {"metric": "lay", "week": 19.5, "value": 55.0, "low": 50.0, "high": None} in pts  # 20번째 주의 가운데
         body = {"name": "시험 공식", "breed": "시험브라운", "points": pts}
         assert c.post("/api/references", headers=h, json=body).status_code == 422  # 출처 없이 등록 불가
         r = c.post("/api/references", headers=h, json={**body, "source_title": "시험 관리 가이드", "source_date": "2024-01",
                                                        "source_note": "5쪽 생산기 성적표"})
         assert r.status_code == 200, r.text
-        assert r.json()["source"] == "시험 관리 가이드 · 2024-01 · 5쪽 생산기 성적표"
+        assert r.json()["source"] == f"시험 관리 가이드 · 2024-01 발행 · {local_today():%Y-%m-%d} 받음"
+        assert r.json()["retrieved_on"] == local_today().isoformat() and r.json()["created_at"]
         ids = [x["id"] for x in c.get("/api/references", headers=h).json()["references"]]
         assert r.json()["id"] in ids
 
@@ -139,3 +140,26 @@ def test_no_prices_no_profit(db):
     b = briefing(db, f, T)
     assert b["money"]["farm"] is None and b["money"]["missing"]
     assert any(t["kind"] == "prices" for t in b["todo"])
+
+
+def test_breeder_pdf_table_is_parsed_and_self_checked():
+    """품종사 가이드 PDF 성적표: 범위 칸을 가운데·아래·위로 읽고, 누적 산란수 검산이 맞을 때만 받는다."""
+    from app.services.reference_pdf import parse_pages
+
+    lines, cum = [], 0.0
+    for w in range(18, 40):
+        lay = min(95.0, 10 + (w - 18) * 12)
+        cum += lay * 7 / 100
+        lines.append(f"{w} {lay - 1:.1f}–{lay + 1:.1f} {cum - 0.5:.1f}–{cum + 0.5:.1f} {cum - 1:.1f}–{cum:.1f} {(w - 17) * 0.1:.1f} "
+                     f"1700–1800 180–200 100–110 1.0–1.2 60.0–62.0")
+    page = "HY-LINE BROWN COMMERCIAL LAYERS (INTERNATIONAL STANDARDS)\nAGE % HEN-DAY ...\n" + "\n".join(lines) + "\nDECEMBER 2025"
+    r = parse_pages(["cover", page], "BRN STD ENG.pdf")
+    assert not r["errors"], r["errors"]
+    lay = {p["week"]: p for p in r["points"] if p["metric"] == "lay"}
+    assert lay[25.5] == {"metric": "lay", "week": 25.5, "value": 95.0, "low": 94.0, "high": 96.0}  # 26번째 주의 가운데
+    assert r["suggest"]["source_date"] == "2025-12" and r["suggest"]["breed"] == "하이라인브라운"
+    assert r["checks"]["hen_day_sum_ok"] == r["checks"]["hen_day_sum_total"]
+    # 칸 순서가 다르면(검산 실패) 받지 않는다
+    swapped = [" ".join([ln.split()[0], ln.split()[2], ln.split()[1], *ln.split()[3:]]) for ln in lines]
+    bad = parse_pages(["AGE HEN\n" + "\n".join(swapped)], "x.pdf")
+    assert bad["errors"] and not bad["points"]

@@ -376,7 +376,7 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk", embed
 }
 
 /* 기준 대비 작은 글씨: 기준 88.3 (+1.2).
-   벗어남 표시는 기준의 범위(lo~hi: 자체 데이터는 하위·상위 25%, 공식 기준은 기준표 범위)로만 한다. 범위가 없으면 색을 넣지 않는다. */
+   벗어남 표시는 기준의 범위(lo~hi: 자체 데이터는 하위·상위 25%, 품종사 기준표은 기준표 범위)로만 한다. 범위가 없으면 색을 넣지 않는다. */
 type N = number | null | undefined;
 function StdNote({ v, s, lo, hi }: { v: N; s: N; lo?: N; hi?: N }) {
   const t = useT();

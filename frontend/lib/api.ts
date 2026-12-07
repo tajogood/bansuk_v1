@@ -588,7 +588,7 @@ export const overviewApi = { get: (t: string, days = 90) => request<Overview>(`/
 
 /* ---------- 비교 기준 (출처 있는 DB 기준만) ---------- */
 export type RefKind = "official" | "data" | "model";
-/** 화면에서 쓴 비교 기준과 출처 (공식 기준표 / 자체 데이터 / 예측 모델) */
+/** 화면에서 쓴 비교 기준과 출처 (품종사 기준표 / 자체 데이터 / 예측 모델) */
 export type RefMeta = { id: number; kind: RefKind; kind_label: string; name: string; breed: string | null; source: string; how?: string };
 export type RefOption = RefMeta & { shared: boolean };
 export type RefPoint = { metric: string; week: number; value: number; low: number | null; high: number | null; n: number | null };
@@ -596,12 +596,19 @@ export type RefSet = RefOption & {
   breed_aliases: string[] | null; source_title: string | null; source_url: string | null; source_date: string | null;
   source_note: string | null; method: string | null; sample_flocks: number | null; model_version: string | null; active: boolean;
   computed_at: string | null; metrics?: string[]; weeks?: [number, number] | null; points?: RefPoint[];
+  retrieved_on?: string | null; source_file?: string | null; source_sha256?: string | null; created_at?: string | null;
 };
-export type RefPreview = { points: RefPoint[]; ignored_columns: string[]; metrics: string[] };
+export type RefPreview = {
+  points: RefPoint[]; ignored_columns: string[]; metrics: string[]; source_file?: string | null; source_sha256?: string | null;
+  /** PDF에서 읽은 문서 정보 (등록 칸을 미리 채운다) */
+  suggest?: { name: string; breed: string; breed_aliases: string[]; source_title: string; source_date: string; source_note: string };
+  checks?: { rows: number; weeks: [number, number]; pages: number[]; hen_day_sum_ok: number; hen_day_sum_total: number };
+};
 export type RefList = { references: RefSet[]; metrics: Record<string, { label: string; unit: string }>; kinds?: Record<string, string> };
 export type RefIn = {
   name: string; breed?: string | null; breed_aliases?: string[]; source_title: string; source_url?: string | null; source_date: string;
   source_note?: string | null; points: RefPoint[];
+  retrieved_on?: string | null; source_file?: string | null; source_sha256?: string | null;
 };
 
 /* ---------- 농장 운영: 브리핑·단가·사료 실측·출하 ---------- */

@@ -1,14 +1,14 @@
 """비교 기준(기준 곡선).
 
 화면의 '기준 대비'는 모두 여기서 나온다. 기준값은 DB의 ReferenceSet 에만 있고, 출처가 셋 중 하나다.
-  official  품종사 공식 기준표를 등록한 것 (문서명·발행월)
+  official  품종사 기준표를 등록한 것 (문서명·발행월)
   data      우리 계군 기록에서 계산한 것 (계군 수·기간)  → services/reference_data.py
   model     예측 모델 결과 (모델 버전)
 기준이 없으면 None 을 돌려주고, 화면은 비교를 하지 않는다. 코드에 기준 숫자를 적지 않는다.
 
 계군 하나의 기준은 이 순서로 고른다:
   1) 계군에 직접 고른 기준  2) 농장 기본 기준
-  3) 계군 품종과 맞는 공식 기준 (가장 최근 발행)  4) 같은 품종의 자체 데이터 기준  5) 품종 구분 없는 자체 데이터 기준
+  3) 계군 품종과 맞는 품종사 기준표 (가장 최근 발행)  4) 같은 품종의 자체 데이터 기준  5) 품종 구분 없는 자체 데이터 기준
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from ..models import Farm, FarmEconomics, Flock, ReferencePoint, ReferenceSet
 from ..security import cid_eq
 
-KINDS = {"official": "공식 기준", "data": "자체 데이터", "model": "예측 모델"}
+KINDS = {"official": "품종사 기준표", "data": "자체 데이터", "model": "예측 모델"}
 METRICS = {
     "lay": ("산란율", "%"), "hh_eggs_cum": ("누적 산란수(입식수 기준)", "개"), "mort_cum": ("누적 폐사율", "%"),
     "mort_week": ("주간 폐사율", "%"), "egg_weight": ("난중", "g"), "feed_g": ("수당 사료", "g"), "water_ml": ("수당 급수", "ml"), "body_weight": ("체중", "g"),
@@ -51,7 +51,8 @@ class Curve:
 
 def source_line(s: ReferenceSet) -> str:
     if s.kind == "official":
-        bits = [s.source_title or s.name, s.source_date, s.source_note]
+        bits = [s.source_title or s.name, f"{s.source_date} 발행" if s.source_date else None,
+                f"{s.retrieved_on:%Y-%m-%d} 받음" if s.retrieved_on else None]
         return " · ".join(b for b in bits if b)
     if s.kind == "data":
         bits = [s.method, f"계군 {s.sample_flocks}개" if s.sample_flocks else None]
@@ -60,7 +61,7 @@ def source_line(s: ReferenceSet) -> str:
 
 
 def visible(db: Session):
-    """지금 컨설팅사가 쓸 수 있는 기준: 자기 것 + 플랫폼 공용(공식 기준)."""
+    """지금 컨설팅사가 쓸 수 있는 기준: 자기 것 + 플랫폼 공용(품종사 기준표)."""
     return db.query(ReferenceSet).filter(ReferenceSet.active.is_(True),
                                          or_(cid_eq(ReferenceSet.consultancy_id), ReferenceSet.consultancy_id.is_(None)))
 
@@ -108,7 +109,7 @@ def standard(curve: Curve | None, metric: str, week: float) -> float | None:
 
 
 def band(curve: Curve | None, metric: str, week: float) -> tuple[float | None, float | None]:
-    """기준의 하위·상위 범위 (데이터 기준: 25%·75% / 공식: 기준표의 범위). 없으면 (None, None)."""
+    """기준의 하위·상위 범위 (데이터 기준: 25%·75% / 품종사: 기준표의 범위). 없으면 (None, None)."""
     if curve is None or metric not in curve.points:
         return None, None
     return _interp(curve.points[metric], week, 2), _interp(curve.points[metric], week, 3)
@@ -150,7 +151,7 @@ class Resolver:
             off = sorted([s for s in sets if s.kind == "official" and matches(s)], key=lambda s: s.source_date or "", reverse=True)
             for s in off:
                 if self._covers(s.id, week):
-                    return s.id, "품종 일치 공식 기준"
+                    return s.id, "품종 일치 품종사 기준표"
             for s in sets:
                 if s.kind == "data" and s.breed and matches(s) and self._covers(s.id, week):
                     return s.id, "같은 품종 자체 데이터"
@@ -211,7 +212,7 @@ def options(db: Session) -> list[dict]:
 def judge(value: float | None, mid: float | None, low: float | None, high: float | None, higher_is_better: bool = True) -> str | None:
     """기준 범위로 판정한다 (고정 폭을 쓰지 않는다).
 
-    범위(데이터: 하위·상위 25%, 공식: 기준표 범위) 밖이면 'watch',
+    범위(데이터: 하위·상위 25%, 품종사: 기준표 범위) 밖이면 'watch',
     가운데에서 범위 폭의 두 배보다 더 벗어나면 'bad' (사분위 범위로 벗어난 값을 가리는 통계 관례).
     범위가 없으면 None (판정하지 않음)."""
     if value is None or mid is None:

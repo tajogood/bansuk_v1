@@ -22,7 +22,7 @@ GRADE_LABEL = {"jumbo": "왕란", "xl": "특란", "l": "대란", "m": "중란", 
                "pass": "합격란", "light": "경란", "dirty": "오란", "fertile": "유정란", "smallmed": "중소란", "blood": "혈란·파기"}
 # 단가는 농장이 넣은 값만 쓴다. 예시 단가로 수익을 계산하지 않는다 (빠지면 '단가 입력 필요').
 
-# 품종·주령별 기준값은 코드에 두지 않는다: services/references.py (DB의 공식·자체 데이터·모델 기준)
+# 품종·주령별 기준값은 코드에 두지 않는다: services/references.py (DB의 품종사 기준표·자체 데이터·모델 기준)
 from .references import band, resolver, standard  # noqa: E402,F401
 
 
@@ -221,7 +221,7 @@ def briefing(db: Session, farm: Farm, today: dt.date) -> dict:
         if laying and lay is not None and lay > 100:
             alert("warn", h.name, "data", f"산란율 {lay:.1f}% (100% 초과)",
                   "산란수가 수수보다 많습니다. 수수(분모)에 빠진 닭이 있거나 산란수 집계 시점이 다른지 확인하세요")
-        # 기준 대비 알림은 기준에 범위(자체 데이터: 하위 25%, 공식: 기준표 범위)가 있을 때만. 고정 폭(예: 5%p)은 쓰지 않는다
+        # 기준 대비 알림은 기준에 범위(자체 데이터: 하위 25%, 품종사: 기준표 범위)가 있을 때만. 고정 폭(예: 5%p)은 쓰지 않는다
         if laying and lay is not None and lay_lo is not None and lay < lay_lo and lay <= 100:
             alert("warn", h.name, "std", f"산란율이 기준 범위보다 낮음 ({lay:.1f}%)",
                   f"{week:.0f}주령 {cur.name}: 아래쪽 {lay_lo:.1f}%, 가운데 {std_lay:.1f}% ({cur.source})")

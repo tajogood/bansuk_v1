@@ -2,10 +2,10 @@
 
 /**
  * 비교 기준 관리. 화면의 '기준 대비'는 모두 여기 등록된 기준에서만 나온다.
- *   공식 기준표: 품종사 관리 가이드 등 문서의 값을 출처(문서명·발행월)와 함께 등록
+ *   품종사 기준표: 품종사 관리 가이드 등 문서의 값을 출처(문서명·발행월)와 함께 등록
  *   자체 데이터: 우리 계군 기록에서 주령별 중앙값·사분위로 계산 (계군 수·기간이 출처)
  *   예측 모델:   모델이 낸 기준 (모델 버전이 출처)
- * 컨설팅사 화면(/references)과 플랫폼 관리자 화면이 같이 쓴다. platform 이면 모든 컨설팅사가 같이 쓰는 공식 기준만 다룬다.
+ * 컨설팅사 화면(/references)과 플랫폼 관리자 화면이 같이 쓴다. platform 이면 모든 컨설팅사가 같이 쓰는 품종사 기준표만 다룬다.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import LineChart, { type Series } from "@/components/viz/LineChart";
@@ -21,8 +21,9 @@ const KIND_HELP: Record<RefKind, string> = {
   model: "예측 모델이 낸 기준 (모델 버전과 함께)",
 };
 
-type Draft = { name: string; breed: string; aliases: string; source_title: string; source_date: string; source_url: string; source_note: string };
-const EMPTY: Draft = { name: "", breed: "", aliases: "", source_title: "", source_date: "", source_url: "", source_note: "" };
+type Draft = { name: string; breed: string; aliases: string; source_title: string; source_date: string; source_url: string; source_note: string; retrieved_on: string };
+const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const EMPTY = (): Draft => ({ name: "", breed: "", aliases: "", source_title: "", source_date: "", source_url: "", source_note: "", retrieved_on: today() });
 
 const fmtTime = (s: string | null) =>
   s ? new Date(s + (s.endsWith("Z") || s.includes("+") ? "" : "Z")).toLocaleString(locale(), { dateStyle: "short", timeStyle: "short" }) : "";
@@ -36,7 +37,7 @@ export default function RefManager({ token, mode, isAdmin }: { token: string; mo
   const [metric, setMetric] = useState("lay");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  // 공식 기준 등록
+  // 품종사 기준표 등록
   const [adding, setAdding] = useState(false);
   const [preview, setPreview] = useState<RefPreview | null>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY);
@@ -86,7 +87,14 @@ export default function RefManager({ token, mode, isAdmin }: { token: string; mo
     setFormErr(null);
     setPreview(null);
     try {
-      setPreview(await api.preview(token, f));
+      const p = await api.preview(token, f);
+      setPreview(p);
+      // PDF에서 읽은 문서 정보로 빈 칸을 채운다 (고칠 수 있음)
+      const g = p.suggest;
+      if (g) setDraft((d) => ({
+        ...d, name: d.name || g.name, breed: d.breed || g.breed, aliases: d.aliases || g.breed_aliases.join(", "),
+        source_title: d.source_title || g.source_title, source_date: d.source_date || g.source_date, source_note: d.source_note || g.source_note,
+      }));
     } catch (e) {
       setFormErr((e as Error).message);
     }
@@ -102,13 +110,14 @@ export default function RefManager({ token, mode, isAdmin }: { token: string; mo
       breed_aliases: draft.aliases.split(",").map((a) => a.trim()).filter(Boolean),
       source_title: draft.source_title.trim(), source_date: draft.source_date.trim(),
       source_url: draft.source_url.trim() || null, source_note: draft.source_note.trim() || null,
+      retrieved_on: draft.retrieved_on || null, source_file: preview.source_file ?? null, source_sha256: preview.source_sha256 ?? null,
       points: preview.points,
     };
     try {
       const s = await api.create(token, body);
       setAdding(false);
       setPreview(null);
-      setDraft(EMPTY);
+      setDraft(EMPTY());
       load();
       open(s.id);
     } catch (e2) {
@@ -144,15 +153,15 @@ export default function RefManager({ token, mode, isAdmin }: { token: string; mo
           <button type="button" className="ad-btn" disabled={busy} onClick={recompute}>{t("자체 데이터 기준 다시 계산")}</button>
         )}
         {isAdmin && (
-          <button type="button" className="ad-btn an-primary" onClick={() => { setAdding(true); setPreview(null); setDraft(EMPTY); setFormErr(null); }}>
-            {t("공식 기준표 등록")}
+          <button type="button" className="ad-btn an-primary" onClick={() => { setAdding(true); setPreview(null); setDraft(EMPTY()); setFormErr(null); }}>
+            {t("품종사 기준표 등록")}
           </button>
         )}
       </header>
       <p className="an-muted an-pad">
         {mode === "platform"
-          ? t("여기 등록한 공식 기준표는 모든 컨설팅사가 같이 씁니다. 출처(문서명·발행월)가 없으면 등록할 수 없습니다.")
-          : t("화면의 '기준 대비'는 여기 있는 기준만 씁니다. 계군마다 품종이 맞는 공식 기준표를 먼저 쓰고, 없으면 같은 품종의 자체 데이터, 그다음 전체 자체 데이터를 씁니다. 맞는 기준이 없으면 비교하지 않습니다.")}
+          ? t("여기 등록한 품종사 기준표는 모든 컨설팅사가 같이 씁니다. 출처(문서명·발행월)가 없으면 등록할 수 없습니다.")
+          : t("화면의 '기준 대비'는 여기 있는 기준만 씁니다. 계군마다 품종이 맞는 품종사 기준표를 먼저 쓰고, 없으면 같은 품종의 자체 데이터, 그다음 전체 자체 데이터를 씁니다. 맞는 기준이 없으면 비교하지 않습니다.")}
       </p>
       {err && <p className="an-error an-pad">{err}</p>}
       {note && <p className="an-muted an-pad rf-note">{note}</p>}
@@ -162,12 +171,12 @@ export default function RefManager({ token, mode, isAdmin }: { token: string; mo
           {groups.map(({ k, rows }) => (mode === "platform" && k !== "official" ? null : (
             <section key={k} className="an-card">
               <div className="rf-kind">
-                <h2 className={`rf-k k-${k}`}>{t(list?.kinds?.[k] ?? ({ official: "공식 기준", data: "자체 데이터", model: "예측 모델" } as const)[k])}</h2>
+                <h2 className={`rf-k k-${k}`}>{t(list?.kinds?.[k] ?? ({ official: "품종사 기준표", data: "자체 데이터", model: "예측 모델" } as const)[k])}</h2>
                 <p className="an-muted">{t(KIND_HELP[k])}</p>
               </div>
               {rows.length === 0 ? (
                 <p className="an-muted rf-empty">
-                  {k === "official" ? (isAdmin ? t("등록된 공식 기준표가 없습니다. 품종사 관리 가이드를 양식에 옮겨 등록하세요.") : t("등록된 공식 기준표가 없습니다."))
+                  {k === "official" ? (isAdmin ? t("등록된 품종사 기준표가 없습니다. 품종사 관리 가이드 PDF를 올려 등록하세요.") : t("등록된 품종사 기준표가 없습니다."))
                     : k === "data" ? t("아직 계산된 기준이 없습니다. 주령마다 계군 3개 이상 기록이 쌓이면 매일 자동으로 계산합니다.")
                     : t("아직 예측 모델 기준이 없습니다.")}
                 </p>
@@ -207,6 +216,9 @@ export default function RefManager({ token, mode, isAdmin }: { token: string; mo
                 {sel.kind === "official" && <>
                   <dt>{t("출처")}</dt><dd>{sel.source_url ? <a href={sel.source_url} target="_blank" rel="noreferrer">{sel.source_title}</a> : sel.source_title}</dd>
                   <dt>{t("발행")}</dt><dd>{sel.source_date ?? "–"}</dd>
+                  <dt>{t("받은 날")}</dt><dd>{sel.retrieved_on ?? "–"}</dd>
+                  <dt>{t("등록일")}</dt><dd>{fmtTime(sel.created_at ?? null)}</dd>
+                  {sel.source_file && <><dt>{t("파일")}</dt><dd title={sel.source_sha256 ?? ""}>{sel.source_file}</dd></>}
                   {sel.source_note && <><dt>{t("메모")}</dt><dd>{sel.source_note}</dd></>}
                 </>}
                 {sel.kind === "data" && <>
@@ -251,20 +263,25 @@ export default function RefManager({ token, mode, isAdmin }: { token: string; mo
       {adding && (
         <div className="ad-drawer-bg" onClick={() => setAdding(false)}>
           <form className="ad-drawer ad-drawer-wide" onClick={(e) => e.stopPropagation()} onSubmit={save}>
-            <h2>{t("공식 기준표 등록")}</h2>
+            <h2>{t("품종사 기준표 등록")}</h2>
             <ol className="rf-steps">
               <li>
-                {t("양식을 내려받아 기준표의 주령별 값을 옮겨 적습니다.")}{" "}
+                {t("품종사 관리 가이드 PDF를 그대로 올립니다. 산란기 성적표를 읽고 스스로 검산합니다 (지금은 하이라인 형식).")}
+              </li>
+              <li>
+                {t("PDF 형식이 다르면 양식에 옮겨 적어 올립니다.")}{" "}
                 <button type="button" className="ad-btn" onClick={() => refApi.template(token).catch((e) => setFormErr((e as Error).message))}>{t("양식 내려받기")}</button>
               </li>
               <li>
-                {t("채운 파일을 올립니다.")}
-                <input type="file" accept=".xlsx" onChange={(e) => onFile(e.target.files?.[0])} />
+                <input type="file" accept=".pdf,.xlsx" onChange={(e) => onFile(e.target.files?.[0])} />
               </li>
             </ol>
             {preview && (
               <p className="rf-preview">
                 {t("{n}개 값을 읽었습니다: {list}", { n: preview.points.length, list: preview.metrics.map((m) => t(list?.metrics[m]?.label ?? m)).join(", ") })}
+                {preview.checks && <small>{t("{a}~{b}주령 {r}줄 · 쪽 {p} · 누적 산란수 검산 {ok}/{all} 맞음", {
+                  a: preview.checks.weeks[0], b: preview.checks.weeks[1], r: preview.checks.rows, p: preview.checks.pages.join(", "),
+                  ok: preview.checks.hen_day_sum_ok, all: preview.checks.hen_day_sum_total })}</small>}
                 {preview.ignored_columns.length > 0 && <small>{t("읽지 않은 칸: {list}", { list: preview.ignored_columns.join(", ") })}</small>}
               </p>
             )}
@@ -274,6 +291,7 @@ export default function RefManager({ token, mode, isAdmin }: { token: string; mo
               <label className="rf-wide">{t("같은 품종의 다른 이름 (쉼표로)")}<input value={draft.aliases} onChange={(e) => setDraft({ ...draft, aliases: e.target.value })} placeholder={t("예: Hy-Line Brown, 하이라인")} /></label>
               <label className="rf-wide">{t("출처 문서명")}<input value={draft.source_title} onChange={(e) => setDraft({ ...draft, source_title: e.target.value })} required minLength={2} maxLength={300} placeholder={t("기준표가 실린 문서 제목")} /></label>
               <label>{t("발행 (연-월)")}<input value={draft.source_date} onChange={(e) => setDraft({ ...draft, source_date: e.target.value })} required pattern="\d{4}(-\d{2})?" placeholder="2024-01" /></label>
+              <label>{t("문서를 받은 날")}<input type="date" value={draft.retrieved_on} onChange={(e) => setDraft({ ...draft, retrieved_on: e.target.value })} required /></label>
               <label>{t("문서 주소 (있으면)")}<input type="url" value={draft.source_url} onChange={(e) => setDraft({ ...draft, source_url: e.target.value })} maxLength={500} /></label>
               <label className="rf-wide">{t("메모 (쪽·표 번호 등)")}<input value={draft.source_note} onChange={(e) => setDraft({ ...draft, source_note: e.target.value })} maxLength={300} /></label>
             </div>

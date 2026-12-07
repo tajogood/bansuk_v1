@@ -1,13 +1,15 @@
 """비교 기준(기준 곡선) 관리.
 
 - 컨설팅사 직원: 쓸 수 있는 기준 목록·곡선 보기, 자체 데이터 기준 다시 계산
-- 컨설팅사 관리자: 자기 컨설팅사 전용 공식 기준 등록 (품종사 지역 기준표 등)
-- 플랫폼 관리자: 모든 컨설팅사가 같이 쓰는 공식 기준 등록 (/api/platform/references)
+- 컨설팅사 관리자: 자기 컨설팅사 전용 품종사 기준표 등록 (품종사 지역 기준표 등)
+- 플랫폼 관리자: 모든 컨설팅사가 같이 쓰는 품종사 기준표 등록 (/api/platform/references)
 
-공식 기준은 출처(문서명·발행월)가 없으면 등록할 수 없다. 값은 엑셀 양식으로 받는다 (주령 × 지표).
+품종사 기준표은 출처(문서명·발행월)가 없으면 등록할 수 없다. 값은 엑셀 양식으로 받는다 (주령 × 지표).
 """
 from __future__ import annotations
 
+import datetime as dt
+import hashlib
 import io
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -21,6 +23,7 @@ from ..models import ReferencePoint, ReferenceSet, User
 from ..security import BANSUK_ROLES, PLATFORM_ROLE, current_cid, current_user
 from ..services import reference_data
 from ..services.references import KINDS, METRICS, source_line, visible
+from ..services.vaccines import local_today
 
 router = APIRouter(tags=["references"])
 
@@ -54,6 +57,9 @@ def _set_dict(db: Session, s: ReferenceSet, points: bool = False) -> dict:
     d = {"id": s.id, "kind": s.kind, "kind_label": KINDS.get(s.kind, s.kind), "name": s.name, "breed": s.breed,
          "breed_aliases": s.breed_aliases or [], "source": source_line(s), "source_title": s.source_title, "source_url": s.source_url,
          "source_date": s.source_date, "source_note": s.source_note, "method": s.method, "sample_flocks": s.sample_flocks,
+         "retrieved_on": s.retrieved_on.isoformat() if s.retrieved_on else None, "source_file": s.source_file,
+         "source_sha256": s.source_sha256, "model_version": s.model_version,
+         "created_at": s.created_at.isoformat() if s.created_at else None,
          "shared": s.consultancy_id is None, "active": s.active,
          "computed_at": s.computed_at.isoformat() if s.computed_at else None,
          "metrics": sorted({p.metric for p in pts}),
@@ -87,7 +93,7 @@ def recompute(user: User = Depends(_staff), db: Session = Depends(get_db)):
     return {"made": made}
 
 
-# ---------- 공식 기준 등록 ----------
+# ---------- 품종사 기준표 등록 ----------
 class OfficialIn(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     breed: str = Field(min_length=1, max_length=80)
@@ -96,6 +102,9 @@ class OfficialIn(BaseModel):
     source_date: str = Field(min_length=4, max_length=20)  # 발행월 필수 (예: 2024-01)
     source_url: str | None = Field(default=None, max_length=500)
     source_note: str | None = Field(default=None, max_length=300)
+    retrieved_on: dt.date | None = None  # 문서를 받은 날 (없으면 등록하는 날)
+    source_file: str | None = Field(default=None, max_length=200)
+    source_sha256: str | None = Field(default=None, max_length=64)
     points: list[dict]
 
 
@@ -133,12 +142,14 @@ def _create_official(db: Session, user: User, body: OfficialIn, cid: int | None)
                      breed_aliases=[a.strip() for a in body.breed_aliases if a.strip()] or None,
                      source_title=body.source_title.strip(), source_date=body.source_date.strip(),
                      source_url=(body.source_url or "").strip() or None, source_note=(body.source_note or "").strip() or None,
+                     retrieved_on=body.retrieved_on or local_today(), source_file=body.source_file, source_sha256=body.source_sha256,
                      created_by=user.id, active=True)
     db.add(s)
     db.flush()
     for p in pts:
         db.add(ReferencePoint(set_id=s.id, **p))
-    audit(db, user.id, "reference_created", detail={"set": s.id, "name": s.name, "source": s.source_title, "points": len(pts)})
+    audit(db, user.id, "reference_created", detail={"set": s.id, "name": s.name, "source": s.source_title, "points": len(pts),
+                                                    "retrieved_on": s.retrieved_on.isoformat(), "sha256": s.source_sha256})
     db.commit()
     return s
 
@@ -170,7 +181,9 @@ def parse_template(data: bytes) -> dict:
         for i, (m, part) in cols.items():
             v = r[i] if i < len(r) else None
             if isinstance(v, (int, float)):
-                pts.setdefault((m, float(w)), {"metric": m, "week": float(w), "value": None, "low": None, "high": None})[part] = float(v)
+                # 기준표의 N주령 = N번째 주 → 이 시스템 주령으로 그 주 가운데 (N - 0.5) (reference_pdf 와 같은 규칙)
+                wk = float(w) - 0.5
+                pts.setdefault((m, wk), {"metric": m, "week": wk, "value": None, "low": None, "high": None})[part] = float(v)
     points = [p for p in pts.values() if p["value"] is not None]
     if not points:
         raise HTTPException(400, "읽을 수 있는 값이 없습니다")
@@ -188,9 +201,9 @@ def template(_: User = Depends(current_user)):
     ws.append([c[0] for c in COLUMNS])
     ws.append([18] + [None] * (len(COLUMNS) - 1))
     note = wb.create_sheet("안내")
-    for line in ("품종사 공식 기준표(관리 가이드)의 주령별 값을 그대로 옮겨 적습니다.",
+    for line in ("품종사 기준표(관리 가이드)의 주령별 값을 그대로 옮겨 적습니다.",
                  "기준표에 범위(예: 94.0–95.9)로 나오면 가운데 값은 '값' 칸에, 양 끝은 하한·상한 칸에 적습니다.",
-                 "없는 지표 칸은 비워 둡니다. 주령은 기준표의 주령 숫자 그대로 (예: 18, 19 …).",
+                 "없는 지표 칸은 비워 둡니다. 주령은 기준표의 주령 숫자 그대로 (예: 18, 19 …). 기준표의 N주령은 N번째 주로 읽습니다.",
                  "등록할 때 출처(문서명·발행월·쪽)를 반드시 적습니다. 출처 없는 기준은 등록되지 않습니다."):
         note.append([line])
     buf = io.BytesIO()
@@ -199,16 +212,31 @@ def template(_: User = Depends(current_user)):
                     headers={"Content-Disposition": "attachment; filename=reference-template.xlsx"})
 
 
+def read_upload(data: bytes, filename: str) -> dict:
+    """엑셀 양식 또는 품종사 가이드 PDF."""
+    if data[:5] == b"%PDF-":
+        from ..services.reference_pdf import parse_pdf
+
+        r = parse_pdf(data, filename)
+        if r["errors"]:
+            raise HTTPException(400, " / ".join(r["errors"]))
+        return r
+    r = parse_template(data)
+    r["source_file"] = filename[:200] or None
+    r["source_sha256"] = hashlib.sha256(data).hexdigest()
+    return r
+
+
 @router.post("/api/references/preview")
 async def preview(file: UploadFile = File(...), user: User = Depends(current_user)):
     if user.role not in ("admin", PLATFORM_ROLE):
         raise HTTPException(403, "관리자만 기준을 등록할 수 있습니다")
-    return parse_template(await file.read())
+    return read_upload(await file.read(), file.filename or "")
 
 
 @router.post("/api/references")
 def create_own(body: OfficialIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    """컨설팅사 전용 공식 기준 (예: 품종사 지역 기준표)."""
+    """컨설팅사 전용 품종사 기준표 (예: 품종사 지역 기준표)."""
     if user.role != "admin":
         raise HTTPException(403, "관리자만 기준을 등록할 수 있습니다")
     return _set_dict(db, _create_official(db, user, body, current_cid()))
@@ -239,7 +267,7 @@ def _patch(db: Session, user: User, s: ReferenceSet, body: RefPatch) -> Referenc
     return s
 
 
-# ---------- 플랫폼 공용 공식 기준 ----------
+# ---------- 플랫폼 공용 품종사 기준표 ----------
 @router.get("/api/platform/references")
 def platform_list(_: User = Depends(_platform), db: Session = Depends(get_db)):
     sets = db.query(ReferenceSet).filter(ReferenceSet.consultancy_id.is_(None)).order_by(ReferenceSet.name).all()
@@ -256,7 +284,7 @@ def platform_get(set_id: int, _: User = Depends(_platform), db: Session = Depend
 
 @router.post("/api/platform/references/preview")
 async def platform_preview(file: UploadFile = File(...), _: User = Depends(_platform)):
-    return parse_template(await file.read())
+    return read_upload(await file.read(), file.filename or "")
 
 
 @router.post("/api/platform/references")

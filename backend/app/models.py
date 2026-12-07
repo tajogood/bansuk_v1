@@ -919,7 +919,7 @@ class FarmEconomics(Base):
     other_cost: Mapped[float | None] = mapped_column(Float)  # 원/수/일 (인건비·전기·약품 등)
     feed_alert_days: Mapped[float] = mapped_column(Float, default=1)  # 사료가 이 일수보다 적게 남으면 알림
     breed: Mapped[str | None] = mapped_column(String(40))  # (예전 값, 쓰지 않음)
-    # 이 농장 계군의 기본 비교 기준 (없으면 계군 품종에 맞는 공식 기준 → 자체 데이터 기준 순으로 고른다)
+    # 이 농장 계군의 기본 비교 기준 (없으면 계군 품종에 맞는 품종사 기준표 → 자체 데이터 기준 순으로 고른다)
     reference_set_id: Mapped[int | None] = mapped_column(ForeignKey("reference_set.id", ondelete="SET NULL"))
     # 경보 설정: {"sensitivity": "normal", "metrics": {"lay": {"mode": "auto|fixed|off", "fixed": 3.0}, ...}}
     alert_settings: Mapped[dict | None] = mapped_column(JSON)
@@ -930,7 +930,7 @@ class ReferenceSet(Base):
     """비교 기준 곡선 묶음 (주령별 산란율·난중·수당 사료·누적 폐사 등).
 
     기준값은 반드시 출처가 있어야 한다. 코드에 숫자를 적어 두지 않는다.
-      kind="official": 품종사 공식 기준표 (문서명·발행월·쪽을 source_* 에 적는다). 플랫폼 공용(consultancy_id 없음) 가능.
+      kind="official": 품종사 기준표 (문서명·발행월·쪽을 source_* 에 적는다). 플랫폼 공용(consultancy_id 없음) 가능.
       kind="data":     우리 계군 기록에서 계산 (method 에 계산 방법·기간, sample_flocks 에 계군 수). 컨설팅사마다.
       kind="model":    예측 모델 결과 (model_version). 아직 없음.
     """
@@ -943,10 +943,13 @@ class ReferenceSet(Base):
     name: Mapped[str] = mapped_column(String(160))
     breed: Mapped[str | None] = mapped_column(String(80))  # 품종 이름 (없으면 품종 구분 없이)
     breed_aliases: Mapped[list | None] = mapped_column(JSON)  # 계군 품종 칸에 적는 다른 이름들
-    source_title: Mapped[str | None] = mapped_column(String(300))  # 공식: 문서명
+    source_title: Mapped[str | None] = mapped_column(String(300))  # 품종사: 문서명
     source_url: Mapped[str | None] = mapped_column(String(500))
     source_date: Mapped[str | None] = mapped_column(String(20))  # 발행 (예: 2024-01)
     source_note: Mapped[str | None] = mapped_column(String(300))  # 쪽·표 이름, 기준(국제·지역) 등
+    retrieved_on: Mapped[dt.date | None] = mapped_column(Date)  # 품종사: 문서를 받은 날 (등록일은 created_at)
+    source_file: Mapped[str | None] = mapped_column(String(200))  # 품종사: 읽은 파일 이름
+    source_sha256: Mapped[str | None] = mapped_column(String(64))  # 품종사: 읽은 파일의 지문 (같은 파일인지 확인용)
     method: Mapped[str | None] = mapped_column(String(400))  # 데이터: 계산 방법·기간
     sample_flocks: Mapped[int | None] = mapped_column(Integer)
     model_version: Mapped[str | None] = mapped_column(String(80))
