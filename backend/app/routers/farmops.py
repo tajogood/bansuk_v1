@@ -69,7 +69,7 @@ def get_econ(farm_id: int, user: User = Depends(current_user), db: Session = Dep
     require_owner(db, user, farm_id)
     e = farmops.economics(db, farm_id)
     db.commit()
-    return {**farmops.econ_dict(e, db), "references": ref_options(db)}
+    return {**farmops.econ_dict(e, db), "references": ref_options(db, farm_id)}
 
 
 @router.put("/farms/{farm_id}/economics")
@@ -78,12 +78,12 @@ def put_econ(farm_id: int, body: EconIn, user: User = Depends(current_user), db:
     e = farmops.economics(db, farm_id)
     e.egg_prices = {g: float(v) for g, v in body.egg_prices.items() if g in farmops.GRADES and 0 <= v < 100000}
     e.feed_price, e.other_cost, e.feed_alert_days = body.feed_price, body.other_cost, body.feed_alert_days
-    if body.reference_set_id and body.reference_set_id not in {o["id"] for o in ref_options(db)}:
+    if body.reference_set_id and body.reference_set_id not in {o["id"] for o in ref_options(db, farm_id)}:
         raise HTTPException(400, "고를 수 없는 비교 기준입니다")
     e.reference_set_id = body.reference_set_id
     audit(db, user.id, "economics_updated", target_farm_id=farm_id)
     db.commit()
-    return {**farmops.econ_dict(e, db), "references": ref_options(db)}
+    return {**farmops.econ_dict(e, db), "references": ref_options(db, farm_id)}
 
 
 class StockIn(BaseModel):

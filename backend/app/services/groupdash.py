@@ -39,7 +39,7 @@ def group_dashboard(db: Session, group: FarmGroup, farm_ids: list[int], today: d
             x["hens"] += r.bird_count
             fl = flocks.get(r.flock_id)
             if fl:
-                rv = refs.get(r.farm_id) or refs.setdefault(r.farm_id, resolver(db, r.farm_id))
+                rv = refs.get(r.farm_id) or refs.setdefault(r.farm_id, resolver(db, r.farm_id, farm_model=False))
                 s = standard(rv.of(fl), "lay", age_days(fl, r.date) / 7)
                 if s is not None:
                     x["std_w"] += s * r.bird_count

@@ -93,7 +93,7 @@ def benchmark(db: Session, today: dt.date, window: int = 28, farm_ids: list[int]
         last = max(r.date for r in recs)
         cur = [r for r in recs if r.date > last - dt.timedelta(days=window)]
         prev = [r for r in recs if last - dt.timedelta(days=window * 2) < r.date <= last - dt.timedelta(days=window)]
-        breed = resolver(db, f.id)
+        breed = resolver(db, f.id, farm_model=False)  # 농장끼리 줄 세우므로 같은 잣대
         resolvers.append(breed)
         s = _stats(cur, flocks, breed)
         p = _stats(prev, flocks, breed) if prev else None

@@ -7,8 +7,9 @@
 기준이 없으면 None 을 돌려주고, 화면은 비교를 하지 않는다. 코드에 기준 숫자를 적지 않는다.
 
 계군 하나의 기준은 이 순서로 고른다:
-  1) 계군에 직접 고른 기준  2) 농장 기본 기준
-  3) 계군 품종과 맞는 품종사 기준표 (가장 최근 발행)  4) 같은 품종의 자체 데이터 기준  5) 품종 구분 없는 자체 데이터 기준
+  1) 계군에 직접 고른 기준  2) 농장 기본 기준  3) 이 농장 예측 모델 (검증을 통과한 것, services/farm_model.py)
+  4) 계군 품종과 맞는 품종사 기준표 (가장 최근 발행)  5) 같은 품종의 자체 데이터 기준  6) 품종 구분 없는 자체 데이터 기준
+  농장끼리 줄 세우는 화면(농장 비교·그룹)은 모든 농장이 같은 잣대를 쓰도록 3)을 건너뛴다 (farm_model=False).
 """
 from __future__ import annotations
 
@@ -57,7 +58,11 @@ def source_line(s: ReferenceSet) -> str:
     if s.kind == "data":
         bits = [s.method, f"계군 {s.sample_flocks}개" if s.sample_flocks else None]
         return " · ".join(b for b in bits if b)
-    return " · ".join(b for b in (s.name, s.model_version) if b)
+    st = s.model_stats or {}
+    lay = (st.get("metrics") or {}).get("lay") or {}
+    bits = [s.model_version, f"끝난 사이클 {st['cycles']}개로 학습" if st.get("cycles") else None,
+            f"검증 오차 산란율 ±{lay['mae']:.1f}%p (바탕 곡선 ±{lay['mae_base']:.1f}%p)" if lay.get("mae") is not None else None]
+    return " · ".join(b for b in bits if b)
 
 
 def visible(db: Session):
@@ -118,8 +123,9 @@ def band(curve: Curve | None, metric: str, week: float) -> tuple[float | None, f
 class Resolver:
     """농장 하나의 계군별 기준 고르기 (한 요청 안에서 다시 읽지 않게 기억)."""
 
-    def __init__(self, db: Session, farm: Farm | int):
+    def __init__(self, db: Session, farm: Farm | int, farm_model: bool = True):
         self.db = db
+        self.use_farm_model = farm_model
         self.farm_id = farm if isinstance(farm, int) else farm.id
         e = db.get(FarmEconomics, self.farm_id)
         self.farm_default = e.reference_set_id if e else None
@@ -166,8 +172,8 @@ class Resolver:
             c = load(self.db, flock.reference_set_id, "계군에 고른 기준", self._cache)
         if c is None and self.farm_default:
             c = load(self.db, self.farm_default, "농장 기본 기준", self._cache)
+        week = None
         if c is None:
-            week = None
             if flock is not None and flock.placed_on:
                 # 계군의 마지막 기록 날 주령 (기록이 없으면 출하일·오늘)
                 from sqlalchemy import func
@@ -178,6 +184,12 @@ class Resolver:
 
                 last = self.db.query(func.max(DailyRecord.date)).filter(DailyRecord.flock_id == flock.id).scalar()
                 week = age_days(flock, last or flock.closed_on or local_today()) / 7
+            if self.use_farm_model:
+                for s in self._all():
+                    if s.kind == "model" and s.farm_id == self.farm_id and self._covers(s.id, week):
+                        c = load(self.db, s.id, "이 농장 예측 모델", self._cache)
+                        break
+        if c is None:
             sid, how = self._pick(flock.breed if flock is not None else None, week)
             c = load(self.db, sid, how, self._cache)
         if c is not None:
@@ -189,8 +201,8 @@ class Resolver:
         return self.of(None)
 
 
-def resolver(db: Session, farm: Farm | int) -> Resolver:
-    return Resolver(db, farm)
+def resolver(db: Session, farm: Farm | int, farm_model: bool = True) -> Resolver:
+    return Resolver(db, farm, farm_model)
 
 
 def used(*resolvers: Resolver) -> list[dict]:
@@ -202,11 +214,12 @@ def used(*resolvers: Resolver) -> list[dict]:
     return list(out.values())
 
 
-def options(db: Session) -> list[dict]:
-    """설정 화면에서 고를 수 있는 기준 목록."""
+def options(db: Session, farm_id: int | None = None) -> list[dict]:
+    """설정 화면에서 고를 수 있는 기준 목록 (예측 모델은 그 농장 것만)."""
     return [{"id": s.id, "kind": s.kind, "kind_label": KINDS.get(s.kind, s.kind), "name": s.name, "breed": s.breed,
              "source": source_line(s), "shared": s.consultancy_id is None}
-            for s in visible(db).order_by(ReferenceSet.kind, ReferenceSet.name)]
+            for s in visible(db).order_by(ReferenceSet.kind, ReferenceSet.name)
+            if s.kind != "model" or (farm_id is not None and s.farm_id == farm_id)]
 
 
 def judge(value: float | None, mid: float | None, low: float | None, high: float | None, higher_is_better: bool = True) -> str | None:

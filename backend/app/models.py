@@ -932,7 +932,7 @@ class ReferenceSet(Base):
     기준값은 반드시 출처가 있어야 한다. 코드에 숫자를 적어 두지 않는다.
       kind="official": 품종사 기준표 (문서명·발행월·쪽을 source_* 에 적는다). 플랫폼 공용(consultancy_id 없음) 가능.
       kind="data":     우리 계군 기록에서 계산 (method 에 계산 방법·기간, sample_flocks 에 계군 수). 컨설팅사마다.
-      kind="model":    예측 모델 결과 (model_version). 아직 없음.
+      kind="model":    농장별 예측 모델 (services/farm_model.py). farm_id 농장 전용, model_version·model_stats 에 검증 결과.
     """
 
     __tablename__ = "reference_set"
@@ -953,6 +953,8 @@ class ReferenceSet(Base):
     method: Mapped[str | None] = mapped_column(String(400))  # 데이터: 계산 방법·기간
     sample_flocks: Mapped[int | None] = mapped_column(Integer)
     model_version: Mapped[str | None] = mapped_column(String(80))
+    farm_id: Mapped[int | None] = mapped_column(ForeignKey("farm.id"), index=True)  # 모델: 이 농장 전용
+    model_stats: Mapped[dict | None] = mapped_column(JSON)  # 모델: 학습 사이클·검증 오차·고른 설정
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())

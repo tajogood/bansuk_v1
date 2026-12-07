@@ -281,7 +281,7 @@ export function EconDialog({ token, farmId, initial, onClose, onSaved }: { token
             <option value="">{t("자동: 계군 품종에 맞는 기준")}</option>
             {refs.map((r) => <option key={r.id} value={r.id}>{`${t(r.kind_label)} · ${r.name}`}</option>)}
           </select>
-          <small>{picked ? picked.source : t("품종이 맞는 품종사 기준표 → 같은 품종 자체 데이터 → 전체 자체 데이터 순으로 고릅니다. 맞는 기준이 없으면 비교하지 않습니다.")}</small>
+          <small>{picked ? picked.source : t("검증을 통과한 이 농장 예측 모델 → 품종이 맞는 품종사 기준표 → 같은 품종 자체 데이터 → 전체 자체 데이터 순으로 고릅니다. 맞는 기준이 없으면 비교하지 않습니다.")}</small>
         </label>
         {err && <p className="warn warn-error">{err}</p>}
         <div className="pd-actions">

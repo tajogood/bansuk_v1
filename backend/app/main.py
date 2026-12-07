@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -31,13 +32,26 @@ async def lifespan(_: FastAPI):
         from .services.input_fit import fit_all
 
         fit_all(db)  # 일보를 올렸는데 아직 입력 화면을 맞추지 않은 농장 (한 번만)
-        from .services.reference_data import compute_all
+    from .services.reference_data import compute_all
 
-        compute_all(db)  # 자체 데이터 비교 기준 (주령별 중앙값·사분위)
+    def refs() -> None:
+        """자체 데이터 비교 기준(주령별 중앙값·사분위)과 농장별 예측 모델. 수십 초 걸릴 수 있어 서버를 막지 않게 뒤에서."""
+        try:
+            with SessionLocal() as db2:
+                compute_all(db2)
+        except Exception:  # noqa: BLE001
+            logging.getLogger("bansuk").exception("비교 기준 계산 실패")
+
+    ref_task = None
+    if engine.dialect.name == "sqlite":
+        refs()  # 시험용 작은 DB는 바로
+    elif not reminders.enabled():  # 켜져 있으면 알림 반복(reminders.loop)이 시작하자마자 하루 한 번 계산한다
+        ref_task = asyncio.create_task(asyncio.to_thread(refs))
     task = asyncio.create_task(reminders.loop()) if reminders.enabled() else None
     yield
-    if task:
-        task.cancel()
+    for t in (task, ref_task):
+        if t:
+            t.cancel()
 
 
 from .services.aliases import AliasMiddleware  # noqa: E402

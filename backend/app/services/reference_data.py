@@ -109,6 +109,10 @@ def compute(db: Session, cid: int | None) -> list[str]:
                 s = _save(db, cid, fs[0].breed.strip(), [weeks[f.id] for f in fs], span)
                 if s:
                     made.append(s.name)
+        db.flush()
+        from .farm_model import train_all  # 농장별 예측 모델 (같은 계군 성적을 다시 계산하지 않게 여기서)
+
+        made += train_all(db, cid, farm_ids, weeks)
         db.commit()
         return made
 

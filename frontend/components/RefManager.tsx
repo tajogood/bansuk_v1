@@ -18,7 +18,7 @@ const KIND_ORDER: RefKind[] = ["official", "data", "model"];
 const KIND_HELP: Record<RefKind, string> = {
   official: "품종사가 펴낸 기준표를 출처와 함께 등록한 것",
   data: "우리 계군 기록에서 주령별로 계산한 것 (가운데: 중앙값, 범위: 하위~상위 25%)",
-  model: "예측 모델이 낸 기준 (모델 버전과 함께)",
+  model: "농장마다 출하 끝난 사이클로 학습한 '이 농장이라면 이 정도' 곡선. 검증 오차가 전체 계군 곡선보다 작을 때만 그 농장 평가에 씁니다",
 };
 
 type Draft = { name: string; breed: string; aliases: string; source_title: string; source_date: string; source_url: string; source_note: string; retrieved_on: string };
@@ -161,7 +161,7 @@ export default function RefManager({ token, mode, isAdmin }: { token: string; mo
       <p className="an-muted an-pad">
         {mode === "platform"
           ? t("여기 등록한 품종사 기준표는 모든 컨설팅사가 같이 씁니다. 출처(문서명·발행월)가 없으면 등록할 수 없습니다.")
-          : t("화면의 '기준 대비'는 여기 있는 기준만 씁니다. 계군마다 품종이 맞는 품종사 기준표를 먼저 쓰고, 없으면 같은 품종의 자체 데이터, 그다음 전체 자체 데이터를 씁니다. 맞는 기준이 없으면 비교하지 않습니다.")}
+          : t("화면의 '기준 대비'는 여기 있는 기준만 씁니다. 계군마다 검증을 통과한 그 농장 예측 모델을 먼저 쓰고, 없으면 품종이 맞는 품종사 기준표, 같은 품종의 자체 데이터, 전체 자체 데이터 순으로 씁니다. 농장끼리 비교하는 화면은 같은 잣대를 위해 예측 모델을 쓰지 않습니다.")}
       </p>
       {err && <p className="an-error an-pad">{err}</p>}
       {note && <p className="an-muted an-pad rf-note">{note}</p>}
@@ -174,11 +174,30 @@ export default function RefManager({ token, mode, isAdmin }: { token: string; mo
                 <h2 className={`rf-k k-${k}`}>{t(list?.kinds?.[k] ?? ({ official: "품종사 기준표", data: "자체 데이터", model: "예측 모델" } as const)[k])}</h2>
                 <p className="an-muted">{t(KIND_HELP[k])}</p>
               </div>
-              {rows.length === 0 ? (
+              {k === "model" && (list?.model_evals?.length ?? 0) > 0 ? (
+                <ul className="rf-rows">
+                  {list!.model_evals!.map((m) => {
+                    const lay = m.stats?.metrics?.lay;
+                    return (
+                      <li key={m.id} className={`${sel?.id === m.id ? "is-sel" : ""}${m.active ? "" : " is-off"}`}>
+                        <button type="button" className="rf-row" disabled={!m.active} onClick={() => m.active && open(m.id)}>
+                          <strong>{m.farm}<span className={`ad-badge${m.active ? "" : " s-inactive"}`}>{m.active ? t("사용 중") : t("쓰지 않음")}</span></strong>
+                          <small>
+                            {t("끝난 사이클 {n}개", { n: m.stats?.cycles ?? 0 })}
+                            {lay?.mae != null && ` · ${t("검증 오차 산란율 ±{a}%p (전체 계군 곡선 ±{b}%p)", { a: lay.mae.toFixed(2), b: (lay.mae_base ?? 0).toFixed(2) })}`}
+                          </small>
+                          {!m.active && m.stats?.why && <small>{m.stats.why}</small>}
+                          <small className="rf-meta">{m.model_version}</small>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : rows.length === 0 ? (
                 <p className="an-muted rf-empty">
                   {k === "official" ? (isAdmin ? t("등록된 품종사 기준표가 없습니다. 품종사 관리 가이드 PDF를 올려 등록하세요.") : t("등록된 품종사 기준표가 없습니다."))
                     : k === "data" ? t("아직 계산된 기준이 없습니다. 주령마다 계군 3개 이상 기록이 쌓이면 매일 자동으로 계산합니다.")
-                    : t("아직 예측 모델 기준이 없습니다.")}
+                    : t("아직 학습한 농장이 없습니다. 출하 끝난 사이클이 2개 이상 쌓인 농장부터 매일 학습합니다.")}
                 </p>
               ) : (
                 <ul className="rf-rows">
@@ -226,7 +245,15 @@ export default function RefManager({ token, mode, isAdmin }: { token: string; mo
                   <dt>{t("계군 수")}</dt><dd>{sel.sample_flocks ?? "–"}</dd>
                   <dt>{t("계산 시각")}</dt><dd>{fmtTime(sel.computed_at)}</dd>
                 </>}
-                {sel.kind === "model" && <><dt>{t("모델 버전")}</dt><dd>{sel.model_version ?? "–"}</dd></>}
+                {sel.kind === "model" && <>
+                  <dt>{t("모델 버전")}</dt><dd>{sel.model_version ?? "–"}</dd>
+                  <dt>{t("학습 방법")}</dt><dd>{sel.method}</dd>
+                  {sel.model_stats && <><dt>{t("지표별 검증")}</dt><dd>
+                    {Object.entries(sel.model_stats.metrics).filter(([, v]) => v.mae != null).map(([mk, v]) => (
+                      <div key={mk}>{t(list?.metrics[mk]?.label ?? mk)}: ±{v.mae!.toFixed(2)} ({t("전체 곡선")} ±{v.mae_base!.toFixed(2)}) · {v.used ? t("농장 차이 반영") : t("전체 곡선 그대로")}</div>
+                    ))}
+                  </dd></>}
+                </>}
                 <dt>{t("품종")}</dt><dd>{sel.breed ?? t("구분 없음")}{sel.breed_aliases?.length ? ` (${sel.breed_aliases.join(", ")})` : ""}</dd>
               </dl>
               {sel.metrics && sel.metrics.length > 1 && (

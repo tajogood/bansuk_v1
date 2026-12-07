@@ -163,3 +163,45 @@ def test_breeder_pdf_table_is_parsed_and_self_checked():
     swapped = [" ".join([ln.split()[0], ln.split()[2], ln.split()[1], *ln.split()[3:]]) for ln in lines]
     bad = parse_pages(["AGE HEN\n" + "\n".join(swapped)], "x.pdf")
     assert bad["errors"] and not bad["points"]
+
+
+def _cycle_farm(db, name, n, lay_eggs, start_days_ago):
+    """출하 끝난 사이클 n개 (각 70일 기록)를 가진 농장."""
+    f = Farm(name=name)
+    db.add(f)
+    db.flush()
+    h = House(farm_id=f.id, name="1동", kind="laying")
+    db.add(h)
+    db.flush()
+    for i in range(n):
+        placed = T - dt.timedelta(days=start_days_ago + i * 400)
+        fl = Flock(farm_id=f.id, placed_on=placed, placed_count=10000, status="closed", closed_on=placed + dt.timedelta(days=270))
+        db.add(fl)
+        db.flush()
+        db.add(FlockLocation(flock_id=fl.id, house_id=h.id, from_date=placed, start_count=10000, to_date=fl.closed_on))
+        for d in range(180, 250):
+            db.add(DailyRecord(farm_id=f.id, house_id=h.id, flock_id=fl.id, date=placed + dt.timedelta(days=d), bird_count=10000,
+                               mortality=1, egg_xl=lay_eggs + (i % 3 - 1) * 150, feed_kg=1150, egg_weight=61))
+    return f
+
+
+def test_farm_model_is_used_only_when_it_beats_the_shared_curve(db):
+    """농장별 예측 모델: 늘 높게 나오는 농장은 모델을 쓰고, 다른 농장과 다를 게 없는 농장은 쓰지 않는다(이유를 남긴다)."""
+    _cycle_farm(db, "보통농장", 6, 8800, 3000)
+    good = _cycle_farm(db, "잘하는농장", 4, 9400, 3100)
+    same = _cycle_farm(db, "비슷한농장", 3, 8800, 3200)
+    db.commit()
+    compute(db, None)
+    m = db.query(ReferenceSet).filter_by(kind="model", farm_id=good.id, active=True).one()
+    st = m.model_stats
+    assert st["adopted"] and st["cycles"] == 4 and st["metrics"]["lay"]["mae"] < st["metrics"]["lay"]["mae_base"]
+    assert "검증" in m.method
+    s2 = db.query(ReferenceSet).filter_by(kind="model", farm_id=same.id).one()
+    assert not s2.active and not s2.model_stats["adopted"] and s2.model_stats["why"]
+    # 이 농장 계군 평가는 모델로, 농장끼리 비교는 같은 잣대(모델 제외)로
+    fl = db.query(Flock).filter_by(farm_id=good.id).first()
+    assert resolver(db, good.id).of(fl).kind == "model"
+    assert resolver(db, good.id, farm_model=False).of(fl).kind == "data"
+    # 같은 사이클이면 다음 날 다시 만들지 않는다
+    compute(db, None)
+    assert db.query(ReferenceSet).filter_by(kind="model", farm_id=good.id).count() == 1

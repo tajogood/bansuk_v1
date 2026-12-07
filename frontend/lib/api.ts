@@ -597,6 +597,7 @@ export type RefSet = RefOption & {
   source_note: string | null; method: string | null; sample_flocks: number | null; model_version: string | null; active: boolean;
   computed_at: string | null; metrics?: string[]; weeks?: [number, number] | null; points?: RefPoint[];
   retrieved_on?: string | null; source_file?: string | null; source_sha256?: string | null; created_at?: string | null;
+  farm_id?: number | null; model_stats?: ModelStats | null;
 };
 export type RefPreview = {
   points: RefPoint[]; ignored_columns: string[]; metrics: string[]; source_file?: string | null; source_sha256?: string | null;
@@ -604,7 +605,11 @@ export type RefPreview = {
   suggest?: { name: string; breed: string; breed_aliases: string[]; source_title: string; source_date: string; source_note: string };
   checks?: { rows: number; weeks: [number, number]; pages: number[]; hen_day_sum_ok: number; hen_day_sum_total: number };
 };
-export type RefList = { references: RefSet[]; metrics: Record<string, { label: string; unit: string }>; kinds?: Record<string, string> };
+export type ModelMetricStat = { used: boolean; window?: number; k?: number; mae?: number; mae_base?: number; coverage?: number; points?: number };
+export type ModelStats = { cycles: number; adopted: boolean; why?: string; metrics: Record<string, ModelMetricStat> };
+/** 농장별 예측 모델: 농장마다 가장 최근 학습 결과 (쓰지 않기로 한 것도) */
+export type ModelEval = { id: number; farm_id: number; farm: string | null; active: boolean; model_version: string | null; computed_at: string | null; method: string | null; stats: ModelStats | null };
+export type RefList = { references: RefSet[]; metrics: Record<string, { label: string; unit: string }>; kinds?: Record<string, string>; model_evals?: ModelEval[] };
 export type RefIn = {
   name: string; breed?: string | null; breed_aliases?: string[]; source_title: string; source_url?: string | null; source_date: string;
   source_note?: string | null; points: RefPoint[];

@@ -19,8 +19,8 @@ from sqlalchemy.orm import Session
 
 from ..audit import audit
 from ..db import get_db
-from ..models import ReferencePoint, ReferenceSet, User
-from ..security import BANSUK_ROLES, PLATFORM_ROLE, current_cid, current_user
+from ..models import Farm, ReferencePoint, ReferenceSet, User
+from ..security import BANSUK_ROLES, PLATFORM_ROLE, cid_eq, current_cid, current_user
 from ..services import reference_data
 from ..services.references import KINDS, METRICS, source_line, visible
 from ..services.vaccines import local_today
@@ -58,7 +58,7 @@ def _set_dict(db: Session, s: ReferenceSet, points: bool = False) -> dict:
          "breed_aliases": s.breed_aliases or [], "source": source_line(s), "source_title": s.source_title, "source_url": s.source_url,
          "source_date": s.source_date, "source_note": s.source_note, "method": s.method, "sample_flocks": s.sample_flocks,
          "retrieved_on": s.retrieved_on.isoformat() if s.retrieved_on else None, "source_file": s.source_file,
-         "source_sha256": s.source_sha256, "model_version": s.model_version,
+         "source_sha256": s.source_sha256, "model_version": s.model_version, "farm_id": s.farm_id, "model_stats": s.model_stats,
          "created_at": s.created_at.isoformat() if s.created_at else None,
          "shared": s.consultancy_id is None, "active": s.active,
          "computed_at": s.computed_at.isoformat() if s.computed_at else None,
@@ -73,8 +73,20 @@ def _set_dict(db: Session, s: ReferenceSet, points: bool = False) -> dict:
 @router.get("/api/references")
 def list_refs(_: User = Depends(_staff), db: Session = Depends(get_db)):
     sets = visible(db).order_by(ReferenceSet.kind, ReferenceSet.name).all()
+    # 농장별 예측 모델: 농장마다 가장 최근 학습 결과 (쓰지 않기로 한 것도, 왜인지 보이게)
+    evals = []
+    seen = set()
+    for m in (db.query(ReferenceSet).filter(ReferenceSet.kind == "model", cid_eq(ReferenceSet.consultancy_id))
+              .order_by(ReferenceSet.id.desc())):
+        if m.farm_id in seen:
+            continue
+        seen.add(m.farm_id)
+        f = db.get(Farm, m.farm_id)
+        evals.append({"id": m.id, "farm_id": m.farm_id, "farm": f.name if f else None, "active": m.active,
+                      "model_version": m.model_version, "computed_at": m.computed_at.isoformat() if m.computed_at else None,
+                      "method": m.method, "stats": m.model_stats})
     return {"references": [_set_dict(db, s) for s in sets], "metrics": {k: {"label": v[0], "unit": v[1]} for k, v in METRICS.items()},
-            "kinds": KINDS}
+            "kinds": KINDS, "model_evals": sorted(evals, key=lambda e: (not e["active"], e["farm"] or ""))}
 
 
 @router.get("/api/references/{set_id}")
