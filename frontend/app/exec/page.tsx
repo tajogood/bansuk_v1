@@ -2,6 +2,7 @@
 
 /* 경영 대시보드 (농장주 전용): 이번 달 얼마 남나, 어디서 벌고 어디로 나가나. */
 import SimpleBoard from "@/components/dash/SimpleBoard";
+import RefInfo from "@/components/RefInfo";
 import RefSource from "@/components/RefSource";
 import { useEffect, useMemo, useState } from "react";
 import Columns from "@/components/viz/Columns";
@@ -192,7 +193,7 @@ export default function ExecPage() {
               <div className="sh-scroll">
                 <table className="dt dx-flocks">
                   <thead>
-                    <tr><th>{t("동")}</th><th>{t("주령")}</th><th>{t("수수")}</th><th>{t("산란율")}</th><th>{t("기준")}</th><th>{t("하루 이익")}</th><th>{t("사료비/판")}</th><th>{t("손익분기 산란율")}</th><th>{t("출하 검토")}</th></tr>
+                    <tr><th>{t("동")}</th><th>{t("주령")}</th><th>{t("수수")}</th><th>{t("산란율")}</th><th>{t("기준")}<RefInfo refs={d.references ?? []} label={t("이 기준은?")} /></th><th>{t("하루 이익")}</th><th>{t("사료비/판")}</th><th>{t("손익분기 산란율")}</th><th>{t("출하 검토")}</th></tr>
                   </thead>
                   <tbody>
                     {d.flocks.map((f) => (

@@ -2,6 +2,7 @@
 
 /* 농장 성적 비교 (컨설팅사 경영진): 주령이 달라도 공정하게 '기준 대비'로 줄 세운다. 기준은 출처 있는 DB 기준만. 돈 정보는 없다. */
 import SimpleBoard from "@/components/dash/SimpleBoard";
+import RefInfo from "@/components/RefInfo";
 import RefSource from "@/components/RefSource";
 import { useEffect, useState } from "react";
 import { dashApi, loadSession, type Benchmark } from "@/lib/api";
@@ -31,6 +32,14 @@ export default function BenchmarkPage() {
   const span = Math.min(8, Math.max(4, ...ranked.map((x) => Math.abs(x.lay_dev!))));
   const w = (v: number) => `${Math.min(50, (Math.abs(v) / span) * 50)}%`;
   const med = d?.dist.lay_dev?.median;
+  // 다른 농장들과 비교한 색: 하위 25% 바깥이면 빨강, 상위 25% 바깥이면 초록 (농장이 4곳 미만이면 색 없음)
+  const tone = (key: string, v: number | null | undefined, higherIsBetter: boolean) => {
+    const q = d?.dist[key];
+    if (v == null || !q || ranked.length < 4) return "";
+    const bad = higherIsBetter ? v < q.q1 : v > q.q3;
+    const good = higherIsBetter ? v > q.q3 : v < q.q1;
+    return bad ? "neg" : good ? "pos" : "";
+  };
 
   return (
     <div className="bh dx">
@@ -57,7 +66,7 @@ export default function BenchmarkPage() {
             { key: "summary", title: t("전체 요약"), w: 12, node: (
           <section className="bh-stats kpi dx-kpi">
             <div className="kpi-cell"><span className="kpi-label">{t("관리 농장")}</span><span className="kpi-row"><strong>{d.total.farms}<small>{t("곳")}</small></strong></span><em>{t("{n}수", { n: d.total.birds.toLocaleString() })}</em></div>
-            <div className="kpi-cell"><span className="kpi-label">{t("전체 기준 대비 산란율")}</span><span className="kpi-row"><strong>{sign(d.total.lay_dev)}<small>%p</small></strong></span><em>{t("수수 가중 평균")}</em></div>
+            <div className="kpi-cell"><span className="kpi-label">{t("전체 기준 대비 산란율")}<RefInfo refs={d.references ?? []} label={t("이 기준은?")} manageLink /></span><span className="kpi-row"><strong>{sign(d.total.lay_dev)}<small>%p</small></strong></span><em>{t("수수 가중 평균")}</em></div>
             <div className="kpi-cell"><span className="kpi-label">{t("중간 농장")}</span><span className="kpi-row"><strong>{sign(med)}<small>%p</small></strong></span><em>{t("상위 25% {a} · 하위 25% {b}", { a: sign(d.dist.lay_dev?.q3), b: sign(d.dist.lay_dev?.q1) })}</em></div>
             <div className={`kpi-cell${d.attention.length ? " is-neg" : ""}`}><span className="kpi-label">{t("방문이 필요한 농장")}</span><span className="kpi-row"><strong>{d.attention.length}<small>{t("곳")}</small></strong></span><em>{t("성적 기준")}</em></div>
             <div className="kpi-cell"><span className="kpi-label">{t("입력이 밀린 농장")}</span><span className="kpi-row"><strong>{d.data_issues.length}<small>{t("곳")}</small></strong></span><em>{t("3일 이상 또는 입력률 70% 미만")}</em></div>
@@ -103,7 +112,7 @@ export default function BenchmarkPage() {
                   <thead>
                     <tr>
                       <th>{t("순위")}</th><th>{t("농장")}</th><th>{t("수수")}</th><th>{t("주령")}</th><th>{t("산란율")}</th>
-                      <th className="bm-bar-h">{t("기준 대비")}</th><th>{t("직전 기간 대비")}</th><th>{t("주간 폐사율")}</th><th>{t("수당 사료")}</th>
+                      <th className="bm-bar-h">{t("기준 대비")}<RefInfo refs={d.references ?? []} label={t("이 기준은?")} manageLink /></th><th>{t("직전 기간 대비")}</th><th>{t("주간 폐사율")}</th><th>{t("수당 사료")}</th>
                       <th>{t("사료요구율")}</th><th>{t("난중 차이")}</th><th>{t("파란율")}</th><th>{t("입력률")}</th>
                     </tr>
                   </thead>
@@ -124,12 +133,13 @@ export default function BenchmarkPage() {
                             </span>
                           ) : "–"}
                         </td>
-                        <td className={x.lay_dev_trend != null && x.lay_dev_trend < -1 ? "neg" : x.lay_dev_trend != null && x.lay_dev_trend > 1 ? "pos" : ""}>{x.lay_dev_trend != null ? `${x.lay_dev_trend > 0 ? "▲" : x.lay_dev_trend < 0 ? "▼" : ""} ${Math.abs(x.lay_dev_trend).toFixed(1)}` : "–"}</td>
-                        <td className={x.mort_week != null && x.mort_week > 0.2 ? "neg" : ""}>{f(x.mort_week, 2)}%</td>
+                        {/* 색은 고정 폭이 아니라 이번에 비교하는 농장들 분포로: 하위 25%보다 나쁘면 빨강, 상위 25%보다 좋으면 초록 */}
+                        <td className={tone("lay_dev_trend", x.lay_dev_trend, true)}>{x.lay_dev_trend != null ? `${x.lay_dev_trend > 0 ? "▲" : x.lay_dev_trend < 0 ? "▼" : ""} ${Math.abs(x.lay_dev_trend).toFixed(1)}` : "–"}</td>
+                        <td className={tone("mort_week", x.mort_week, false)}>{f(x.mort_week, 2)}%</td>
                         <td>{f(x.feed_g, 0)}g</td>
-                        <td>{f(x.fcr, 2)}</td>
-                        <td className={x.eggw_dev != null && x.eggw_dev < -1.5 ? "neg" : ""}>{sign(x.eggw_dev)}g</td>
-                        <td className={x.crack != null && x.crack > 2 ? "neg" : ""}>{f(x.crack, 2)}%</td>
+                        <td className={tone("fcr", x.fcr, false)}>{f(x.fcr, 2)}</td>
+                        <td className={tone("eggw_dev", x.eggw_dev, true)}>{sign(x.eggw_dev)}g</td>
+                        <td className={tone("crack", x.crack, false)}>{f(x.crack, 2)}%</td>
                         <td className={x.completeness != null && x.completeness < 70 ? "neg" : ""}>{x.completeness ?? "–"}%</td>
                       </tr>
                     ))}

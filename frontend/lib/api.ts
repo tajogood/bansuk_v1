@@ -589,7 +589,12 @@ export const overviewApi = { get: (t: string, days = 90) => request<Overview>(`/
 /* ---------- 비교 기준 (출처 있는 DB 기준만) ---------- */
 export type RefKind = "official" | "data" | "model";
 /** 화면에서 쓴 비교 기준과 출처 (품종사 기준표 / 자체 데이터 / 예측 모델) */
-export type RefMeta = { id: number; kind: RefKind; kind_label: string; name: string; breed: string | null; source: string; how?: string };
+export type RefDetail = {
+  breed?: string | null; source_title?: string | null; source_date?: string | null; source_url?: string | null; source_note?: string | null;
+  retrieved_on?: string | null; shared?: boolean; method?: string | null; sample_flocks?: number | null; computed_at?: string | null;
+  model_version?: string | null; cycles?: number | null; mae?: number | null; mae_base?: number | null;
+};
+export type RefMeta = { id: number; kind: RefKind; kind_label: string; name: string; breed: string | null; source: string; how?: string; detail?: RefDetail };
 export type RefOption = RefMeta & { shared: boolean };
 export type RefPoint = { metric: string; week: number; value: number; low: number | null; high: number | null; n: number | null };
 export type RefSet = RefOption & {

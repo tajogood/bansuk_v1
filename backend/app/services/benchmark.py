@@ -152,6 +152,6 @@ def benchmark(db: Session, today: dt.date, window: int = 28, farm_ids: list[int]
     rows.sort(key=lambda r: (r.get("rank") is None, r.get("rank") or 0))
     return {"as_of": today.isoformat(), "window": window, "farms": rows, "attention": attention, "data_issues": data_issues,
             "references": used(*resolvers),
-            "dist": {k: dist(k) for k in ("lay_dev", "mort_week", "feed_g", "fcr", "crack", "completeness")},
+            "dist": {k: dist(k) for k in ("lay_dev", "mort_week", "feed_g", "fcr", "crack", "completeness", "lay_dev_trend", "eggw_dev")},
             "total": {"farms": len(rows), "birds": sum(r.get("birds") or 0 for r in rows),
                       "lay_dev": round(sum((r.get("lay_dev") or 0) * (r.get("birds") or 0) for r in ranked) / (sum(r.get("birds") or 0 for r in ranked) or 1), 1) if ranked else None}}

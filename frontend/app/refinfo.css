@@ -1,0 +1,34 @@
+/* 비교 기준 설명 단추·창 (components/RefInfo) */
+.ri-btn { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: inherit; border-radius: 6px; }
+/* 눌러 볼 수 있다는 표시: 점선 밑줄 (휴대폰은 마우스를 올릴 수 없으니 늘 보이게) */
+.ri-btn:not(.is-icon):not(.ref-chip) { text-decoration: underline dotted; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.ri-btn:not(.is-icon):not(.ref-chip):hover { text-decoration-style: solid; }
+.ri-btn:focus-visible { outline: 2px solid var(--bs-focus, #087f73); outline-offset: 2px; }
+.ri-btn.is-icon { display: inline-flex; align-items: center; justify-content: center; width: 1.25em; height: 1.25em; margin-left: 3px; color: var(--bs-ink-3); font-size: 0.875em; vertical-align: baseline; }
+.ri-btn.is-icon:hover { color: var(--bs-barn); text-decoration: none; }
+.ri-btn.ref-chip { cursor: pointer; display: inline-flex; align-items: baseline; gap: 5px; padding: 1px 8px; border-radius: 999px; background: var(--st-missing-soft); color: var(--bs-ink); }
+.ri-btn.ref-chip .ri-mark { margin-left: 1px; }
+.ri-btn.ref-chip:hover { text-decoration: none; filter: brightness(0.97); }
+.ri-mark { font-style: normal; font-size: 0.75rem; color: var(--bs-ink-3); }
+.ri-panel {
+  position: fixed; z-index: 1000; max-height: min(70vh, 520px); overflow: auto;
+  padding: 14px 16px; border-radius: 12px; border: 1px solid var(--bs-line);
+  background: var(--bs-surface-solid, #fff); color: var(--bs-ink);
+  box-shadow: 0 12px 32px rgba(15, 30, 40, 0.18);
+  font-size: 0.875rem; line-height: 1.5; text-align: left; font-weight: 400; white-space: normal;
+}
+.ri-panel p { margin: 0 0 8px; }
+.ri-panel h3 { margin: 0 0 6px; font-size: 0.9375rem; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ri-cmp { padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--bs-line); }
+.ri-cmp > strong { display: block; margin-bottom: 4px; }
+.ri-cmp dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 0 0 6px; }
+.ri-cmp dt { color: var(--bs-ink-3); }
+.ri-cmp dd { margin: 0; font-variant-numeric: tabular-nums; }
+.ri-note, .ri-how, .ri-src { color: var(--bs-ink-3); font-size: 0.8125rem; }
+.ri-ref + .ri-ref { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--bs-line); }
+.ri-more { display: inline-block; margin-top: 4px; color: var(--bs-barn); font-size: 0.8125rem; }
+.ri-panel .ref-chip { display: inline-flex; padding: 1px 8px; border-radius: 999px; background: var(--st-missing-soft); }
+.ri-panel .ref-chip b { font-size: 0.75rem; }
+.ri-panel .ref-chip.k-official b { color: var(--st-info); }
+.ri-panel .ref-chip.k-data b { color: var(--bs-barn); }
+.ri-panel .ref-chip.k-model b { color: var(--st-observe); }

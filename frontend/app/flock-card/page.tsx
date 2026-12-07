@@ -3,6 +3,7 @@
 /* 계군 성적표: 입추수 기준 누적 성적을 비교 기준(출처 있는 DB 기준)·이전 계군과 같은 주령에서 비교한다. */
 import { useEffect, useMemo, useState } from "react";
 import LineChart, { type Series } from "@/components/viz/LineChart";
+import RefInfo from "@/components/RefInfo";
 import RefSource from "@/components/RefSource";
 import { cardApi, loadSession, type FlockCard } from "@/lib/api";
 import { pickFarm } from "@/lib/currentFarm";
@@ -55,6 +56,7 @@ export default function FlockCardPage() {
   if (!session) return <main className="sh"><p>{t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a></p></main>;
   const s = card?.summary;
   const diff = (a: number | null | undefined, b: number | null | undefined) => (a == null || b == null ? null : a - b);
+  const refs = card?.reference ? [card.reference] : [];
   const hhGap = diff(s?.hh_eggs, s?.std_hh_eggs);
   const mGap = diff(s?.mort_cum_pct, s?.std_mort_cum);
 
@@ -85,12 +87,20 @@ export default function FlockCardPage() {
             <div>
               <span>{t("입추수당 누적 산란")}</span>
               <strong>{f1(s.hh_eggs)}<small>{t("개")}</small></strong>
-              <em className={hhGap == null ? "" : s.std_hh_eggs_low != null ? (s.hh_eggs != null && s.hh_eggs < s.std_hh_eggs_low ? "down" : "up") : ""}>{t("기준 {v}", { v: f1(s.std_hh_eggs) })}{hhGap != null && ` (${hhGap >= 0 ? "+" : ""}${f1(hhGap)})`}</em>
+              <em className={hhGap == null ? "" : s.std_hh_eggs_low != null ? (s.hh_eggs != null && s.hh_eggs < s.std_hh_eggs_low ? "down" : "up") : ""}>
+                <RefInfo refs={refs} compare={{ label: t("입추수당 누적 산란"), value: s.hh_eggs, mid: s.std_hh_eggs, lo: s.std_hh_eggs_low, unit: t("개") }}>
+                  {t("기준 {v}", { v: f1(s.std_hh_eggs) })}{hhGap != null && ` (${hhGap >= 0 ? "+" : ""}${f1(hhGap)})`}
+                </RefInfo>
+              </em>
             </div>
             <div>
               <span>{t("생존율")}</span>
               <strong>{f1(s.livability, 1)}<small>%</small></strong>
-              <em className={mGap == null || s.std_mort_cum_high == null ? "" : s.mort_cum_pct != null && s.mort_cum_pct > s.std_mort_cum_high ? "down" : "up"}>{t("누적 폐사 {v}% · 기준 {s}%", { v: f1(s.mort_cum_pct, 2), s: f1(s.std_mort_cum, 1) })}</em>
+              <em className={mGap == null || s.std_mort_cum_high == null ? "" : s.mort_cum_pct != null && s.mort_cum_pct > s.std_mort_cum_high ? "down" : "up"}>
+                <RefInfo refs={refs} compare={{ label: t("누적 폐사율"), value: s.mort_cum_pct, mid: s.std_mort_cum, hi: s.std_mort_cum_high, unit: "%", digits: 2 }}>
+                  {t("누적 폐사 {v}% · 기준 {s}%", { v: f1(s.mort_cum_pct, 2), s: f1(s.std_mort_cum, 1) })}
+                </RefInfo>
+              </em>
             </div>
             <div>
               <span>{t("피크 산란율")}</span>
@@ -150,8 +160,8 @@ export default function FlockCardPage() {
               <table className="sh-table fc-weeks">
                 <thead>
                   <tr>
-                    <th>{t("주령")}</th><th>{t("수수")}</th><th>{t("산란율")}</th><th>{t("기준")}</th><th>{t("난중")}</th><th>{t("기준")}</th>
-                    <th>{t("수당 사료")}</th><th>{t("주간 폐사")}</th><th>{t("누적 폐사")}</th><th>{t("누적 산란")}</th><th>{t("기준")}</th>
+                    <th>{t("주령")}</th><th>{t("수수")}</th><th>{t("산란율")}</th><th>{t("기준")}<RefInfo refs={refs} label={t("이 기준은?")} /></th><th>{t("난중")}</th><th>{t("기준")}<RefInfo refs={refs} label={t("이 기준은?")} /></th>
+                    <th>{t("수당 사료")}</th><th>{t("주간 폐사")}</th><th>{t("누적 폐사")}</th><th>{t("누적 산란")}</th><th>{t("기준")}<RefInfo refs={refs} label={t("이 기준은?")} /></th>
                   </tr>
                 </thead>
                 <tbody>

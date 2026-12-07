@@ -44,10 +44,28 @@ class Curve:
     source: str  # 화면에 보일 출처 한 줄
     points: dict[str, list[tuple[float, float, float | None, float | None, int | None]]] = field(default_factory=dict)
     how: str = ""  # 왜 이 기준을 골랐는지 (계군 직접·농장 기본·품종 일치·자체 데이터)
+    detail: dict = field(default_factory=dict)  # 화면 '이 기준은?' 설명에 쓸 출처 항목
 
     def meta(self) -> dict:
         return {"id": self.id, "kind": self.kind, "kind_label": KINDS.get(self.kind, self.kind), "name": self.name,
-                "breed": self.breed, "source": self.source, "how": self.how}
+                "breed": self.breed, "source": self.source, "how": self.how, "detail": self.detail}
+
+
+def detail_of(s: ReferenceSet) -> dict:
+    """보는 사람이 '이 비교값은 뭐지?' 할 때 보여 줄 항목 (종류별로 다름)."""
+    d: dict = {"breed": s.breed}
+    if s.kind == "official":
+        d.update(source_title=s.source_title, source_date=s.source_date, source_url=s.source_url, source_note=s.source_note,
+                 retrieved_on=s.retrieved_on.isoformat() if s.retrieved_on else None, shared=s.consultancy_id is None)
+    elif s.kind == "data":
+        d.update(method=s.method, sample_flocks=s.sample_flocks,
+                 computed_at=s.computed_at.date().isoformat() if s.computed_at else None)
+    else:
+        st = s.model_stats or {}
+        lay = (st.get("metrics") or {}).get("lay") or {}
+        d.update(model_version=s.model_version, cycles=st.get("cycles"), mae=lay.get("mae"), mae_base=lay.get("mae_base"),
+                 computed_at=s.computed_at.date().isoformat() if s.computed_at else None)
+    return d
 
 
 def source_line(s: ReferenceSet) -> str:
@@ -80,7 +98,7 @@ def load(db: Session, set_id: int | None, how: str = "", _cache: dict | None = N
     s = visible(db).filter(ReferenceSet.id == set_id).one_or_none()
     c = None
     if s:
-        c = Curve(id=s.id, kind=s.kind, name=s.name, breed=s.breed, source=source_line(s), how=how)
+        c = Curve(id=s.id, kind=s.kind, name=s.name, breed=s.breed, source=source_line(s), how=how, detail=detail_of(s))
         for p in db.query(ReferencePoint).filter(ReferencePoint.set_id == s.id).order_by(ReferencePoint.metric, ReferencePoint.week):
             c.points.setdefault(p.metric, []).append((p.week, p.value, p.low, p.high, p.n))
     if _cache is not None:

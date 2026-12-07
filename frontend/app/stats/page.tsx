@@ -3,6 +3,7 @@
 /* 생산 통계: 계사별 평소 범위(관리도), 앞으로 8주 생산 예측, 같은 날 들어온 계사끼리 비교.
    사장·관리자·반석이 주 1회 "어느 동이 평소와 다르게 가는가, 앞으로 얼마나 나오나"를 보는 화면. */
 import SimpleBoard from "@/components/dash/SimpleBoard";
+import RefInfo from "@/components/RefInfo";
 import RefSource from "@/components/RefSource";
 import { useEffect, useMemo, useState } from "react";
 import BandChart from "@/components/viz/BandChart";
@@ -220,7 +221,7 @@ export default function StatsPage() {
                       <h3>{t("{d} 입추 계군", { d: g.placed_on.replaceAll("-", ".") })} <small>{t("{w}주령 · {n}동", { w: g.age_weeks, n: g.houses.length })}</small></h3>
                       <div className="stx-table-wrap">
                         <table className="stx-table">
-                          <thead><tr><th>{t("계사")}</th><th className="num">{t("산란율")}</th><th className="num">{t("기준 대비")}</th><th className="num">{t("수당 사료")}</th><th className="num">{t("수당 음수")}</th><th className="num">{t("28일 폐사")}</th><th className="num">{t("전입 후 손실")}</th></tr></thead>
+                          <thead><tr><th>{t("계사")}</th><th className="num">{t("산란율")}</th><th className="num">{t("기준 대비")}<RefInfo refs={d.references ?? []} label={t("이 기준은?")} /></th><th className="num">{t("수당 사료")}</th><th className="num">{t("수당 음수")}</th><th className="num">{t("28일 폐사")}</th><th className="num">{t("전입 후 손실")}</th></tr></thead>
                           <tbody>
                             {g.houses.map((r) => (
                               <tr key={r.house_id}>

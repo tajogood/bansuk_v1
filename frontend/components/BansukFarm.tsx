@@ -5,6 +5,7 @@
    위: 요약 띠 8개 (생산·사료·계란)
    가운데: 지표 추이 (동별) + 오른쪽 접종·부검
    아래: 동별 현황 표 (모든 지표), 규격 분포, 일별 상세 기록 (CSV 내려받기) */
+import RefInfo from "@/components/RefInfo";
 import RefSource from "@/components/RefSource";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Dashboard from "./Dashboard";
@@ -16,7 +17,7 @@ import { rolling7Padded } from "@/lib/rolling";
 import SmoothToggle, { useSmooth } from "./viz/SmoothToggle";
 import ScopeSwitch from "./ScopeSwitch";
 import { BriefingPanel, FeedStockPanel, MoneyPanel, useBriefing } from "./FarmBriefing";
-import { api, boardApi, loadSession, type MetricCatalog } from "@/lib/api";
+import { api, boardApi, loadSession, type MetricCatalog, type RefMeta } from "@/lib/api";
 import Board, { coreKpis, type Section } from "./dash/Board";
 import { useLang, useT } from "@/lib/i18n";
 import { usePref } from "@/lib/usePref";
@@ -52,6 +53,9 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk", embed
   const { brief, reload } = useBriefing(token, farmId);
   const myRole = typeof window !== "undefined" ? loadSession()?.user.role ?? "" : "";
   const std = new Map((brief?.houses ?? []).map((b) => [b.house_id, b]));
+  // 동마다 쓴 비교 기준 (누르면 설명)
+  const refById = new Map((brief?.references ?? []).map((r) => [r.id, r]));
+  const refOf = (houseId: number) => { const id = std.get(houseId)?.reference_id; return id != null ? refById.get(id) : undefined; };
   // 이 농장 생산일보에 실제로 있는 항목 (없는 항목의 탭·열은 숨긴다)
   const [cat, setCat] = useState<MetricCatalog | null>(null);
   useEffect(() => {
@@ -242,12 +246,12 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk", embed
                     {has("lay_rate") && <td className="num strong">
                       {rearing ? "–" : fmt(a?.lay)}
                       {!rearing && dl !== null && <span className={`delta ${dl <= -2 ? "bad" : dl < 0 ? "soft" : "good"}`}> {dl > 0 ? "▲" : dl < 0 ? "▼" : ""}{Math.abs(dl).toFixed(1)}</span>}
-                      {!rearing && <StdNote v={a?.lay} s={std.get(h.house.id)?.std_lay} lo={std.get(h.house.id)?.std_lay_low} />}
+                      {!rearing && <StdNote v={a?.lay} s={std.get(h.house.id)?.std_lay} lo={std.get(h.house.id)?.std_lay_low} refMeta={refOf(h.house.id)} label={t("산란율 (최근 7일 평균)")} unit="%" />}
                     </td>}
                     {has("mortality") && <td className="num">{int(a?.deaths)}<small className="muted-c"> {a?.deathPct != null ? `${a.deathPct.toFixed(2)}%` : ""}</small></td>}
-                    {has("feed_per_bird_g") && <td className="num">{fmt(a?.feedG)}g{!rearing && <StdNote v={a?.feedG} s={std.get(h.house.id)?.std_feed_g} lo={std.get(h.house.id)?.std_feed_low} hi={std.get(h.house.id)?.std_feed_high} />}</td>}
+                    {has("feed_per_bird_g") && <td className="num">{fmt(a?.feedG)}g{!rearing && <StdNote v={a?.feedG} s={std.get(h.house.id)?.std_feed_g} lo={std.get(h.house.id)?.std_feed_low} hi={std.get(h.house.id)?.std_feed_high} refMeta={refOf(h.house.id)} label={t("수당 사료 (최근 7일 평균)")} unit="g" />}</td>}
                     {has("fcr") && <td className="num">{rearing ? "–" : fmt(a?.fcr, 2)}</td>}
-                    {has("egg_weight") && <td className="num">{rearing ? "–" : fmt(a?.eggW)}{!rearing && <StdNote v={a?.eggW} s={std.get(h.house.id)?.std_egg_weight} />}</td>}
+                    {has("egg_weight") && <td className="num">{rearing ? "–" : fmt(a?.eggW)}{!rearing && <StdNote v={a?.eggW} s={std.get(h.house.id)?.std_egg_weight} lo={std.get(h.house.id)?.std_egg_weight_low} hi={std.get(h.house.id)?.std_egg_weight_high} refMeta={refOf(h.house.id)} label={t("난중 (최근 7일 평균)")} unit="g" />}</td>}
                     {has("egg_mass") && <td className="num">{rearing ? "–" : `${fmt(a?.massG)}g`}</td>}
                     {has("water_feed_ratio") && <td className="num">{fmt(a?.wf, 2)}</td>}
                     {has("water_per_bird_ml") && <td className="num">{int(a?.waterMl)}ml</td>}
@@ -378,15 +382,17 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk", embed
 /* 기준 대비 작은 글씨: 기준 88.3 (+1.2).
    벗어남 표시는 기준의 범위(lo~hi: 자체 데이터는 하위·상위 25%, 품종사 기준표은 기준표 범위)로만 한다. 범위가 없으면 색을 넣지 않는다. */
 type N = number | null | undefined;
-function StdNote({ v, s, lo, hi }: { v: N; s: N; lo?: N; hi?: N }) {
+/* 누르면 '이 기준은?' 설명 (지금 값·기준·범위, 기준의 출처, 이 계군에 쓴 이유) */
+function StdNote({ v, s, lo, hi, refMeta, label, unit = "" }: { v: N; s: N; lo?: N; hi?: N; refMeta?: RefMeta; label: string; unit?: string }) {
   const t = useT();
   if (s == null) return null;
   const d = v != null ? v - s : null;
   const off = v != null && ((lo != null && v < lo) || (hi != null && v > hi));
-  const range = lo != null || hi != null ? t("범위 {a}~{b}", { a: lo != null ? lo.toFixed(1) : "", b: hi != null ? hi.toFixed(1) : "" }) : t("범위 정보 없음");
   return (
-    <small className={`std-note${off ? " is-off" : ""}`} title={range}>
-      {t("기준 {s}", { s: s.toFixed(1) })}{d != null && ` (${d > 0 ? "+" : ""}${d.toFixed(1)})`}
+    <small className={`std-note${off ? " is-off" : ""}`}>
+      <RefInfo refs={refMeta ? [refMeta] : []} compare={{ label, value: v, mid: s, lo, hi, unit }}>
+        {t("기준 {s}", { s: s.toFixed(1) })}{d != null && ` (${d > 0 ? "+" : ""}${d.toFixed(1)})`}
+      </RefInfo>
     </small>
   );
 }

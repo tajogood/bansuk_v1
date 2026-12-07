@@ -2,6 +2,7 @@
 
 /* 그룹(회사) 현황: 한 회사의 농장들을 한 화면에서 나란히. 사장·본사가 보는 첫 화면. */
 import SimpleBoard from "@/components/dash/SimpleBoard";
+import RefInfo from "@/components/RefInfo";
 import RefSource from "@/components/RefSource";
 import HouseTreemap from "@/components/dash/HouseTreemap";
 import { useEffect, useMemo, useState } from "react";
@@ -93,7 +94,11 @@ export default function GroupPage() {
           <section className="bh-stats kpi dx-kpi">
             <div className="kpi-cell"><span className="kpi-label">{t("하루 평균 산란")}</span><span className="kpi-row"><strong>{k.week.eggs_day.toLocaleString()}<small>{t("개")}</small></strong></span><Delta a={k.week.eggs_day} b={k.prev.eggs_day} label={t("전주")} /></div>
             <div className="kpi-cell"><span className="kpi-label">{t("그룹 산란율")}</span><span className="kpi-row"><strong>{f1(k.week.lay)}<small>%</small></strong></span>
-              <em className={(vsStd(k.week) ?? 0) >= 0 ? "up" : "down"}>{t("주령 기준 {v}%", { v: f1(k.week.std_lay) })}</em></div>
+              <em className={(vsStd(k.week) ?? 0) >= 0 ? "up" : "down"}>
+                <RefInfo refs={d.references ?? []} compare={{ label: t("그룹 산란율 (기준이 있는 계군끼리, 최근 7일)"), value: k.week.std_lay != null && k.week.std_gap != null ? k.week.std_lay + k.week.std_gap : null, mid: k.week.std_lay, unit: "%" }}>
+                  {t("주령 기준 {v}%", { v: f1(k.week.std_lay) })}
+                </RefInfo>
+              </em></div>
             <div className="kpi-cell"><span className="kpi-label">{t("주간 폐사율")}</span><span className="kpi-row"><strong>{f1(k.week.mort_week, 2)}<small>%</small></strong></span><em>{t("폐사·도태 {n}수", { n: k.week.deaths.toLocaleString() })}</em></div>
             <div className="kpi-cell"><span className="kpi-label">{t("사료 사용 (7일)")}</span><span className="kpi-row"><strong>{(k.week.feed / 1000).toFixed(1)}<small>t</small></strong></span><Delta a={k.week.feed} b={k.prev.feed} label={t("전주")} good="down" /></div>
             <div className="kpi-cell"><span className="kpi-label">{t("사육 수수")}</span><span className="kpi-row"><strong>{k.birds.toLocaleString()}<small>{t("수")}</small></strong></span><em>{t("마지막 기록 {d}", { d: (d.as_of ?? "").slice(5).replace("-", "/") })}</em></div>
@@ -118,8 +123,9 @@ export default function GroupPage() {
                   <dl>
                     <div><dt>{t("사육 수수")}</dt><dd>{f.birds.toLocaleString()}</dd></div>
                     <div><dt>{t("하루 평균 산란")}</dt><dd>{f.week.eggs_day.toLocaleString()}<small> {sign(pct(f.week.eggs_day, f.prev.eggs_day))}</small></dd></div>
-                    <div><dt>{t("산란율")}</dt><dd>{f1(f.week.lay)}%<small className={dev != null && dev < -2 ? "neg-t" : ""}> {t("기준 {v}", { v: f1(f.week.std_lay) })}</small></dd></div>
-                    <div><dt>{t("주간 폐사율")}</dt><dd className={f.week.mort_week != null && f.week.mort_week > 0.2 ? "neg-t" : ""}>{f1(f.week.mort_week, 2)}%</dd></div>
+                    {/* 빨강은 고정 폭이 아니라 다른 농장들과 비교해서: 기준 대비가 하위 25%, 폐사율이 상위 25%보다 높을 때 */}
+                    <div><dt>{t("산란율")}</dt><dd>{f1(f.week.lay)}%<small className={dev != null && f.bench?.quartile === 4 ? "neg-t" : ""}> <RefInfo refs={d.references ?? []} compare={{ label: t("{f} 산란율 (기준이 있는 계군끼리, 최근 7일)", { f: f.farm }), value: f.week.std_lay != null && f.week.std_gap != null ? f.week.std_lay + f.week.std_gap : null, mid: f.week.std_lay, unit: "%" }}>{t("기준 {v}", { v: f1(f.week.std_lay) })}</RefInfo></small></dd></div>
+                    <div><dt>{t("주간 폐사율")}</dt><dd className={f.week.mort_week != null && d.bench.dist.mort_week && f.week.mort_week > d.bench.dist.mort_week.q3 ? "neg-t" : ""}>{f1(f.week.mort_week, 2)}%</dd></div>
                     <div><dt>{t("수당 사료")}</dt><dd>{f.bench?.feed_g != null ? `${f1(f.bench.feed_g, 0)}g` : "–"}</dd></div>
                     <div><dt>{t("마지막 기록")}</dt><dd className={f.bench?.lag_days != null && f.bench.lag_days >= 3 ? "neg-t" : ""}>{f.last_date ? f.last_date.slice(5).replace("-", "/") : "–"}</dd></div>
                   </dl>
