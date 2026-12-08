@@ -6,7 +6,7 @@ import { api } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
 
-/** 예전(휴대폰 번호로 만든) 계정의 첫 단계: 앞으로 로그인에 쓸 이메일을 등록한다. 등록하면 번호로는 로그인하지 않는다. */
+/** 예전(휴대폰 번호로 만든) 계정의 첫 단계: 앞으로 로그인에 쓸 아이디(영문 아이디 또는 이메일)를 정한다. 정하면 번호로는 로그인하지 않는다. */
 export default function SetEmail({
   session,
   knownPin,
@@ -24,7 +24,8 @@ export default function SetEmail({
   const [pin, setPin] = useState(knownPin ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const ok = /^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(email.trim());
+  const v = email.trim().toLowerCase();
+  const ok = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(v) || (/^[a-z0-9][a-z0-9._-]{2,49}$/.test(v) && /[a-z]/.test(v));
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -48,12 +49,12 @@ export default function SetEmail({
         <span className="an-spacer" />
         <LangToggle />
       </div>
-      <h1>{t("로그인 이메일 등록")}</h1>
-      <p className="muted">{t("이제 휴대폰 번호 대신 이메일로 로그인합니다. 앞으로 쓸 이메일을 등록해 주세요. 비밀번호는 그대로입니다.")}</p>
+      <h1>{t("로그인 아이디 정하기")}</h1>
+      <p className="muted">{t("이제 휴대폰 번호 대신 아이디로 로그인합니다. 앞으로 쓸 아이디(영문 소문자·숫자 3자 이상, 또는 이메일)를 정해 주세요. 비밀번호는 그대로입니다.")}</p>
       <label>
-        {t("이메일")}
-        <input type="email" inputMode="email" autoComplete="email" autoCapitalize="none" spellCheck={false}
-          placeholder="name@example.com" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus required />
+        {t("아이디")}
+        <input type="text" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+          placeholder={t("아이디 또는 이메일")} value={email} onChange={(e) => setEmail(e.target.value)} autoFocus required />
       </label>
       {!knownPin && (
         <label>
@@ -63,7 +64,7 @@ export default function SetEmail({
       )}
       {error && <p className="warn warn-error">{error}</p>}
       <button className="btn-primary" type="submit" disabled={busy || !ok || !pin}>
-        {busy ? t("저장 중") : t("이메일 등록")}
+        {busy ? t("저장 중") : t("아이디 저장")}
       </button>
       <button type="button" className="link-btn center" onClick={onCancel}>
         {t("다른 계정으로 로그인")}

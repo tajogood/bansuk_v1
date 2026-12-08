@@ -279,7 +279,7 @@ export default function AdminPage() {
         {tab === "users" && (
           <section className="an-card">
             <div className="ad-toolbar">
-              <input className="ad-search" placeholder={t("이름, 이메일, 번호, 농장으로 찾기")} value={q} onChange={(e) => setQ(e.target.value)} />
+              <input className="ad-search" placeholder={t("이름, 아이디, 번호, 농장으로 찾기")} value={q} onChange={(e) => setQ(e.target.value)} />
               <div className="an-seg ad-seg">
                 {(
                   [
@@ -310,7 +310,7 @@ export default function AdminPage() {
                 <tr>
                   <th>{t("이름")}</th>
                   <th>{t("역할")}</th>
-                  <th>{t("이메일 (아이디)")}</th>
+                  <th>{t("아이디")}</th>
                   <th>{t("휴대폰")}</th>
                   <th>{t("농장")}</th>
                   <th>{t("상태")}</th>
@@ -323,7 +323,7 @@ export default function AdminPage() {
                   <tr key={u.id} className={u.status === "inactive" ? "is-off" : ""}>
                     <td className="strong">{u.name}</td>
                     <td>{u.role_label}</td>
-                    <td>{u.email ?? <span className="ad-badge s-temp">{t("이메일 미등록")}</span>}</td>
+                    <td>{u.email ?? <span className="ad-badge s-temp">{t("아이디 미등록")}</span>}</td>
                     <td className="num">{u.phone ? formatPhone(u.phone) : <span className="an-muted">–</span>}</td>
                     <td>{u.role === "farm_owner" ? u.farm_ids.map((id) => farmName.get(id)).join(", ") : <span className="an-muted">{t("전체")}</span>}</td>
                     <td>
@@ -473,9 +473,9 @@ export default function AdminPage() {
               <input value={userDraft.name} onChange={(e) => setUserDraft({ ...userDraft, name: e.target.value })} required autoFocus />
             </label>
             <label>
-              {t("이메일 (로그인 아이디)")}
-              <input type="email" inputMode="email" autoCapitalize="none" spellCheck={false} value={userDraft.email}
-                onChange={(e) => setUserDraft({ ...userDraft, email: e.target.value })} placeholder="name@example.com" required={!userDraft.id} />
+              {t("로그인 아이디 (영문 또는 이메일)")}
+              <input type="text" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={userDraft.email}
+                onChange={(e) => setUserDraft({ ...userDraft, email: e.target.value })} placeholder={t("예: bansuk 또는 name@example.com")} required={!userDraft.id} />
               {userDraft.id && !userDraft.email && <small className="an-muted">{t("비워 두면 본인이 다음 로그인 때 직접 등록합니다")}</small>}
             </label>
             <label>

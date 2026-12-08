@@ -17,6 +17,7 @@ from ..security import (
     check_new_pin,
     find_user_by_email,
     find_user_for_login,
+    LOGIN_ID_HELP,
     valid_email,
     hash_pin,
     issue_token,
@@ -29,7 +30,7 @@ from ..security import (
 
 router = APIRouter(prefix="/api", tags=["auth"])
 _DUMMY = hash_pin("timing-equalizer")
-_BAD = "이메일 또는 비밀번호가 맞지 않습니다"
+_BAD = "아이디 또는 비밀번호가 맞지 않습니다"
 
 
 def _farms_for(db: Session, user: User) -> list[dict]:
@@ -141,14 +142,14 @@ class EmailIn(BaseModel):
 
 @router.post("/auth/email")
 def set_email(body: EmailIn, user: User = Depends(session_user), db: Session = Depends(get_db)):
-    """내 로그인 이메일 등록·변경. 등록하면 휴대폰 번호로는 더 이상 로그인하지 않는다."""
+    """내 로그인 아이디(이메일 또는 영문 아이디) 등록·변경. 정하면 휴대폰 번호로는 더 이상 로그인하지 않는다."""
     if not verify_pin(body.pin, user.pin_hash):
         raise HTTPException(400, "지금 비밀번호가 맞지 않습니다")
     if not valid_email(body.email):
-        raise HTTPException(400, "이메일 형식이 맞지 않습니다")
+        raise HTTPException(400, LOGIN_ID_HELP)
     other = find_user_by_email(db, body.email)
     if other and other.id != user.id:
-        raise HTTPException(409, "이미 다른 계정이 쓰는 이메일입니다")
+        raise HTTPException(409, "이미 다른 계정이 쓰는 아이디입니다")
     first = not user.email_idx
     user.set_email(body.email)
     audit(db, user.id, "email_set" if first else "email_changed", target_user_id=user.id)

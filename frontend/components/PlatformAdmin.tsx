@@ -131,7 +131,7 @@ export default function PlatformAdmin({ token }: { token: string }) {
                           <li key={a.id}>
                             <span>{a.name}</span>
                             <span className="an-muted">{a.email ?? (a.phone ? formatPhone(a.phone) : "")}</span>
-                            {!a.email && <span className="ad-badge s-temp">{t("이메일 미등록")}</span>}
+                            {!a.email && <span className="ad-badge s-temp">{t("아이디 미등록")}</span>}
                             {a.status === "temp" && <span className="ad-badge s-temp">{t("첫 로그인 전")}</span>}
                             {a.status === "inactive" && <span className="ad-badge s-inactive">{t("꺼짐")}</span>}
                             {a.last_login_at && <span className="an-muted">{t("마지막 로그인 {at}", { at: fmtTime(a.last_login_at) })}</span>}
@@ -203,9 +203,9 @@ export default function PlatformAdmin({ token }: { token: string }) {
               <input value={adminDraft.name} onChange={(e) => setAdminDraft({ ...adminDraft, name: e.target.value })} required autoFocus />
             </label>
             <label>
-              {t("이메일 (로그인 아이디)")}
-              <input type="email" inputMode="email" autoCapitalize="none" spellCheck={false} value={adminDraft.email}
-                onChange={(e) => setAdminDraft({ ...adminDraft, email: e.target.value })} placeholder="name@example.com" required />
+              {t("로그인 아이디 (영문 또는 이메일)")}
+              <input type="text" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={adminDraft.email}
+                onChange={(e) => setAdminDraft({ ...adminDraft, email: e.target.value })} placeholder={t("예: bansuk 또는 name@example.com")} required />
             </label>
             <label>
               {t("휴대폰 번호 (연락처, 선택)")}

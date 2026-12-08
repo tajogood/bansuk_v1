@@ -141,7 +141,7 @@ def test_deactivated_account_cannot_log_in(client):
 def test_english_responses(client):
     en = {"Accept-Language": "en"}
     r = client.post("/api/auth/login", json={"login": em(ADMIN), "pin": "nope"}, headers=en)
-    assert r.json()["detail"] == "Email or password is incorrect"
+    assert r.json()["detail"] == "ID or password is incorrect"
     h = {**bearer(login(client, ADMIN, "135790")), **en}
     blocked = client.get("/api/admin/users", headers=h)
     assert blocked.json()["detail"]["message"] == "You need to set a new password"
@@ -162,7 +162,8 @@ def test_email_login_and_legacy_phone_account_moves_to_email(client):
     h = bearer(r)
     blocked = client.get("/api/notifications", headers=h)
     assert blocked.status_code == 403 and blocked.json()["detail"]["code"] == "email_required"
-    assert client.post("/api/auth/email", headers=h, json={"email": "no-at-sign", "pin": "246810"}).status_code == 400
+    assert client.post("/api/auth/email", headers=h, json={"email": "a b", "pin": "246810"}).status_code == 400
+    assert client.post("/api/auth/email", headers=h, json={"email": "12345", "pin": "246810"}).status_code == 400  # 숫자만은 번호와 헷갈림
     assert client.post("/api/auth/email", headers=h, json={"email": "farm@Example.com", "pin": "000000"}).status_code == 400
     ok = client.post("/api/auth/email", headers=h, json={"email": " Farm@Example.com ", "pin": "246810"})
     assert ok.status_code == 200 and ok.json()["user"]["needs_email"] is False and ok.json()["user"]["email"] == "farm@example.com"
@@ -177,3 +178,13 @@ def test_email_login_and_legacy_phone_account_moves_to_email(client):
     with engine.connect() as con:
         raw = " ".join(str(r) for r in con.execute(text("select email_enc, email_idx from app_user")).fetchall())
     assert "farm@example.com" not in raw
+
+
+def test_plain_id_login(client):
+    """아이디는 이메일 말고 영문 아이디(예: bansuk)도 된다."""
+    db = SessionLocal()
+    db.add(make_user("대성", "010-4646-4646", "farm_owner", pin="246810", email="daesung"))
+    db.commit()
+    db.close()
+    assert client.post("/api/auth/login", json={"login": "Daesung", "pin": "246810"}).status_code == 200
+    assert client.post("/api/auth/login", json={"login": "010-4646-4646", "pin": "246810"}).status_code == 401  # 아이디가 있으면 번호로는 안 됨

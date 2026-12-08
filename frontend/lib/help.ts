@@ -47,7 +47,7 @@ export const HELP: HelpTopic[] = [
       {
         title: l("로그인", "Signing in"),
         steps: [
-          l("이메일과 비밀번호를 넣습니다. 이메일을 아직 등록하지 않은 예전 계정은 휴대폰 번호로 로그인한 뒤 이메일을 등록합니다.", "Enter your email and password. Older accounts without an email sign in with their phone number once and then register an email."),
+          l("아이디와 비밀번호를 넣습니다. 아이디를 아직 정하지 않은 예전 계정은 휴대폰 번호로 로그인한 뒤 아이디를 정합니다.", "Enter your ID and password. Older accounts without an ID sign in with their phone number once and then set an ID."),
           l("처음 로그인할 때는 관리자에게 받은 임시 비밀번호(6자리)를 넣고, 새 비밀번호를 정합니다.", "On first sign-in, enter the 6-digit temporary password from your administrator and set a new one."),
           l("한 번 로그인하면 그 기기에서는 다시 묻지 않습니다. 비밀번호를 잊었거나 계정이 잠기면 관리자에게 초기화·잠금 풀기를 부탁하세요.", "Once signed in, the device remembers you. If you forget the password or the account is locked, ask an administrator to reset or unlock it."),
         ],
@@ -730,7 +730,7 @@ export const HELP: HelpTopic[] = [
       {
         title: l("계정", "Accounts"),
         steps: [
-          l("'계정 만들기'에서 이름, 이메일(로그인 아이디), 휴대폰 번호(연락처, 선택), 종류(농장주·수의사·연구원·관리자), 볼 수 있는 농장을 정합니다.", "In Create account set name, email (login ID), phone number (contact, optional), type (farm, vet, researcher, admin) and accessible farms."),
+          l("'계정 만들기'에서 이름, 로그인 아이디(영문 또는 이메일), 휴대폰 번호(연락처, 선택), 종류(농장주·수의사·연구원·관리자), 볼 수 있는 농장을 정합니다.", "In Create account set name, login ID (letters or an email), phone number (contact, optional), type (farm, vet, researcher, admin) and accessible farms."),
           l("저장하면 임시 비밀번호(6자리)가 한 번 나옵니다. '안내 문구 복사'로 전달하세요.", "Saving shows a 6-digit temporary password once. Use Copy instructions to send it."),
           l("잠긴 계정은 '잠금 풀기', 비밀번호를 잊으면 '비밀번호 초기화'를 씁니다. '사용'을 끄면 바로 로그아웃됩니다.", "Use Unlock for locked accounts and Reset password for forgotten ones. Turning off Active signs the user out immediately."),
         ],

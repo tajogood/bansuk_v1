@@ -253,7 +253,7 @@ export default function Page() {
           setSession(s);
           setKnownPin(null);
           setFarmId(pickFarm(s) || null);
-          showToast(t("이메일을 등록했습니다. 다음부터 이메일로 로그인합니다"));
+          showToast(t("아이디를 정했습니다. 다음부터 이 아이디로 로그인합니다"));
         }}
         onCancel={() => signOut(session)}
       />

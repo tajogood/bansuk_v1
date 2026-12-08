@@ -78,15 +78,14 @@ export default function Login({ onLogin }: { onLogin: (s: Session, pin: string) 
       <h1>{t("로그인")}</h1>
       <p className="muted">{t("한 번 로그인하면 이 기기에서는 다시 묻지 않습니다.")}</p>
       <label>
-        {t("이메일")}
+        {t("아이디")}
         <input
           type="text"
-          inputMode="email"
           autoComplete="username"
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
-          placeholder="name@example.com"
+          placeholder={t("아이디 또는 이메일")}
           value={id}
           onChange={(e) => setId(e.target.value)}
           required
@@ -110,13 +109,13 @@ export default function Login({ onLogin }: { onLogin: (s: Session, pin: string) 
         />
       </label>
       {error && <p className="warn warn-error">{error}</p>}
-      <button className="btn-primary" type="submit" disabled={busy || !(id.includes("@") || id.replace(/\D/g, "").length >= 10) || !pin}>
+      <button className="btn-primary" type="submit" disabled={busy || id.trim().length < 3 || !pin}>
         {busy ? t("확인 중") : t("로그인")}
       </button>
       <p className="login-help">
         {t("계정은 반석에서 만들어 드립니다. 비밀번호를 잊었으면 반석 담당자에게 초기화를 요청하세요.")}
       </p>
-      <p className="login-help">{t("이메일을 아직 등록하지 않은 예전 계정은 휴대폰 번호로 로그인한 뒤 이메일을 등록합니다.")}</p>
+      <p className="login-help">{t("아이디를 아직 정하지 않은 예전 계정은 휴대폰 번호로 로그인한 뒤 아이디를 정합니다.")}</p>
     </form>
     </div>
   );

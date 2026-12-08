@@ -236,7 +236,7 @@ function Staff({ d, token, farmId, done, fail }: Common) {
       <section className="sh-card sh-form">
         <h2>{t("직원 계정 만들기")}</h2>
         <label>{t("이름")}<input value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} /></label>
-        <label>{t("이메일 (로그인 아이디)")}<input type="email" inputMode="email" autoCapitalize="none" spellCheck={false} value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} placeholder="name@example.com" /></label>
+        <label>{t("로그인 아이디 (영문 또는 이메일)")}<input type="text" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} placeholder={t("예: bansuk 또는 name@example.com")} /></label>
         <label>{t("휴대폰 번호 (연락처, 선택)")}<input inputMode="tel" value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} placeholder="010-0000-0000" /></label>
         <div className="sh-seg st-seg3" role="radiogroup" aria-label={t("권한")}>
           {Object.entries(d.labels.staff_roles).map(([k, l]) => (
@@ -251,7 +251,7 @@ function Staff({ d, token, farmId, done, fail }: Common) {
             ))}
           </div>
         )}
-        <button type="button" className="btn-primary sh-save" disabled={!v.name.trim() || !v.email.includes("@") || (v.role === "farm_worker" && !v.house_ids.length)} onClick={add}>{t("계정 만들기")}</button>
+        <button type="button" className="btn-primary sh-save" disabled={!v.name.trim() || v.email.trim().length < 3 || (v.role === "farm_worker" && !v.house_ids.length)} onClick={add}>{t("계정 만들기")}</button>
         {pin && (
           <div className="st-pin" role="status">
             <strong>{t("{n}님 임시 비밀번호", { n: pin.name })}: {pin.pin}</strong>
@@ -263,13 +263,13 @@ function Staff({ d, token, farmId, done, fail }: Common) {
         <h2>{t("직원")}</h2>
         <div className="sh-scroll">
           <table className="sh-table">
-            <thead><tr><th>{t("이름")}</th><th>{t("권한")}</th><th>{t("이메일 (아이디)")}</th><th>{t("휴대폰")}</th><th>{t("맡은 동")}</th><th>{t("상태")}</th><th /></tr></thead>
+            <thead><tr><th>{t("이름")}</th><th>{t("권한")}</th><th>{t("아이디")}</th><th>{t("휴대폰")}</th><th>{t("맡은 동")}</th><th>{t("상태")}</th><th /></tr></thead>
             <tbody>
               {(d.staff ?? []).map((s) => (
                 <tr key={s.id} className={s.active ? "" : "st-off"}>
                   <td className="strong">{s.name}</td>
                   <td>{t(s.role_label)}</td>
-                  <td>{s.email ?? t("이메일 미등록")}</td>
+                  <td>{s.email ?? t("아이디 미등록")}</td>
                   <td>{s.phone ?? "–"}</td>
                   <td>{s.role === "farm_worker" ? s.house_ids.map(hname).join(", ") : "–"}</td>
                   <td>{!s.active ? t("꺼짐") : s.must_change_pin ? t("첫 로그인 전") : t("사용")}</td>

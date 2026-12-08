@@ -107,6 +107,13 @@ EXACT: dict[str, str] = {
     "로그인에 쓸 이메일을 넣어 주세요": "Enter the email to sign in with",
     "로그인에 쓸 이메일을 먼저 등록해 주세요": "Register the email you will sign in with first",
     "이메일 아이디는 넣지 마세요": "Do not include your email name",
+    "아이디 또는 비밀번호가 맞지 않습니다": "ID or password is incorrect",
+    "아이디를 확인해 주세요 (영문 소문자·숫자 3자 이상, 또는 이메일)": "Check the ID (3+ lowercase letters/numbers, or an email)",
+    "이미 이 아이디로 만든 계정이 있습니다": "An account with this ID already exists",
+    "이미 다른 계정이 쓰는 아이디입니다": "Another account already uses this ID",
+    "로그인에 쓸 아이디를 넣어 주세요": "Enter the ID to sign in with",
+    "로그인에 쓸 아이디를 먼저 정해 주세요": "Set the ID you will sign in with first",
+    "로그인 아이디는 넣지 마세요": "Do not include your sign-in ID",
     "임시 비밀번호 기한이 지났습니다. 반석 관리자에게 다시 받아 주세요":
         "The temporary password has expired. Ask a Bansuk admin for a new one",
     "지금 비밀번호가 맞지 않습니다": "Current password is incorrect",
