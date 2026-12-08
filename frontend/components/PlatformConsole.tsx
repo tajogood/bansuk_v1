@@ -7,15 +7,27 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
 import PlatformAdmin from "@/components/PlatformAdmin";
 import { formatPhone } from "@/components/Login";
-import { ApiError, consoleApi, type ConsoleAudit, type ConsoleOverview, type ConsoleStatus, type ConsoleSystem, type ConsoleUser } from "@/lib/api";
+import { ApiError, consoleApi, type MonitorData, type MonitorEventRow, type MonitorJob, type MonitorKind, type ConsoleAudit, type ConsoleOverview, type ConsoleStatus, type ConsoleSystem, type ConsoleUser } from "@/lib/api";
 import { locale, useT } from "@/lib/i18n";
 import "../app/analysis.css";
 import "../app/admin.css";
 import "../app/console.css";
 
-type Tab = "overview" | "consultancies" | "users" | "system" | "audit";
-const TABS: Tab[] = ["overview", "consultancies", "users", "system", "audit"];
-const TAB_LABEL: Record<Tab, string> = { overview: "개요", consultancies: "컨설팅사", users: "계정", system: "시스템", audit: "변경 기록" };
+type Tab = "overview" | "monitor" | "consultancies" | "users" | "system" | "audit";
+const TABS: Tab[] = ["overview", "monitor", "consultancies", "users", "system", "audit"];
+const TAB_LABEL: Record<Tab, string> = { overview: "개요", monitor: "상태 감시", consultancies: "컨설팅사", users: "계정", system: "시스템", audit: "변경 기록" };
+const KINDS: MonitorKind[] = ["server", "request", "job", "client", "network"];
+const KIND_LABEL: Record<MonitorKind, string> = { server: "서버 오류", request: "요청 형식 오류", job: "작업 오류", client: "화면 오류", network: "연결 실패" };
+const KIND_HELP: Record<MonitorKind, string> = {
+  server: "서버가 요청을 처리하다 실패했습니다. 사용자는 오류 안내를 봤습니다.",
+  request: "화면이 보낸 요청의 모양이 서버와 다릅니다. 화면과 서버 버전이 어긋났을 때 주로 납니다.",
+  job: "알림·비교 기준 계산 같은 백그라운드 작업이 실패했습니다.",
+  client: "사용자 브라우저에서 화면 코드가 오류를 냈습니다.",
+  network: "사용자 기기가 서버에 닿지 못했습니다. 기기 오프라인이면 농장 쪽 인터넷 문제입니다.",
+};
+const JOB_STATE: Record<MonitorJob["state"], [string, string]> = {
+  ok: ["정상", "s-active"], failing: ["실패", "s-locked"], stale: ["멈춘 듯함", "s-locked"], never: ["아직 안 돌았음", "s-temp"], off: ["꺼 둠", "s-inactive"],
+};
 const STATUS_LABEL: Record<ConsoleStatus, string> = {
   active: "사용 중", temp: "임시 비밀번호", expired: "임시 비밀번호 만료", locked: "잠김", inactive: "꺼짐", no_id: "아이디 미등록",
 };
@@ -93,6 +105,7 @@ export default function PlatformConsole({ token }: { token: string }) {
         ))}
       </nav>
       {tab === "overview" && <Overview token={token} onOpen={go} />}
+      {tab === "monitor" && <Monitor token={token} />}
       {tab === "consultancies" && (
         <div className="ad-body">
           <PlatformAdmin token={token} embedded />
@@ -121,9 +134,11 @@ function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
 function Overview({ token, onOpen }: { token: string; onOpen: (t: Tab) => void }) {
   const t = useT();
   const { data, error } = useLoad<ConsoleOverview>(() => consoleApi.overview(token), [token]);
+  const mon = useLoad<MonitorData>(() => consoleApi.monitor(token), [token]);
   if (error) return <p className="an-error an-pad">{error}</p>;
   if (!data) return <p className="an-muted an-pad">{t("불러오는 중…")}</p>;
   const T = data.totals;
+  const M = mon.data;
   const attention = (data.status.locked ?? 0) + (data.status.expired ?? 0) + (data.status.no_id ?? 0);
   return (
     <div className="ad-body pc-grid">
@@ -154,6 +169,13 @@ function Overview({ token, onOpen }: { token: string; onOpen: (t: Tab) => void }
         </div>
       </section>
 
+      {M && M.health !== "ok" && (
+        <button type="button" className={`pc-alert ${M.health === "problem" ? "is-bad" : ""}`} onClick={() => onOpen("monitor")}>
+          <strong>{t(M.health === "problem" ? "확인할 문제가 있습니다" : "살펴볼 오류가 있습니다")}</strong>
+          <span>{healthReason(M, t)}</span>
+          <span className="pc-alert-go">{t("상태 감시 보기")}</span>
+        </button>
+      )}
       {attention > 0 && (
         <button type="button" className="pc-alert" onClick={() => onOpen("users")}>
           <strong>{t("살펴볼 계정 {n}개", { n: attention })}</strong>
@@ -459,6 +481,191 @@ function Audit({ token }: { token: string }) {
             </tbody>
           </table>
         </div>
+      </section>
+    </div>
+  );
+}
+
+function healthReason(m: MonitorData, t: ReturnType<typeof useT>): string {
+  const parts: string[] = [];
+  for (const j of m.jobs) if (j.state === "failing" || j.state === "stale") parts.push(t("{job} {state}", { job: t(j.label), state: t(JOB_STATE[j.state][0]) }));
+  for (const k of KINDS) if (m.summary[k].today) parts.push(t("오늘 {kind} {n}건", { kind: t(KIND_LABEL[k]), n: m.summary[k].today }));
+  return parts.join(", ");
+}
+
+function scopeName(c: MonitorEventRow["consultancies"][number], t: ReturnType<typeof useT>) {
+  return c.name ?? (c.scope === "platform" ? t("플랫폼") : c.scope === "none" ? t("로그인 전") : t("없음"));
+}
+
+function Bars({ daily }: { daily: { day: string; n: number }[] }) {
+  const max = Math.max(1, ...daily.map((d) => d.n));
+  return (
+    <svg className="pc-bars" viewBox={`0 0 ${daily.length * 6} 20`} width={daily.length * 6} height="20" role="img"
+      aria-label={daily.map((d) => `${d.day} ${d.n}`).join(", ")}>
+      {daily.map((d, i) => (
+        <rect key={d.day} x={i * 6} y={d.n ? 20 - Math.max(2, (d.n / max) * 20) : 19} width="4" height={d.n ? Math.max(2, (d.n / max) * 20) : 1}
+          className={d.n ? (i === daily.length - 1 ? "on today" : "on") : "off"} />
+      ))}
+    </svg>
+  );
+}
+
+function Monitor({ token }: { token: string }) {
+  const t = useT();
+  const [kind, setKind] = useState<MonitorKind | "">("");
+  const [resolved, setResolved] = useState(false);
+  const [open, setOpen] = useState<number | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const { data, error, reload } = useLoad<MonitorData>(() => consoleApi.monitor(token, { kind, resolved }), [token, kind, resolved]);
+  if (error) return <p className="an-error an-pad">{error}</p>;
+  if (!data) return <p className="an-muted an-pad">{t("불러오는 중…")}</p>;
+
+  const mark = async (e: MonitorEventRow, done: boolean) => {
+    setMsg(null);
+    try {
+      await (done ? consoleApi.resolve(token, e.id) : consoleApi.reopen(token, e.id));
+      setMsg(t(done ? "해결로 표시했습니다. 다시 나면 목록에 돌아옵니다." : "다시 열었습니다"));
+      setOpen(null);
+      reload();
+    } catch (err) {
+      setMsg(err instanceof ApiError ? err.message : t("처리하지 못했습니다"));
+    }
+  };
+  const health = {
+    ok: [t("지금 확인할 문제가 없습니다"), t("오늘 난 오류가 없고 백그라운드 작업도 제때 돌고 있습니다.")],
+    warning: [t("살펴볼 오류가 있습니다"), healthReason(data, t)],
+    problem: [t("확인할 문제가 있습니다"), healthReason(data, t)],
+  }[data.health];
+
+  return (
+    <div className="ad-body pc-grid">
+      <section className={`pc-health is-${data.health}`} role="status">
+        <strong>{health[0]}</strong>
+        <span>{health[1]}</span>
+        <button type="button" className="an-mini" onClick={reload}>{t("새로 고침")}</button>
+      </section>
+
+      <section className="pc-kpis pc-kinds" aria-label={t("종류별 오류")}>
+        {KINDS.map((k) => {
+          const S = data.summary[k];
+          return (
+            <button key={k} type="button" className={`pc-kpi pc-kind-btn ${kind === k ? "is-on" : ""}`} aria-pressed={kind === k}
+              onClick={() => setKind(kind === k ? "" : k)} title={t(KIND_HELP[k])}>
+              <span className="pc-kpi-l">{t(KIND_LABEL[k])}</span>
+              <span className={`pc-kpi-n ${S.today ? "is-hot" : ""}`}>{n(S.today)}</span>
+              <span className="pc-kpi-s">{t("오늘 · 7일 {w} · 남은 묶음 {o}", { w: n(S.week), o: S.open })}</span>
+            </button>
+          );
+        })}
+      </section>
+
+      <section className="an-card pc-wide">
+        <h2 className="pc-h2">{t("백그라운드 작업")}</h2>
+        <div className="an-table-wrap">
+          <table className="ad-table">
+            <thead>
+              <tr>
+                <th>{t("작업")}</th>
+                <th>{t("상태")}</th>
+                <th>{t("마지막 성공")}</th>
+                <th>{t("마지막 실패")}</th>
+                <th className="num">{t("실행 / 실패")}</th>
+                <th className="num">{t("걸린 시간")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.jobs.map((j) => (
+                <tr key={j.name}>
+                  <td>
+                    <span className="strong">{t(j.label)}</span>
+                    {j.every_s && <div className="an-muted pc-sub">{j.every_s >= 86400 ? t("하루 한 번") : t("{m}분마다", { m: Math.round(j.every_s / 60) })}</div>}
+                  </td>
+                  <td><span className={`ad-badge ${JOB_STATE[j.state][1]}`}>{t(JOB_STATE[j.state][0])}</span></td>
+                  <td>{j.last_ok_at ? ago(j.last_ok_at, t) : <span className="an-muted">{t("없음")}</span>}</td>
+                  <td>
+                    {j.last_error_at ? (
+                      <>
+                        {ago(j.last_error_at, t)}
+                        <div className="an-muted pc-sub pc-detail">{j.last_error}</div>
+                      </>
+                    ) : <span className="an-muted">{t("없음")}</span>}
+                  </td>
+                  <td className="num">{n(j.runs)} / {n(j.failures)}</td>
+                  <td className="num">{j.last_duration_ms != null ? (j.last_duration_ms >= 1000 ? `${(j.last_duration_ms / 1000).toFixed(1)}s` : `${j.last_duration_ms}ms`) : ""}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {data.jobs.some((j) => j.state === "stale") && (
+          <p className="pc-foot pc-warn">{t("'멈춘 듯함'은 정해진 주기의 두 배가 지나도록 돌지 않았다는 뜻입니다. 서버가 다시 시작되며 멈췄는지 확인해 주세요.")}</p>
+        )}
+      </section>
+
+      <section className="pc-wide">
+        <div className="ad-toolbar">
+          <div className="pc-seg" role="group" aria-label={t("오류 종류")}>
+            <button type="button" aria-pressed={kind === ""} onClick={() => setKind("")}>{t("전체")}</button>
+            {KINDS.map((k) => (
+              <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)}>{t(KIND_LABEL[k])}</button>
+            ))}
+          </div>
+          <label className="pc-check">
+            <input type="checkbox" checked={resolved} onChange={(e) => setResolved(e.target.checked)} />
+            {t("해결한 것도 보기")}
+          </label>
+          <span className="an-spacer" />
+          <span className="an-muted">{t("{n}개 묶음", { n: data.events.length })}</span>
+        </div>
+        {msg && <p className="pc-msg" role="status">{msg}</p>}
+        {kind && <p className="an-muted pc-foot pc-kind-help">{t(KIND_HELP[kind])}</p>}
+        <div className="an-card pc-events">
+          {data.events.map((e) => (
+            <div key={e.id} className={`pc-ev ${open === e.id ? "is-open" : ""} ${e.resolved_at ? "is-done" : ""}`}>
+              <button type="button" className="pc-ev-row" aria-expanded={open === e.id} onClick={() => setOpen(open === e.id ? null : e.id)}>
+                <span className={`pc-kind k-${e.kind}`}>{t(KIND_LABEL[e.kind])}</span>
+                <span className="pc-ev-main">
+                  <span className="pc-ev-title">{e.title}</span>
+                  <span className="an-muted pc-sub">
+                    {[e.where, e.consultancies.map((c) => scopeName(c, t)).slice(0, 2).join(", "), e.context.device].filter(Boolean).join(" · ")}
+                  </span>
+                </span>
+                <Bars daily={e.daily} />
+                <span className="pc-ev-count num">
+                  <strong>{n(e.count)}</strong>
+                  <span className="an-muted">{e.today ? t("오늘 {n}", { n: e.today }) : t("오늘 0")}</span>
+                </span>
+                <span className="pc-when">{ago(e.last_at, t)}</span>
+              </button>
+              {open === e.id && (
+                <div className="pc-ev-detail">
+                  <dl className="pc-dl">
+                    <dt>{t("처음 · 마지막")}</dt><dd>{fmtTime(e.first_at)} · {fmtTime(e.last_at)}</dd>
+                    {e.where && e.where !== e.context.screen && <><dt>{t("위치")}</dt><dd className="num">{e.where}</dd></>}
+                    {e.context.screen && <><dt>{t("화면")}</dt><dd className="num">{e.context.screen}</dd></>}
+                    {e.context.status != null && <><dt>{t("응답")}</dt><dd>{e.context.status}{e.context.ms != null && ` · ${e.context.ms}ms`}</dd></>}
+                    {e.context.device && <><dt>{t("마지막 기기")}</dt><dd>{e.context.device}</dd></>}
+                    <dt>{t("컨설팅사")}</dt>
+                    <dd>{e.consultancies.map((c) => `${scopeName(c, t)} ${c.count}`).join(", ")}</dd>
+                    {e.users.length > 0 && (
+                      <><dt>{t("겪은 사람")}</dt><dd>{e.users.map((u) => `${u.name}${u.login ? ` (${u.login})` : ""} ${u.count}`).join(", ")}</dd></>
+                    )}
+                  </dl>
+                  {e.detail && <pre className="pc-trace">{e.detail}</pre>}
+                  <div className="an-actions">
+                    {e.resolved_at
+                      ? <button type="button" className="ad-btn" onClick={() => mark(e, false)}>{t("다시 열기")}</button>
+                      : <button type="button" className="ad-btn an-primary" onClick={() => mark(e, true)}>{t("해결로 표시")}</button>}
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+          {!data.events.length && (
+            <p className="an-muted pc-empty">{t(resolved || kind ? "맞는 기록이 없습니다" : "남은 오류가 없습니다. 새로 나면 여기에 모입니다.")}</p>
+          )}
+        </div>
+        <p className="an-muted pc-foot">{t("같은 오류는 한 줄로 묶어 셉니다. 입력값·비밀번호는 저장하지 않으며, 90일 동안 다시 나지 않은 기록은 지웁니다.")}</p>
       </section>
     </div>
   );

@@ -1,3 +1,4 @@
+import { reportNetwork } from "./monitor";
 import type {
   DailyRecord,
   PlanTarget,
@@ -98,8 +99,10 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string):
       },
     });
   } catch {
+    reportNetwork(path, init.method ?? "GET");
     throw new ApiError(0, OFFLINE());
   }
+  if (res.status >= 502 && res.status <= 504) reportNetwork(path, init.method ?? "GET", res.status === 504 ? "timeout" : "unreachable");
   if (!res.ok) {
     let msg = tr("요청을 처리하지 못했습니다 ({status})", { status: res.status });
     let code: string | undefined;
@@ -259,7 +262,27 @@ export type ConsoleSystem = {
   jobs: { breeder_tables: number; data_refs: number; data_refs_at: string | null; farm_models: number; farm_models_tried: number; farm_models_at: string | null };
 };
 export type ConsoleAudit = { id: number; at: string | null; action: string; actor: string | null; consultancy: string | null; target_user: string | null; target_farm: string | null; detail: Record<string, unknown> };
+export type MonitorKind = "server" | "request" | "job" | "client" | "network";
+export type MonitorJob = { name: string; label: string; every_s: number | null; state: "ok" | "failing" | "stale" | "never" | "off"; enabled: boolean;
+  last_started_at: string | null; last_ok_at: string | null; last_error_at: string | null; last_error: string | null;
+  last_duration_ms: number | null; runs: number; failures: number };
+export type MonitorEventRow = { id: number; kind: MonitorKind; title: string; where: string | null; detail: string | null;
+  context: { device?: string; screen?: string; status?: number; ms?: number; reason?: string };
+  count: number; today: number; week: number; daily: { day: string; n: number }[];
+  consultancies: { name: string | null; scope: "consultancy" | "platform" | "none"; count: number }[]; users: { id: number; name: string; login?: string | null; count: number }[];
+  last_user: { id: number; name: string; login: string | null } | null; first_at: string; last_at: string; resolved_at: string | null };
+export type MonitorData = { health: "ok" | "warning" | "problem";
+  summary: Record<MonitorKind, { today: number; week: number; open: number; new_24h: number }>;
+  jobs: MonitorJob[]; events: MonitorEventRow[] };
 export const consoleApi = {
+  monitor: (t: string, p: { kind?: string; resolved?: boolean } = {}) => {
+    const qs = new URLSearchParams();
+    if (p.kind) qs.set("kind", p.kind);
+    if (p.resolved) qs.set("show_resolved", "true");
+    return request<MonitorData>(`/api/platform/monitor?${qs}`, {}, t);
+  },
+  resolve: (t: string, id: number) => request<{ ok: boolean }>(`/api/platform/monitor/${id}/resolve`, { method: "POST" }, t),
+  reopen: (t: string, id: number) => request<{ ok: boolean }>(`/api/platform/monitor/${id}/reopen`, { method: "POST" }, t),
   overview: (t: string) => request<ConsoleOverview>("/api/platform/overview", {}, t),
   users: (t: string, p: { q?: string; role?: string; cid?: number | null } = {}) => {
     const qs = new URLSearchParams();

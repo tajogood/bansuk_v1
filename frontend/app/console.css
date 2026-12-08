@@ -166,3 +166,222 @@
 .pc .an-table-wrap {
   max-height: none;
 }
+
+/* ---------- 상태 감시 ---------- */
+.pc-alert.is-bad {
+  border-color: var(--bad);
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+.pc-health {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 14px 18px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  border-left-width: 6px;
+  background: var(--paper);
+  font-size: 15px;
+}
+.pc-health strong {
+  font-size: 17px;
+}
+.pc-health .an-mini {
+  margin-left: auto;
+}
+.pc-health.is-ok {
+  border-left-color: var(--barn);
+}
+.pc-health.is-ok strong {
+  color: var(--barn);
+}
+.pc-health.is-warning {
+  border-left-color: var(--yolk-edge);
+  background: var(--caution-bg);
+}
+.pc-health.is-problem {
+  border-left-color: var(--bad);
+  background: var(--bad-bg);
+}
+.pc-health.is-problem strong {
+  color: var(--bad);
+}
+.pc-kind-btn {
+  text-align: left;
+  background: none;
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 3px solid transparent;
+  cursor: pointer;
+  font: inherit;
+}
+.pc-kind-btn:hover {
+  background: var(--tint-green);
+}
+.pc-kind-btn.is-on {
+  border-bottom-color: var(--barn);
+}
+.pc-kind-btn:focus-visible {
+  outline: 2px solid var(--barn);
+  outline-offset: -2px;
+}
+.pc-kpi-n.is-hot {
+  color: var(--bad);
+}
+.pc-warn {
+  color: var(--caution);
+}
+.pc-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--paper);
+}
+.pc-seg button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-left: 1px solid var(--line);
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.pc-seg button:first-child {
+  border-left: 0;
+}
+.pc-seg button[aria-pressed="true"] {
+  background: var(--barn);
+  color: #fff;
+  font-weight: 600;
+}
+.pc-kind-help {
+  margin: 0 0 10px;
+}
+.pc-events {
+  padding: 0;
+  overflow: hidden;
+}
+.pc-ev + .pc-ev {
+  border-top: 1px solid var(--line);
+}
+.pc-ev-row {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr) auto 72px 72px;
+  gap: 14px;
+  align-items: center;
+  width: 100%;
+  padding: 12px 16px;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  color: var(--ink);
+}
+.pc-ev-row:hover,
+.pc-ev.is-open .pc-ev-row {
+  background: var(--tint-green);
+}
+.pc-ev-row:focus-visible {
+  outline: 2px solid var(--barn);
+  outline-offset: -2px;
+}
+.pc-ev.is-done .pc-ev-title {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+.pc-ev-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.pc-ev-title {
+  font-weight: 600;
+  font-size: 14.5px;
+  overflow-wrap: anywhere;
+}
+.pc-ev-count {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: 13px;
+}
+.pc-ev-count strong {
+  font-size: 17px;
+}
+.pc-kind {
+  justify-self: start;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--line);
+  color: var(--ink-2);
+}
+.pc-kind.k-server,
+.pc-kind.k-job {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+.pc-kind.k-request,
+.pc-kind.k-client {
+  background: var(--caution-bg);
+  color: var(--caution);
+}
+.pc-kind.k-network {
+  background: var(--tint-green);
+  color: var(--barn);
+}
+.pc-bars rect.off {
+  fill: var(--line);
+}
+.pc-bars rect.on {
+  fill: var(--ink-3);
+}
+.pc-bars rect.today {
+  fill: var(--bad);
+}
+.pc-ev-detail {
+  padding: 4px 16px 16px 134px;
+  background: var(--tint-green);
+}
+.pc-trace {
+  margin: 12px 0;
+  padding: 12px;
+  max-height: 320px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 900px) {
+  .pc-kinds {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pc-ev-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .pc-ev-row .pc-kind {
+    grid-column: 1 / -1;
+  }
+  .pc-ev-row .pc-bars,
+  .pc-ev-row .pc-when {
+    display: none;
+  }
+  .pc-ev-detail {
+    padding-left: 16px;
+  }
+}

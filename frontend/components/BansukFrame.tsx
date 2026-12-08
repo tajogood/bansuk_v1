@@ -6,6 +6,7 @@ import { HelpButton } from "./help/Help";
 import { useEffect, useMemo, useRef, useState } from "react";
 import LangToggle from "./LangToggle";
 import NotificationBell from "./NotificationBell";
+import { installMonitor } from "@/lib/monitor";
 import { api, loadSession, saveSession } from "@/lib/api";
 import { pickFarm, rememberFarm } from "@/lib/currentFarm";
 import { brand, useT } from "@/lib/i18n";
@@ -122,6 +123,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
   const theme: "light" | "dark" = mode === "auto" ? (sysDark ? "dark" : "light") : mode;
   const [mini, setMini] = useState(false);
   const [view, setView] = useState<ViewMode>("mobile");
+  useEffect(() => installMonitor(), []);
   useEffect(() => {
     const sync = () => setView(getViewMode());
     sync();

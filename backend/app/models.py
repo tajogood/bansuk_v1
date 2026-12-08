@@ -1158,3 +1158,45 @@ class DashboardLayout(Base):
     layout: Mapped[dict] = mapped_column(JSON)
     updated_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class MonitorEvent(Base):
+    """플랫폼 관리자용 오류 묶음. 같은 오류(종류+지문)는 한 줄로 모으고 횟수·날짜별 건수를 센다.
+
+    kind: server(서버 처리 중 오류) · request(요청 형식 오류 422) · job(백그라운드 작업 오류)
+          · client(사용자 브라우저의 화면 오류) · network(브라우저가 서버에 닿지 못함).
+    요청 본문·입력값·비밀번호는 저장하지 않는다."""
+
+    __tablename__ = "monitor_event"
+    __table_args__ = (UniqueConstraint("kind", "fingerprint", name="uq_monitor_event_kind_fp"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20), index=True)
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    title: Mapped[str] = mapped_column(String(300))
+    where: Mapped[str | None] = mapped_column(String(200))
+    detail: Mapped[str | None] = mapped_column(Text)  # 마지막 발생의 추적 정보 (코드 위치)
+    context: Mapped[dict | None] = mapped_column(JSON)  # 마지막 발생: 기기·상태코드 등
+    count: Mapped[int] = mapped_column(Integer, default=0)
+    daily: Mapped[dict | None] = mapped_column(JSON)  # {"2026-12-08": 3} 최근 30일
+    by_consultancy: Mapped[dict | None] = mapped_column(JSON)  # {"3": 5, "none": 1}
+    first_at: Mapped[dt.datetime] = mapped_column(DateTime)
+    last_at: Mapped[dt.datetime] = mapped_column(DateTime, index=True)
+    last_user_id: Mapped[int | None] = mapped_column(Integer)
+    resolved_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    resolved_by: Mapped[int | None] = mapped_column(Integer)
+
+
+class JobStatus(Base):
+    """백그라운드 작업이 마지막으로 언제 돌았고 성공했는지."""
+
+    __tablename__ = "job_status"
+
+    name: Mapped[str] = mapped_column(String(40), primary_key=True)
+    last_started_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    last_ok_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    last_error_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    last_error: Mapped[str | None] = mapped_column(String(500))
+    last_duration_ms: Mapped[int | None] = mapped_column(Integer)
+    runs: Mapped[int] = mapped_column(Integer, default=0)
+    failures: Mapped[int] = mapped_column(Integer, default=0)

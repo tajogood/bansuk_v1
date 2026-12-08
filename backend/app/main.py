@@ -5,6 +5,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -14,17 +16,18 @@ from .i18n import I18nJSONResponse, http_exception_handler, lang_middleware
 from .bootstrap import ensure_admin
 from .crypto import check_key
 from .db import Base, SessionLocal, engine
-from .services import reminders
-from .routers import admin, analysis, auth, cases, daily, dashboards, viz, epidemic, farmops, flocks, setup, records, groups, imports, platform, platform_console, references, lab, labeling, overview, reports, vaccine_advice, vaccines
+from .services import monitor, reminders
+from .routers import admin, analysis, auth, cases, daily, dashboards, viz, epidemic, farmops, flocks, setup, records, groups, imports, monitoring, platform, platform_console, references, lab, labeling, overview, reports, vaccine_advice, vaccines
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     check_key()
+    monitor.install_log_handler()
     # SQLite(개발·테스트)는 바로 테이블을 만들고, PostgreSQL은 alembic upgrade head(start.sh)로 관리한다.
     if engine.dialect.name == "sqlite":
         Base.metadata.create_all(engine)
-    with SessionLocal() as db:
+    with monitor.track("startup"), SessionLocal() as db:
         ensure_admin(db)
         from .consultancies import seed_all
 
@@ -37,7 +40,7 @@ async def lifespan(_: FastAPI):
     def refs() -> None:
         """자체 데이터 비교 기준(주령별 중앙값·사분위)과 농장별 예측 모델. 수십 초 걸릴 수 있어 서버를 막지 않게 뒤에서."""
         try:
-            with SessionLocal() as db2:
+            with monitor.track("references"), SessionLocal() as db2:
                 compute_all(db2)
         except Exception:  # noqa: BLE001
             logging.getLogger("bansuk").exception("비교 기준 계산 실패")
@@ -74,6 +77,14 @@ app.add_middleware(
 )
 # 시연용 계정의 표시 이름 가리기 (설정이 있는 계정에만 작동, services/aliases.py)
 app.add_middleware(AliasMiddleware)
+# 가장 바깥: 처리하지 못한 예외·5xx를 플랫폼 관리자 콘솔(상태 감시)에 기록
+app.add_middleware(monitor.MonitorMiddleware)
+
+
+@app.exception_handler(RequestValidationError)
+async def _validation(request, exc: RequestValidationError):
+    monitor.record_validation(request, exc.errors())
+    return await request_validation_exception_handler(request, exc)
 
 
 @app.get("/api/health")
@@ -106,6 +117,7 @@ app.include_router(dashboards.router)
 app.include_router(viz.router)
 app.include_router(platform.router)
 app.include_router(platform_console.router)
+app.include_router(monitoring.router)
 app.include_router(references.router)
 
 

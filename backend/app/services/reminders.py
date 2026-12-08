@@ -105,9 +105,12 @@ def _daily_references(db) -> None:
     global _ref_day
     from .reference_data import compute_all
 
+    from . import monitor
+
     today = dt.date.today()
     if _ref_day != today:
-        compute_all(db)
+        with monitor.track("references"):
+            compute_all(db)
         _ref_day = today
 
 
@@ -118,8 +121,12 @@ async def loop() -> None:
     while True:
         try:
             def work():
-                with SessionLocal() as db:
+                from . import monitor
+
+                with monitor.track("reminders"), SessionLocal() as db:
                     run(db)
+                    monitor.prune(db)
+                with SessionLocal() as db:
                     _daily_references(db)
 
             await asyncio.to_thread(work)
