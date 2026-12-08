@@ -14,7 +14,7 @@ from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Farm, UserFarm  # noqa: E402
 from app.vision.polygon import mask_polygon  # noqa: E402
-from tests.helpers import make_user  # noqa: E402
+from tests.helpers import make_user, em  # noqa: E402
 
 
 def jpeg(color=(200, 80, 90), seed=0) -> bytes:
@@ -47,7 +47,7 @@ def client():
 
 
 def H(c, phone):
-    return {"Authorization": "Bearer " + c.post("/api/auth/login", json={"phone": phone, "pin": "1234"}).json()["token"]}
+    return {"Authorization": "Bearer " + c.post("/api/auth/login", json={"login": em(phone), "pin": "1234"}).json()["token"]}
 
 
 def test_archive_upload_tag_and_export(client):

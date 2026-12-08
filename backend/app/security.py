@@ -106,14 +106,16 @@ def check_new_pin(user: User, new: str) -> str | None:
     if user.role in BANSUK_ROLES or user.role == PLATFORM_ROLE:
         if len(new) < 8 or not re.search(r"[A-Za-z]", new) or not re.search(r"\d", new):
             return "영문과 숫자를 섞어 8자 이상으로 정해 주세요"
-        if user.phone[-4:] in new:
+        if user.phone and user.phone[-4:] in new:
             return "휴대폰 번호 뒷자리는 넣지 마세요"
+        if user.email and user.email.split("@")[0].lower() in new.lower() and len(user.email.split("@")[0]) >= 4:
+            return "이메일 아이디는 넣지 마세요"
     else:
         if not re.fullmatch(r"\d{6}", new):
             return "숫자 6자리로 정해 주세요"
         if _too_simple_digits(new):
             return "같은 숫자 반복이나 123456 같은 연속 숫자는 쓸 수 없습니다"
-        if new in user.phone:
+        if user.phone and new in user.phone:
             return "휴대폰 번호의 일부는 쓸 수 없습니다"
     if verify_pin(new, user.pin_hash):
         return "지금 비밀번호와 다른 것으로 정해 주세요"
@@ -130,7 +132,68 @@ def set_temp_pin(user: User) -> str:
     return p
 
 
-# ---------- 번호, 계정 찾기 ----------
+# ---------- 이메일·번호, 계정 찾기 ----------
+
+EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[A-Za-z]{2,}")
+
+
+def normalize_email(email: str) -> str:
+    return (email or "").strip().lower()
+
+
+def valid_email(email: str) -> bool:
+    e = normalize_email(email)
+    return len(e) <= 254 and bool(EMAIL_RE.fullmatch(e))
+
+
+def find_user_by_email(db: Session, email: str) -> User | None:
+    return db.query(User).filter_by(email_idx=blind_index("email:" + normalize_email(email))).one_or_none()
+
+
+def set_contact(db: Session, u: User, email: str | None, phone: str | None, *, email_required: bool = True) -> dict:
+    """계정의 이메일(로그인 아이디)과 휴대폰 번호(연락처, 선택)를 확인해 넣는다. 바뀐 것을 돌려준다.
+    email/phone 이 None 이면 그대로 둔다. phone 이 '' 이면 지운다."""
+    from fastapi import HTTPException
+
+    changed: dict = {}
+    if email is not None:
+        if not valid_email(email):
+            raise HTTPException(400, "이메일 형식을 확인해 주세요 (예: name@example.com)")
+        other = find_user_by_email(db, email)
+        if other and other.id != u.id:
+            raise HTTPException(409, "이미 이 이메일로 만든 계정이 있습니다")
+        if normalize_email(email) != u.email:
+            u.set_email(email)
+            changed["email"] = True
+    elif email_required and not u.email_idx:
+        raise HTTPException(400, "로그인에 쓸 이메일을 넣어 주세요")
+    if phone is not None:
+        if phone.strip() == "":
+            if u.phone_idx:
+                u.set_phone(None)
+                changed["phone"] = True
+        else:
+            if not valid_phone(phone):
+                raise HTTPException(400, "휴대폰 번호를 확인해 주세요 (010으로 시작하는 10~11자리)")
+            other = find_user_by_phone(db, phone)
+            if other and other.id != u.id:
+                raise HTTPException(409, "이미 이 번호로 만든 계정이 있습니다")
+            if normalize_phone(phone) != u.phone:
+                u.set_phone(phone)
+                changed["phone"] = True
+    return changed
+
+
+def find_user_for_login(db: Session, ident: str) -> User | None:
+    """로그인 아이디는 이메일. 이메일을 아직 등록하지 않은 예전 계정만 휴대폰 번호로 찾는다 (옮겨 가는 동안)."""
+    ident = (ident or "").strip()
+    if "@" in ident:
+        return find_user_by_email(db, ident)
+    if not valid_phone(ident):
+        return None
+    u = find_user_by_phone(db, ident)
+    return u if u and not u.email_idx else None
+
 
 def normalize_phone(phone: str) -> str:
     return "".join(ch for ch in phone if ch.isdigit())
@@ -141,7 +204,8 @@ def valid_phone(phone: str) -> bool:
 
 
 def find_user_by_phone(db: Session, phone: str) -> User | None:
-    return db.query(User).filter_by(phone_idx=blind_index(normalize_phone(phone))).one_or_none()
+    p = normalize_phone(phone or "")
+    return db.query(User).filter_by(phone_idx=blind_index(p)).one_or_none() if p else None
 
 
 # ---------- 토큰 ----------
@@ -196,6 +260,8 @@ def current_user(request: Request, user: User = Depends(session_user)) -> User:
     """일반 화면용: 임시 비밀번호 상태면 막는다. 열람 계정은 바꾸는 요청을 모두 막는다."""
     if user.must_change_pin:
         raise HTTPException(403, detail={"code": "pin_change_required", "message": "새 비밀번호를 정해야 합니다"})
+    if not user.email_idx:
+        raise HTTPException(403, detail={"code": "email_required", "message": "로그인에 쓸 이메일을 먼저 등록해 주세요"})
     if user.role == PLATFORM_ROLE and not request.url.path.startswith(PLATFORM_OK):
         raise HTTPException(403, "플랫폼 관리자는 컨설팅사 관리 화면만 쓸 수 있습니다")
     if (user.role == "farm_viewer" and request.method not in ("GET", "HEAD", "OPTIONS")

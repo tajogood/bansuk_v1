@@ -113,6 +113,11 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string):
     } catch {
       /* 본문 없음 */
     }
+    // 첫 로그인 단계(새 비밀번호·이메일 등록)가 남았으면 첫 화면으로 보내 그 단계부터 하게 한다
+    if (res.status === 403 && (code === "pin_change_required" || code === "email_required") && typeof window !== "undefined"
+        && window.location.pathname !== "/") {
+      window.location.href = "/";
+    }
     throw new ApiError(res.status, msg, code);
   }
   // 데이터 대신 웹 페이지가 오면(서버가 꺼졌거나 다른 프로그램이 응답) 알아볼 수 있는 말로
@@ -170,8 +175,13 @@ export const api = {
       token,
     ),
   logout: (token: string) => request<{ ok: boolean }>("/api/auth/logout", { method: "POST" }, token),
-  login: (phone: string, pin: string) =>
-    request<Session>("/api/auth/login", { method: "POST", body: JSON.stringify({ phone, pin }) }),
+  /** login: 이메일 (이메일을 아직 등록하지 않은 예전 계정은 휴대폰 번호) */
+  login: (login: string, pin: string) =>
+    request<Session>("/api/auth/login", { method: "POST", body: JSON.stringify({ login, pin }) }),
+  me: (token: string) => request<{ user: SessionUser; farms: Session["farms"]; consultancy?: Session["consultancy"] }>("/api/me", {}, token),
+  /** 내 로그인 이메일 등록·변경 (지금 비밀번호로 본인 확인) */
+  setEmail: (token: string, email: string, pin: string) =>
+    request<{ user: SessionUser; farms: Session["farms"] }>("/api/auth/email", { method: "POST", body: JSON.stringify({ email, pin }) }, token),
   day: (token: string, farmId: number, date: string) =>
     request<DayView>(`/api/farms/${farmId}/day?date=${date}`, {}, token),
   dailyRange: (token: string, farmId: number, start: string, end: string) =>
@@ -184,7 +194,7 @@ export const api = {
     ),
 };
 
-type UserIn = { name: string; phone: string; role: Role; farm_ids: number[] };
+type UserIn = { name: string; email: string; phone?: string | null; role: Role; farm_ids: number[] };
 type FarmIn = {
   name: string;
   region: string | null;
@@ -214,7 +224,7 @@ export const adminApi = {
 };
 
 // ---------- 플랫폼 관리자: 컨설팅사 ----------
-export type PlatformAdminRow = { id: number; name: string; phone: string; status: "active" | "temp" | "inactive"; last_login_at: string | null };
+export type PlatformAdminRow = { id: number; name: string; email: string | null; phone: string | null; status: "active" | "temp" | "inactive"; last_login_at: string | null };
 export type PlatformConsultancy = {
   id: number; name: string; note: string | null; active: boolean; farms: number; staff: number; admins: PlatformAdminRow[]; created_at: string | null;
 };
@@ -225,7 +235,7 @@ export const platformApi = {
   create: (t: string, b: ConsultancyIn) => request<PlatformConsultancy>("/api/platform/consultancies", { method: "POST", body: JSON.stringify(b) }, t),
   update: (t: string, id: number, b: ConsultancyIn) =>
     request<PlatformConsultancy>(`/api/platform/consultancies/${id}`, { method: "PATCH", body: JSON.stringify(b) }, t),
-  createAdmin: (t: string, id: number, b: { name: string; phone: string }) =>
+  createAdmin: (t: string, id: number, b: { name: string; email: string; phone?: string | null }) =>
     request<{ admin: PlatformAdminRow; temp_pin: string }>(`/api/platform/consultancies/${id}/admins`, { method: "POST", body: JSON.stringify(b) }, t),
   resetPin: (t: string, userId: number) =>
     request<{ admin: PlatformAdminRow; temp_pin: string }>(`/api/platform/admins/${userId}/reset-pin`, { method: "POST" }, t),
@@ -679,7 +689,7 @@ export const opsApi = {
 
 /* ---------- 농장 설정: 농장 정보·계사·직원·거래처·사료·약품 ---------- */
 export type SetupHouse = { id: number; name: string; kind: string; sort_order: number; active: boolean; capacity: number | null; area_m2: number | null; housing: string | null; tiers: number | null; silo_count: number | null; silo_t: number | null; has_records: boolean };
-export type SetupStaff = { id: number; name: string; role: string; role_label: string; phone: string | null; active: boolean; house_ids: number[]; must_change_pin: boolean };
+export type SetupStaff = { id: number; name: string; role: string; role_label: string; email: string | null; phone: string | null; active: boolean; house_ids: number[]; must_change_pin: boolean };
 export type SetupPartner = { id: number; kind: string; name: string; biz_no: string | null; contact: string | null; phone: string | null; prices: Record<string, number>; note: string | null; active: boolean };
 export type SetupFeed = { id: number; name: string; partner_id: number | null; stage: string | null; price_per_kg: number | null; active: boolean };
 export type SetupMed = { id: number; kind: string; name: string; ingredient: string | null; withdrawal_days: number | null; unit: string | null; active: boolean };

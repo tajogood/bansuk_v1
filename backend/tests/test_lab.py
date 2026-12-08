@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Farm, Flock, FlockLocation, House, NecropsyCase, UserFarm  # noqa: E402
-from tests.helpers import make_user  # noqa: E402
+from tests.helpers import make_user, em  # noqa: E402
 
 T = dt.date.today()
 
@@ -47,7 +47,7 @@ def client():
 
 
 def H(c, phone):
-    return {"Authorization": "Bearer " + c.post("/api/auth/login", json={"phone": phone, "pin": "1234"}).json()["token"]}
+    return {"Authorization": "Bearer " + c.post("/api/auth/login", json={"login": em(phone), "pin": "1234"}).json()["token"]}
 
 
 def test_pcr_from_case_issue_and_farm_view(client):

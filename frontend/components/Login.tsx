@@ -16,7 +16,7 @@ export function formatPhone(v: string) {
 
 export default function Login({ onLogin }: { onLogin: (s: Session, pin: string) => void }) {
   const t = useT();
-  const [phone, setPhone] = useState("");
+  const [id, setId] = useState("");
   const [pin, setPin] = useState("");
   const [letters, setLetters] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -27,7 +27,7 @@ export default function Login({ onLogin }: { onLogin: (s: Session, pin: string) 
     setBusy(true);
     setError(null);
     try {
-      onLogin(await api.login(phone, pin), pin);
+      onLogin(await api.login(id.trim(), pin), pin);
     } catch (err) {
       setError(err instanceof Error ? err.message : t("로그인하지 못했습니다"));
     } finally {
@@ -78,14 +78,17 @@ export default function Login({ onLogin }: { onLogin: (s: Session, pin: string) 
       <h1>{t("로그인")}</h1>
       <p className="muted">{t("한 번 로그인하면 이 기기에서는 다시 묻지 않습니다.")}</p>
       <label>
-        {t("휴대폰 번호")}
+        {t("이메일")}
         <input
-          type="tel"
-          inputMode="numeric"
+          type="text"
+          inputMode="email"
           autoComplete="username"
-          placeholder="010-0000-0000"
-          value={phone}
-          onChange={(e) => setPhone(formatPhone(e.target.value))}
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          placeholder="name@example.com"
+          value={id}
+          onChange={(e) => setId(e.target.value)}
           required
         />
       </label>
@@ -107,12 +110,13 @@ export default function Login({ onLogin }: { onLogin: (s: Session, pin: string) 
         />
       </label>
       {error && <p className="warn warn-error">{error}</p>}
-      <button className="btn-primary" type="submit" disabled={busy || phone.replace(/\D/g, "").length < 10 || !pin}>
+      <button className="btn-primary" type="submit" disabled={busy || !(id.includes("@") || id.replace(/\D/g, "").length >= 10) || !pin}>
         {busy ? t("확인 중") : t("로그인")}
       </button>
       <p className="login-help">
         {t("계정은 반석에서 만들어 드립니다. 비밀번호를 잊었으면 반석 담당자에게 초기화를 요청하세요.")}
       </p>
+      <p className="login-help">{t("이메일을 아직 등록하지 않은 예전 계정은 휴대폰 번호로 로그인한 뒤 이메일을 등록합니다.")}</p>
     </form>
     </div>
   );

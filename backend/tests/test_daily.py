@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Farm, Flock, FlockLocation, House, User, UserFarm  # noqa: E402
-from tests.helpers import make_user  # noqa: E402
+from tests.helpers import make_user, em  # noqa: E402
 
 TODAY = dt.date.today()
 
@@ -45,13 +45,13 @@ def client():
 
 
 def login(c, phone="010-0000-0000"):
-    r = c.post("/api/auth/login", json={"phone": phone, "pin": "1234"})
+    r = c.post("/api/auth/login", json={"login": em(phone), "pin": "1234"})
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
 
 def test_login_wrong_pin(client):
-    r = client.post("/api/auth/login", json={"phone": "01000000000", "pin": "9999"})
+    r = client.post("/api/auth/login", json={"login": em("01000000000"), "pin": "9999"})
     assert r.status_code == 401
 
 

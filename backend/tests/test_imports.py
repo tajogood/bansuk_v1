@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import DailyRecord, Farm, FarmInputConfig, House, UserFarm  # noqa: E402
-from tests.helpers import make_user  # noqa: E402
+from tests.helpers import make_user, em  # noqa: E402
 from tests.test_import_sayang import _sheet  # noqa: E402
 
 
@@ -51,7 +51,7 @@ def client():
 
 
 def H(c, phone="01000000000"):
-    return {"Authorization": "Bearer " + c.post("/api/auth/login", json={"phone": phone, "pin": "1234"}).json()["token"]}
+    return {"Authorization": "Bearer " + c.post("/api/auth/login", json={"login": em(phone), "pin": "1234"}).json()["token"]}
 
 
 def up(c, h, farm, overwrite=False, data=None, name="사양관리.xlsx"):

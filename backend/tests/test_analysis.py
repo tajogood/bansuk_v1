@@ -19,10 +19,11 @@ def client():
 
 
 PINS = {"01000000000": "246810", "01011111111": "bansuk2026"}
+EMAILS = {"01000000000": "owner@demo.test", "01011111111": "vet@demo.test"}  # 데모 계정 로그인 이메일 (seed)
 
 
 def auth(c, phone):
-    return {"Authorization": "Bearer " + c.post("/api/auth/login", json={"phone": phone, "pin": PINS[phone]}).json()["token"]}
+    return {"Authorization": "Bearer " + c.post("/api/auth/login", json={"login": EMAILS[phone], "pin": PINS[phone]}).json()["token"]}
 
 
 def test_farm_owner_cannot_use_analyzer(client):

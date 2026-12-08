@@ -27,7 +27,7 @@ from app.models import (  # noqa: E402
     UserFarm,
 )
 from app.services.vaccines import local_today  # noqa: E402
-from tests.helpers import make_user  # noqa: E402
+from tests.helpers import make_user, em  # noqa: E402
 
 MARK = "에이"
 PHONES = {
@@ -39,7 +39,7 @@ PHONES = {
 
 
 def _h(c, who):
-    r = c.post("/api/auth/login", json={"phone": PHONES[who], "pin": "1234"})
+    r = c.post("/api/auth/login", json={"login": em(PHONES[who]), "pin": "1234"})
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
@@ -210,7 +210,7 @@ def test_other_consultancy_cannot_change_or_use(world):
     assert c.post("/api/vaccine-signals", headers=vb, json={"scope": "farm", "farm_id": ids["a_farm"], "disease": "ilt",
                                                             "from_date": T.isoformat()}).status_code == 400
     assert c.put(f"/api/admin/farms/{ids['a_farm']}", headers=ab, json={"name": "x"}).status_code == 404
-    assert c.post("/api/admin/users", headers=ab, json={"name": "x", "phone": "01077778888", "role": "farm_owner",
+    assert c.post("/api/admin/users", headers=ab, json={"name": "x", "email": em("01077778888"), "role": "farm_owner",
                                                          "farm_ids": [ids["a_farm"]]}).status_code == 400
     # 사진 태깅: 자기 컨설팅사 사진만
     photos = c.get("/api/labeling/photos", headers=vb).json()["items"]
@@ -236,11 +236,11 @@ def test_platform_admin_manages_consultancies_only(world):
     r = c.post("/api/platform/consultancies", headers=h, json={"name": "디컨설팅"})
     assert r.status_code == 200, r.text
     new = r.json()
-    r = c.post(f"/api/platform/consultancies/{new['id']}/admins", headers=h, json={"name": "디관리자", "phone": "01055556666"})
+    r = c.post(f"/api/platform/consultancies/{new['id']}/admins", headers=h, json={"name": "디관리자", "email": em("01055556666")})
     assert r.status_code == 200 and len(r.json()["temp_pin"]) == 6
     # 새 컨설팅사 관리자는 기본 백신 목록과 규칙은 있고, 프로그램·농장은 비어 있다
     pin = r.json()["temp_pin"]
-    tok = c.post("/api/auth/login", json={"phone": "01055556666", "pin": pin}).json()["token"]
+    tok = c.post("/api/auth/login", json={"login": em("01055556666"), "pin": pin}).json()["token"]
     hd = {"Authorization": f"Bearer {tok}"}
     assert c.post("/api/auth/change-pin", headers=hd, json={"current": pin, "new": "Dd123456!x"}).status_code == 200
     assert c.get("/api/programs", headers=hd).json()["programs"] == []

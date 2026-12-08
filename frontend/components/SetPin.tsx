@@ -15,7 +15,7 @@ export default function SetPin({
 }: {
   session: Session;
   tempPin: string | null;
-  onDone: (s: Session) => void;
+  onDone: (s: Session, pin: string) => void;
   onCancel: () => void;
 }) {
   const t = useT();
@@ -39,7 +39,7 @@ export default function SetPin({
     setError(null);
     try {
       const r = await api.changePin(session.token, current, next);
-      onDone({ ...session, user: r.user, farms: r.farms });
+      onDone({ ...session, user: r.user, farms: r.farms }, next);
     } catch (err) {
       setError(err instanceof Error ? err.message : t("바꾸지 못했습니다"));
     } finally {

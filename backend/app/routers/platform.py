@@ -18,11 +18,10 @@ from ..security import (
     BANSUK_ROLES,
     PLATFORM_ROLE,
     current_user,
-    find_user_by_phone,
+    set_contact,
     now,
     revoke_tokens,
     set_temp_pin,
-    valid_phone,
 )
 
 router = APIRouter(prefix="/api/platform", tags=["platform"])
@@ -42,12 +41,13 @@ class ConsultancyIn(BaseModel):
 
 class AdminIn(BaseModel):
     name: str = Field(min_length=1, max_length=50)
-    phone: str
+    email: str = Field(min_length=3, max_length=254)  # 로그인 아이디
+    phone: str | None = Field(default=None, max_length=30)  # 연락처 (선택)
 
 
 def _admin_dict(u: User) -> dict:
     status = "inactive" if not u.active else ("temp" if u.must_change_pin else "active")
-    return {"id": u.id, "name": u.name, "phone": u.phone, "status": status,
+    return {"id": u.id, "name": u.name, "email": u.email or None, "phone": u.phone or None, "status": status,
             "last_login_at": u.last_login_at.isoformat() if u.last_login_at else None}
 
 
@@ -107,12 +107,8 @@ def update_consultancy(cid: int, body: ConsultancyIn, user: User = Depends(platf
 @router.post("/consultancies/{cid}/admins")
 def create_admin(cid: int, body: AdminIn, user: User = Depends(platform_user), db: Session = Depends(get_db)):
     c = _get(db, cid)
-    if not valid_phone(body.phone):
-        raise HTTPException(400, "휴대폰 번호를 확인해 주세요 (010으로 시작하는 10~11자리)")
-    if find_user_by_phone(db, body.phone):
-        raise HTTPException(409, "이미 이 번호로 만든 계정이 있습니다")
     u = User(name=body.name.strip(), role="admin", consultancy_id=c.id, created_by=user.id)
-    u.set_phone(body.phone)
+    set_contact(db, u, body.email, body.phone)
     temp = set_temp_pin(u)
     db.add(u)
     db.flush()

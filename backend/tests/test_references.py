@@ -17,7 +17,7 @@ from app.services.farmops import briefing  # noqa: E402
 from app.services.reference_data import compute  # noqa: E402
 from app.services.references import resolver, standard  # noqa: E402
 from app.services.vaccines import local_today  # noqa: E402
-from tests.helpers import make_user  # noqa: E402
+from tests.helpers import make_user, em  # noqa: E402
 
 T = local_today()
 
@@ -80,7 +80,7 @@ def test_official_reference_needs_source_and_reads_template(db):
     db.add(make_user("관리자", "01000000001", "admin"))
     db.commit()
     with TestClient(app) as c:
-        h = {"Authorization": "Bearer " + c.post("/api/auth/login", json={"phone": "01000000001", "pin": "1234"}).json()["token"]}
+        h = {"Authorization": "Bearer " + c.post("/api/auth/login", json={"login": em("01000000001"), "pin": "1234"}).json()["token"]}
         tpl = c.get("/api/references-template.xlsx", headers=h)
         assert tpl.status_code == 200
         import openpyxl

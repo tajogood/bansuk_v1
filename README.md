@@ -112,7 +112,8 @@ tools/                   실행 보조 스크립트
 | `DATABASE_URL` | `sqlite:///./bansuk.db` | 운영은 `postgresql+psycopg://user:pass@host:5432/db` |
 | `BANSUK_DATA_KEY` | 개발: 자동 생성 | 개인정보 암호화 키 (32바이트 base64). 운영 필수 |
 | `BANSUK_ENV` | | `production`이면 키가 없을 때 서버가 뜨지 않음 |
-| `BANSUK_ADMIN_PHONE` | | 처음 만드는 관리자 계정 번호 |
+| `BANSUK_ADMIN_EMAIL` | | 처음 만드는 관리자 계정의 로그인 이메일 |
+| `BANSUK_ADMIN_PHONE` | | (예전 설치) 이메일 없이 번호로 만든 관리자. 첫 로그인 때 이메일을 등록한다 |
 | `BANSUK_ADMIN_NAME` | | 처음 만드는 관리자 계정 이름 |
 | `BANSUK_ADMIN_INITIAL_PIN` | 자동 생성 | 첫 관리자 임시 비밀번호 |
 | `AGE_DAY_BASE` | `1` | 입추일을 몇 일령으로 볼지 |
@@ -123,6 +124,6 @@ tools/                   실행 보조 스크립트
 
 ## 보안 메모
 
-- 휴대폰 번호 등 개인정보는 암호화해 저장하고, 조회용 해시를 따로 둡니다.
+- 로그인 아이디는 이메일입니다. 이메일·휴대폰 번호 같은 개인정보는 암호화해 저장하고, 조회용 해시를 따로 둡니다.
 - 비밀번호는 해시로만 저장하며, 여러 번 틀리면 계정이 잠시 잠깁니다.
 - 실제 데이터 파일(엑셀, DB, 업로드)은 커밋하지 않습니다. `.gitignore`에 `*.xlsx`, `*.db`, `data/`가 들어 있습니다.

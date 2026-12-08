@@ -215,12 +215,12 @@ function Houses({ d, can, token, farmId, done, fail }: Common & { can: boolean }
 
 function Staff({ d, token, farmId, done, fail }: Common) {
   const t = useT();
-  const [v, setV] = useState({ name: "", phone: "", role: "farm_worker", house_ids: [] as number[] });
+  const [v, setV] = useState({ name: "", email: "", phone: "", role: "farm_worker", house_ids: [] as number[] });
   const [pin, setPin] = useState<{ name: string; pin: string } | null>(null);
   const [edit, setEdit] = useState<SetupStaff | null>(null);
   const houses = d.houses.filter((h) => h.active);
   const toggle = (ids: number[], id: number) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
-  const add = () => setupApi.addStaff(token, farmId, v).then((r) => { setPin({ name: r.staff.name, pin: r.temp_pin }); setV({ name: "", phone: "", role: "farm_worker", house_ids: [] }); done(t("{n} 계정을 만들었습니다", { n: r.staff.name })); }, fail);
+  const add = () => setupApi.addStaff(token, farmId, v).then((r) => { setPin({ name: r.staff.name, pin: r.temp_pin }); setV({ name: "", email: "", phone: "", role: "farm_worker", house_ids: [] }); done(t("{n} 계정을 만들었습니다", { n: r.staff.name })); }, fail);
   const reset = (s: SetupStaff) => {
     if (!window.confirm(t("{name}님의 비밀번호를 초기화할까요? 지금 로그인된 기기에서도 로그아웃됩니다.", { name: s.name }))) return;
     setupApi.resetStaff(token, farmId, s.id).then((r) => { setPin({ name: s.name, pin: r.temp_pin }); done(t("비밀번호를 초기화했습니다")); }, fail);
@@ -236,7 +236,8 @@ function Staff({ d, token, farmId, done, fail }: Common) {
       <section className="sh-card sh-form">
         <h2>{t("직원 계정 만들기")}</h2>
         <label>{t("이름")}<input value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} /></label>
-        <label>{t("휴대폰 번호 (로그인 아이디)")}<input inputMode="tel" value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} placeholder="010-0000-0000" /></label>
+        <label>{t("이메일 (로그인 아이디)")}<input type="email" inputMode="email" autoCapitalize="none" spellCheck={false} value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} placeholder="name@example.com" /></label>
+        <label>{t("휴대폰 번호 (연락처, 선택)")}<input inputMode="tel" value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} placeholder="010-0000-0000" /></label>
         <div className="sh-seg st-seg3" role="radiogroup" aria-label={t("권한")}>
           {Object.entries(d.labels.staff_roles).map(([k, l]) => (
             <button key={k} type="button" role="radio" aria-checked={v.role === k} onClick={() => setV({ ...v, role: k })}>{t(l)}</button>
@@ -250,7 +251,7 @@ function Staff({ d, token, farmId, done, fail }: Common) {
             ))}
           </div>
         )}
-        <button type="button" className="btn-primary sh-save" disabled={!v.name.trim() || !v.phone.trim() || (v.role === "farm_worker" && !v.house_ids.length)} onClick={add}>{t("계정 만들기")}</button>
+        <button type="button" className="btn-primary sh-save" disabled={!v.name.trim() || !v.email.includes("@") || (v.role === "farm_worker" && !v.house_ids.length)} onClick={add}>{t("계정 만들기")}</button>
         {pin && (
           <div className="st-pin" role="status">
             <strong>{t("{n}님 임시 비밀번호", { n: pin.name })}: {pin.pin}</strong>
@@ -262,13 +263,14 @@ function Staff({ d, token, farmId, done, fail }: Common) {
         <h2>{t("직원")}</h2>
         <div className="sh-scroll">
           <table className="sh-table">
-            <thead><tr><th>{t("이름")}</th><th>{t("권한")}</th><th>{t("휴대폰")}</th><th>{t("맡은 동")}</th><th>{t("상태")}</th><th /></tr></thead>
+            <thead><tr><th>{t("이름")}</th><th>{t("권한")}</th><th>{t("이메일 (아이디)")}</th><th>{t("휴대폰")}</th><th>{t("맡은 동")}</th><th>{t("상태")}</th><th /></tr></thead>
             <tbody>
               {(d.staff ?? []).map((s) => (
                 <tr key={s.id} className={s.active ? "" : "st-off"}>
                   <td className="strong">{s.name}</td>
                   <td>{t(s.role_label)}</td>
-                  <td>{s.phone}</td>
+                  <td>{s.email ?? t("이메일 미등록")}</td>
+                  <td>{s.phone ?? "–"}</td>
                   <td>{s.role === "farm_worker" ? s.house_ids.map(hname).join(", ") : "–"}</td>
                   <td>{!s.active ? t("꺼짐") : s.must_change_pin ? t("첫 로그인 전") : t("사용")}</td>
                   <td className="st-act">{s.role !== "farm_owner" && <>

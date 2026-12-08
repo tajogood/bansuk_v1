@@ -24,11 +24,10 @@ from ..security import (
     cid_eq,
     consultancy_farm_ids,
     current_cid,
-    find_user_by_phone,
+    set_contact,
     now,
     revoke_tokens,
     set_temp_pin,
-    valid_phone,
 )
 from ..importers import FORMATS, LABELS
 from ..settings import EGG_GRADES
@@ -54,7 +53,8 @@ def _user_dict(db: Session, u: User) -> dict:
     return {
         "id": u.id,
         "name": u.name,
-        "phone": u.phone,
+        "email": u.email or None,
+        "phone": u.phone or None,
         "role": u.role,
         "role_label": ROLE_LABELS.get(u.role, u.role),
         "farm_ids": farm_ids,
@@ -67,14 +67,16 @@ def _user_dict(db: Session, u: User) -> dict:
 
 class UserIn(BaseModel):
     name: str = Field(min_length=1, max_length=50)
-    phone: str
+    email: str = Field(min_length=3, max_length=254)  # 로그인 아이디
+    phone: str | None = Field(default=None, max_length=30)  # 연락처 (선택)
     role: Role
     farm_ids: list[int] = []
 
 
 class UserPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=50)
-    phone: str | None = None
+    email: str | None = Field(default=None, max_length=254)
+    phone: str | None = Field(default=None, max_length=30)  # '' 이면 지움
     role: Role | None = None
     farm_ids: list[int] | None = None
     active: bool | None = None
@@ -137,14 +139,10 @@ def list_users(_: User = Depends(admin_user), db: Session = Depends(get_db)):
 
 @router.post("/users")
 def create_user(body: UserIn, admin: User = Depends(admin_user), db: Session = Depends(get_db)):
-    if not valid_phone(body.phone):
-        raise HTTPException(400, "휴대폰 번호를 확인해 주세요 (010으로 시작하는 10~11자리)")
-    if find_user_by_phone(db, body.phone):
-        raise HTTPException(409, "이미 이 번호로 만든 계정이 있습니다")
     farm_ids = _check_farms(db, body.role, body.farm_ids)
     u = User(name=body.name.strip(), role=body.role, created_by=admin.id,
              consultancy_id=current_cid() if body.role in BANSUK_ROLES else None)
-    u.set_phone(body.phone)
+    set_contact(db, u, body.email, body.phone)
     temp = set_temp_pin(u)
     db.add(u)
     db.flush()
@@ -168,14 +166,7 @@ def update_user(user_id: int, body: UserPatch, admin: User = Depends(admin_user)
     if body.name is not None and body.name != u.name:
         changes["name"] = True
         u.name = body.name.strip()
-    if body.phone is not None and body.phone != u.phone:
-        if not valid_phone(body.phone):
-            raise HTTPException(400, "휴대폰 번호를 확인해 주세요")
-        other = find_user_by_phone(db, body.phone)
-        if other and other.id != u.id:
-            raise HTTPException(409, "이미 이 번호로 만든 계정이 있습니다")
-        u.set_phone(body.phone)
-        changes["phone"] = True
+    changes.update(set_contact(db, u, body.email, body.phone, email_required=False))
     role = body.role or u.role
     if body.role is not None and body.role != u.role:
         changes["role"] = [u.role, body.role]

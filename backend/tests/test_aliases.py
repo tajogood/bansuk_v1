@@ -10,7 +10,7 @@ from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Farm, FarmGroup, UserFarm  # noqa: E402
 from app.services import aliases  # noqa: E402
-from tests.helpers import make_user  # noqa: E402
+from tests.helpers import make_user, em  # noqa: E402
 
 AL = {"replace": {"대상그룹": "XX그룹", "논산농장": "S농장", "충남 논산": "", "논산": "S", "nonsan": "S"},
       "mask": ["address", "owner_name"]}
@@ -41,7 +41,7 @@ def client():
 
 
 def _login(c, phone):
-    r = c.post("/api/auth/login", json={"phone": phone, "pin": "1234"}).json()
+    r = c.post("/api/auth/login", json={"login": em(phone), "pin": "1234"}).json()
     return r, {"Authorization": "Bearer " + r["token"]}
 
 

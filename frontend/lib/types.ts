@@ -144,6 +144,10 @@ export type SessionUser = {
   role_label: string;
   must_change_pin: boolean;
   pin_rule: PinRule;
+  /** 로그인 이메일 */
+  email?: string | null;
+  /** 예전(휴대폰 번호) 계정: 이메일을 먼저 등록해야 한다 */
+  needs_email?: boolean;
 };
 
 export type Session = {
@@ -160,7 +164,8 @@ export type AccountStatus = "active" | "temp" | "expired" | "locked" | "inactive
 export type AdminUser = {
   id: number;
   name: string;
-  phone: string;
+  email: string | null;
+  phone: string | null;
   role: Role;
   role_label: string;
   farm_ids: number[];

@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import DailyRecord, Farm, Flock, FlockLocation, House, UserFarm  # noqa: E402
-from tests.helpers import add_reference, make_user, set_prices  # noqa: E402
+from tests.helpers import add_reference, make_user, set_prices, em  # noqa: E402
 
 T = dt.date.today()
 
@@ -55,7 +55,7 @@ def client():
 
 
 def test_farm_ops_flow(client):
-    h = {"Authorization": "Bearer " + client.post("/api/auth/login", json={"phone": "01000000000", "pin": "1234"}).json()["token"]}
+    h = {"Authorization": "Bearer " + client.post("/api/auth/login", json={"login": em("01000000000"), "pin": "1234"}).json()["token"]}
     fid = client.ids["farm"]
     b = client.get(f"/api/farms/{fid}/briefing", headers=h)
     assert b.status_code == 200, b.text
@@ -93,7 +93,7 @@ def test_farm_ops_flow(client):
 
 
 def test_flock_card(client):
-    h = {"Authorization": "Bearer " + client.post("/api/auth/login", json={"phone": "01000000000", "pin": "1234"}).json()["token"]}
+    h = {"Authorization": "Bearer " + client.post("/api/auth/login", json={"login": em("01000000000"), "pin": "1234"}).json()["token"]}
     fid = client.ids["farm"]
     flock_id = client.get(f"/api/farms/{fid}/flocks", headers=h).json()["flocks"][0]["id"]
     r = client.get(f"/api/flocks/{flock_id}/card", headers=h)
@@ -109,7 +109,7 @@ def test_flock_card(client):
 
 
 def test_exec_dashboard(client):
-    tok = lambda p: {"Authorization": "Bearer " + client.post("/api/auth/login", json={"phone": p, "pin": "1234"}).json()["token"]}  # noqa: E731
+    tok = lambda p: {"Authorization": "Bearer " + client.post("/api/auth/login", json={"login": em(p), "pin": "1234"}).json()["token"]}  # noqa: E731
     fid = client.ids["farm"]
     o = tok("01000000000")
     r = client.get(f"/api/farms/{fid}/exec", headers=o)
@@ -126,7 +126,7 @@ def test_exec_dashboard(client):
 
 
 def test_flock_board(client):
-    tok = lambda p: {"Authorization": "Bearer " + client.post("/api/auth/login", json={"phone": p, "pin": "1234"}).json()["token"]}  # noqa: E731
+    tok = lambda p: {"Authorization": "Bearer " + client.post("/api/auth/login", json={"login": em(p), "pin": "1234"}).json()["token"]}  # noqa: E731
     fid = client.ids["farm"]
     for phone in ("01000000000", "01000000001", "01000000009"):
         r = client.get(f"/api/farms/{fid}/flock-status", headers=tok(phone))

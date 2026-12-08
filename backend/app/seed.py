@@ -131,13 +131,14 @@ def seed(reset: bool = True, days: int = 45) -> None:
 
     # 데모 계정: 이미 첫 비밀번호를 정한 상태로 만든다 (관리자는 임시 비밀번호 흐름을 보여주려고 그대로 둠)
     demo = []
-    for name, phone, role, pin in (
-        ("데모 관리자", "01022222222", "admin", "bansuk2026"),
-        ("데모 수의사", "01011111111", "bansuk_vet", "bansuk2026"),
-        ("데모 농장주", "01000000000", "farm_owner", "246810"),
+    for name, email, phone, role, pin in (
+        ("데모 관리자", "admin@demo.test", "01022222222", "admin", "bansuk2026"),
+        ("데모 수의사", "vet@demo.test", "01011111111", "bansuk_vet", "bansuk2026"),
+        ("데모 농장주", "owner@demo.test", "01000000000", "farm_owner", "246810"),
     ):
         u = User(name=name, role=role, pin_hash=hash_pin(pin), must_change_pin=False,
                  consultancy_id=cid if role in ("admin", "bansuk_vet", "bansuk_staff") else None)
+        u.set_email(email)
         u.set_phone(phone)
         demo.append(u)
     owner, vet = demo[2], demo[1]
@@ -570,24 +571,25 @@ def _seed_region_cases(db, vet, today) -> None:
 
 
 def keep_configured_admin() -> None:
-    """설치 때 정한 관리자(BANSUK_ADMIN_PHONE)를 데모 데이터와 함께 남긴다. 이미 있으면 그대로 둔다."""
+    """설치 때 정한 관리자(BANSUK_ADMIN_EMAIL, 예전 설치는 BANSUK_ADMIN_PHONE)를 데모 데이터와 함께 남긴다."""
     import os
 
-    from .security import find_user_by_phone, set_temp_pin
+    from .security import find_user_by_email, find_user_by_phone, set_contact, set_temp_pin
 
-    phone = os.environ.get("BANSUK_ADMIN_PHONE")
-    if not phone:
+    email = os.environ.get("BANSUK_ADMIN_EMAIL", "").strip()
+    phone = os.environ.get("BANSUK_ADMIN_PHONE", "").strip()
+    if not email and not phone:
         return
     db = SessionLocal()
     try:
-        if find_user_by_phone(db, phone):
+        if (email and find_user_by_email(db, email)) or (phone and find_user_by_phone(db, phone)):
             return
-        u = User(name=os.environ.get("BANSUK_ADMIN_NAME", "반석 관리자"), role="admin", consultancy_id=_consultancy(db))
-        u.set_phone(phone)
+        u = User(name=os.environ.get("BANSUK_ADMIN_NAME", "관리자"), role="admin", consultancy_id=_consultancy(db))
+        set_contact(db, u, email or None, phone or None, email_required=False)
         db.add(u)
         temp = set_temp_pin(u)
         db.commit()
-        print(f"설치 때 정한 관리자 계정도 만들었습니다: {phone}, 임시 비밀번호 {temp} (첫 로그인 때 바꿔야 함)")
+        print(f"설치 때 정한 관리자 계정도 만들었습니다: {email or phone}, 임시 비밀번호 {temp} (첫 로그인 때 바꿔야 함)")
     finally:
         db.close()
 

@@ -12,8 +12,8 @@ import "../app/analysis.css";
 import "../app/admin.css";
 
 type Draft = { id?: number; name: string; note: string; active: boolean };
-type AdminDraft = { cid: number; cname: string; name: string; phone: string };
-type Issued = { name: string; phone: string; pin: string; reset: boolean };
+type AdminDraft = { cid: number; cname: string; name: string; email: string; phone: string };
+type Issued = { name: string; login: string; pin: string; reset: boolean };
 
 const fmtTime = (s: string | null) =>
   s ? new Date(s + (s.endsWith("Z") ? "" : "Z")).toLocaleString(locale(), { dateStyle: "short", timeStyle: "short" }) : "";
@@ -57,9 +57,9 @@ export default function PlatformAdmin({ token }: { token: string }) {
     setBusy(true);
     setFormError(null);
     try {
-      const r = await platformApi.createAdmin(token, adminDraft.cid, { name: adminDraft.name.trim(), phone: adminDraft.phone });
+      const r = await platformApi.createAdmin(token, adminDraft.cid, { name: adminDraft.name.trim(), email: adminDraft.email.trim(), phone: adminDraft.phone.trim() || null });
       setAdminDraft(null);
-      setIssued({ name: r.admin.name, phone: r.admin.phone, pin: r.temp_pin, reset: false });
+      setIssued({ name: r.admin.name, login: r.admin.email || formatPhone(r.admin.phone ?? ""), pin: r.temp_pin, reset: false });
       reload();
     } catch (err) {
       setFormError(err instanceof ApiError ? err.message : String(err));
@@ -72,7 +72,7 @@ export default function PlatformAdmin({ token }: { token: string }) {
     if (!window.confirm(t("{name}님의 비밀번호를 초기화할까요? 지금 쓰는 비밀번호로는 더 로그인할 수 없습니다.", { name: a.name }))) return;
     try {
       const r = await platformApi.resetPin(token, a.id);
-      setIssued({ name: r.admin.name, phone: r.admin.phone, pin: r.temp_pin, reset: true });
+      setIssued({ name: r.admin.name, login: r.admin.email || formatPhone(r.admin.phone ?? ""), pin: r.temp_pin, reset: true });
       reload();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : String(err));
@@ -81,7 +81,7 @@ export default function PlatformAdmin({ token }: { token: string }) {
 
   const copyIssued = () => {
     if (!issued) return;
-    const msg = t("아이디: {phone}\n임시 비밀번호: {pin}\n처음 로그인할 때 새 비밀번호를 정해 주세요.", { phone: formatPhone(issued.phone), pin: issued.pin });
+    const msg = t("아이디: {login}\n임시 비밀번호: {pin}\n처음 로그인할 때 새 비밀번호를 정해 주세요.", { login: issued.login, pin: issued.pin });
     navigator.clipboard?.writeText(msg).catch(() => undefined);
   };
 
@@ -130,7 +130,8 @@ export default function PlatformAdmin({ token }: { token: string }) {
                         {c.admins.map((a) => (
                           <li key={a.id}>
                             <span>{a.name}</span>
-                            <span className="an-muted num">{formatPhone(a.phone)}</span>
+                            <span className="an-muted">{a.email ?? (a.phone ? formatPhone(a.phone) : "")}</span>
+                            {!a.email && <span className="ad-badge s-temp">{t("이메일 미등록")}</span>}
                             {a.status === "temp" && <span className="ad-badge s-temp">{t("첫 로그인 전")}</span>}
                             {a.status === "inactive" && <span className="ad-badge s-inactive">{t("꺼짐")}</span>}
                             {a.last_login_at && <span className="an-muted">{t("마지막 로그인 {at}", { at: fmtTime(a.last_login_at) })}</span>}
@@ -149,7 +150,7 @@ export default function PlatformAdmin({ token }: { token: string }) {
                   </td>
                   <td className="ad-actions">
                     {c.active && (
-                      <button type="button" className="an-mini" onClick={() => { setFormError(null); setAdminDraft({ cid: c.id, cname: c.name, name: "", phone: "" }); }}>
+                      <button type="button" className="an-mini" onClick={() => { setFormError(null); setAdminDraft({ cid: c.id, cname: c.name, name: "", email: "", phone: "" }); }}>
                         {t("관리자 추가")}
                       </button>
                     )}
@@ -202,8 +203,13 @@ export default function PlatformAdmin({ token }: { token: string }) {
               <input value={adminDraft.name} onChange={(e) => setAdminDraft({ ...adminDraft, name: e.target.value })} required autoFocus />
             </label>
             <label>
-              {t("휴대폰 번호 (로그인 아이디)")}
-              <input type="tel" value={adminDraft.phone} onChange={(e) => setAdminDraft({ ...adminDraft, phone: formatPhone(e.target.value) })} placeholder="010-0000-0000" required />
+              {t("이메일 (로그인 아이디)")}
+              <input type="email" inputMode="email" autoCapitalize="none" spellCheck={false} value={adminDraft.email}
+                onChange={(e) => setAdminDraft({ ...adminDraft, email: e.target.value })} placeholder="name@example.com" required />
+            </label>
+            <label>
+              {t("휴대폰 번호 (연락처, 선택)")}
+              <input type="tel" value={adminDraft.phone} onChange={(e) => setAdminDraft({ ...adminDraft, phone: formatPhone(e.target.value) })} placeholder="010-0000-0000" />
             </label>
             <p className="an-muted">{t("저장하면 임시 비밀번호(숫자 6자리)가 한 번만 보입니다.")}</p>
             {formError && <p className="an-error">{formError}</p>}
@@ -223,7 +229,7 @@ export default function PlatformAdmin({ token }: { token: string }) {
             </h2>
             <dl>
               <dt>{t("아이디")}</dt>
-              <dd className="num">{formatPhone(issued.phone)}</dd>
+              <dd className="num">{issued.login}</dd>
               <dt>{t("임시 비밀번호")}</dt>
               <dd className="ad-pin num">{issued.pin}</dd>
             </dl>

@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import Home from "@/components/Home";
 import HouseEntry from "@/components/HouseEntry";
 import Login from "@/components/Login";
+import SetEmail from "@/components/SetEmail";
 import SetPin from "@/components/SetPin";
 import { useLang, useT } from "@/lib/i18n";
 import { api, ApiError, loadSession, saveSession } from "@/lib/api";
@@ -22,6 +23,7 @@ export default function Page() {
   const t = useT();
   const lang = useLang();
   const [ready, setReady] = useState(false);
+  const [knownPin, setKnownPin] = useState<string | null>(null); // 방금 쓴 비밀번호 (이메일 등록 때 다시 묻지 않으려고, 메모리에만)
   const [session, setSession] = useState<Session | null>(null);
   const [farmId, setFarmId] = useState<number | null>(null);
   const [date, setDate] = useState(todayISO());
@@ -50,6 +52,7 @@ export default function Page() {
     setSession(null);
     setDay(null);
     setTempPin(null);
+    setKnownPin(null);
   }, []);
 
   // 시작: 저장된 로그인 불러오기
@@ -63,6 +66,14 @@ export default function Page() {
     } else if (s?.farms.length) setFarmId(pickFarm(s));
     setPendingCount(pending().length);
     setReady(true);
+    // 저장된 로그인의 계정 상태(이메일 등록 필요 등)를 서버 기준으로 맞춘다
+    if (s) {
+      api.me(s.token).then((m) => {
+        const next = { ...s, user: m.user, farms: m.farms.length || m.user.needs_email || m.user.must_change_pin ? m.farms : s.farms };
+        saveSession(next);
+        setSession(next);
+      }, () => undefined);
+    }
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   }, []);
 
@@ -91,6 +102,10 @@ export default function Page() {
       }
       if (e instanceof ApiError && e.code === "pin_change_required" && session) {
         setSession({ ...session, user: { ...session.user, must_change_pin: true } });
+        return;
+      }
+      if (e instanceof ApiError && e.code === "email_required" && session) {
+        setSession({ ...session, user: { ...session.user, needs_email: true } });
         return;
       }
       setError(isNetworkError(e) ? t("연결이 안 됩니다. 전파가 닿는 곳에서 다시 불러와 주세요.") : (e as Error).message);
@@ -207,6 +222,7 @@ export default function Page() {
           saveSession(s);
           setSession(s);
           setTempPin(s.user.must_change_pin ? pin : null);
+          setKnownPin(pin);
           setFarmId(pickFarm(s) || null);
         }}
       />
@@ -216,12 +232,28 @@ export default function Page() {
       <SetPin
         session={session}
         tempPin={tempPin}
-        onDone={(s) => {
+        onDone={(s, pin) => {
           saveSession(s);
           setSession(s);
           setTempPin(null);
+          setKnownPin(pin);
           setFarmId(pickFarm(s) || null);
           showToast(t("비밀번호를 정했습니다"));
+        }}
+        onCancel={() => signOut(session)}
+      />
+    );
+  if (session.user.needs_email)
+    return (
+      <SetEmail
+        session={session}
+        knownPin={knownPin}
+        onDone={(s) => {
+          saveSession(s);
+          setSession(s);
+          setKnownPin(null);
+          setFarmId(pickFarm(s) || null);
+          showToast(t("이메일을 등록했습니다. 다음부터 이메일로 로그인합니다"));
         }}
         onCancel={() => signOut(session)}
       />

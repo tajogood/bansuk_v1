@@ -1,7 +1,8 @@
 import os
 
 os.environ["DATABASE_URL"] = "sqlite:///./test_bansuk.db"
-os.environ["BANSUK_ADMIN_PHONE"] = "010-9999-9999"
+os.environ.pop("BANSUK_ADMIN_PHONE", None)
+os.environ["BANSUK_ADMIN_EMAIL"] = "01099999999@test.kr"  # 첫 관리자 로그인 이메일
 os.environ["BANSUK_ADMIN_INITIAL_PIN"] = "135790"
 
 import pytest  # noqa: E402
@@ -10,6 +11,7 @@ from sqlalchemy import text  # noqa: E402
 
 from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
+from tests.helpers import em, make_user  # noqa: E402
 
 ADMIN = "01099999999"
 
@@ -22,7 +24,7 @@ def client():
 
 
 def login(c, phone, pin):
-    return c.post("/api/auth/login", json={"phone": phone, "pin": pin})
+    return c.post("/api/auth/login", json={"login": em(phone), "pin": pin})
 
 
 def bearer(r):
@@ -63,7 +65,7 @@ def test_admin_creates_farm_and_farm_account_with_temp_pin(client):
     farm = f.json()["farm"]
     assert [x["name"] for x in farm["houses"]] == ["1동", "2동", "육성사"]
 
-    u = client.post("/api/admin/users", headers=h, json={"name": "김농장", "phone": "010-3333-4444", "role": "farm_owner", "farm_ids": [farm["id"]]})
+    u = client.post("/api/admin/users", headers=h, json={"name": "김농장", "email": em("010-3333-4444"), "phone": "010-3333-4444", "role": "farm_owner", "farm_ids": [farm["id"]]})
     assert u.status_code == 200, u.text
     temp = u.json()["temp_pin"]
     assert len(temp) == 6 and temp.isdigit()
@@ -87,7 +89,7 @@ def test_admin_creates_farm_and_farm_account_with_temp_pin(client):
 
 def test_phone_and_tokens_are_not_stored_in_plain_text(client):
     h = admin_headers(client)
-    client.post("/api/admin/users", headers=h, json={"name": "이수의", "phone": "010-5555-6666", "role": "bansuk_vet"})
+    client.post("/api/admin/users", headers=h, json={"name": "이수의", "email": em("010-5555-6666"), "phone": "010-5555-6666", "role": "bansuk_vet"})
     with SessionLocal() as db:
         dump = " ".join(str(r) for r in db.execute(text("select * from app_user")).all())
         tokens = [r[0] for r in db.execute(text("select token_hash from auth_token")).all()]
@@ -98,7 +100,7 @@ def test_phone_and_tokens_are_not_stored_in_plain_text(client):
 
 def test_reset_pin_logs_out_and_requires_new_pin(client):
     h = admin_headers(client)
-    u = client.post("/api/admin/users", headers=h, json={"name": "박연구", "phone": "01077778888", "role": "bansuk_staff"}).json()
+    u = client.post("/api/admin/users", headers=h, json={"name": "박연구", "email": em("01077778888"), "phone": "01077778888", "role": "bansuk_staff"}).json()
     uid, temp = u["user"]["id"], u["temp_pin"]
     vh = bearer(login(client, "01077778888", temp))
     client.post("/api/auth/change-pin", headers=vh, json={"current": temp, "new": "research2026"})
@@ -129,7 +131,7 @@ def test_cannot_remove_last_admin_or_deactivate_self(client):
 def test_deactivated_account_cannot_log_in(client):
     h = admin_headers(client)
     farm = client.post("/api/admin/farms", headers=h, json={"name": "A농장", "houses": [{"name": "1동"}]}).json()["farm"]
-    u = client.post("/api/admin/users", headers=h, json={"name": "최농장", "phone": "01012121212", "role": "farm_owner", "farm_ids": [farm["id"]]}).json()
+    u = client.post("/api/admin/users", headers=h, json={"name": "최농장", "email": em("01012121212"), "phone": "01012121212", "role": "farm_owner", "farm_ids": [farm["id"]]}).json()
     client.patch(f"/api/admin/users/{u['user']['id']}", headers=h, json={"active": False})
     assert login(client, "01012121212", u["temp_pin"]).status_code == 401
     log = client.get("/api/admin/audit", headers=h).json()["items"]
@@ -138,8 +140,8 @@ def test_deactivated_account_cannot_log_in(client):
 
 def test_english_responses(client):
     en = {"Accept-Language": "en"}
-    r = client.post("/api/auth/login", json={"phone": ADMIN, "pin": "nope"}, headers=en)
-    assert r.json()["detail"] == "Phone number or password is incorrect"
+    r = client.post("/api/auth/login", json={"login": em(ADMIN), "pin": "nope"}, headers=en)
+    assert r.json()["detail"] == "Email or password is incorrect"
     h = {**bearer(login(client, ADMIN, "135790")), **en}
     blocked = client.get("/api/admin/users", headers=h)
     assert blocked.json()["detail"]["message"] == "You need to set a new password"
@@ -147,3 +149,31 @@ def test_english_responses(client):
     assert me["role_label"] == "Bansuk admin" and me["pin_rule"]["rule"].startswith("at least 8")
     # 한국어 요청은 그대로
     assert client.get("/api/me", headers=bearer(login(client, ADMIN, "135790"))).json()["user"]["role_label"] == "반석 관리자"
+
+
+def test_email_login_and_legacy_phone_account_moves_to_email(client):
+    """로그인 아이디는 이메일. 이메일이 없는 예전 계정은 번호로 들어와 이메일부터 등록하고, 그다음부터는 이메일로만."""
+    db = SessionLocal()
+    db.add(make_user("예전농장", "010-4545-4545", "farm_owner", pin="246810", email=None))
+    db.commit()
+    db.close()
+    r = client.post("/api/auth/login", json={"login": "010-4545-4545", "pin": "246810"})
+    assert r.status_code == 200 and r.json()["user"]["needs_email"] is True
+    h = bearer(r)
+    blocked = client.get("/api/notifications", headers=h)
+    assert blocked.status_code == 403 and blocked.json()["detail"]["code"] == "email_required"
+    assert client.post("/api/auth/email", headers=h, json={"email": "no-at-sign", "pin": "246810"}).status_code == 400
+    assert client.post("/api/auth/email", headers=h, json={"email": "farm@Example.com", "pin": "000000"}).status_code == 400
+    ok = client.post("/api/auth/email", headers=h, json={"email": " Farm@Example.com ", "pin": "246810"})
+    assert ok.status_code == 200 and ok.json()["user"]["needs_email"] is False and ok.json()["user"]["email"] == "farm@example.com"
+    # 이제 번호로는 안 되고 이메일(대소문자 무관)로 된다
+    assert client.post("/api/auth/login", json={"login": "01045454545", "pin": "246810"}).status_code == 401
+    assert client.post("/api/auth/login", json={"login": "FARM@example.com", "pin": "246810"}).status_code == 200
+    # 같은 이메일은 다른 계정이 못 쓴다
+    h2 = admin_headers(client)
+    dup = client.post("/api/admin/users", headers=h2, json={"name": "중복", "email": "farm@example.com", "role": "bansuk_vet"})
+    assert dup.status_code == 409
+    # 이메일은 암호화해 저장한다
+    with engine.connect() as con:
+        raw = " ".join(str(r) for r in con.execute(text("select email_enc, email_idx from app_user")).fetchall())
+    assert "farm@example.com" not in raw

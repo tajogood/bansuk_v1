@@ -11,7 +11,7 @@ from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import DailyRecord, Farm, FarmInputConfig, Flock, FlockLocation, House, UserFarm  # noqa: E402
 from app.services.input_fit import fit, fit_all, suggest  # noqa: E402
-from tests.helpers import make_user  # noqa: E402
+from tests.helpers import em, make_user  # noqa: E402
 
 TODAY = dt.date.today()
 
@@ -49,7 +49,7 @@ def world():
 
 
 def _login(c, phone):
-    return {"Authorization": f"Bearer {c.post('/api/auth/login', json={'phone': phone, 'pin': '1234'}).json()['token']}"}
+    return {"Authorization": f"Bearer {c.post('/api/auth/login', json={'login': em(phone), 'pin': '1234'}).json()['token']}"}
 
 
 def test_suggest_follows_report_columns(world):

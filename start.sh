@@ -8,7 +8,7 @@
 #   ./start.sh key       암호화 키 다시 보기 (보관용)
 #
 # 처음 실행하면 backend/.env 를 만들고 암호화 키를 자동으로 생성합니다.
-# 화면이 뜬 키는 반드시 따로 보관하세요 (잃으면 저장된 휴대폰 번호를 읽을 수 없습니다).
+# 화면이 뜬 키는 반드시 따로 보관하세요 (잃으면 저장된 이메일·휴대폰 번호를 읽을 수 없습니다).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -68,7 +68,7 @@ show_key_box() {
      $key
 
    이 키를 비밀번호 관리 도구나 금고에 따로 보관하세요.
-   서버를 새로 만들 때 같은 키가 있어야 휴대폰 번호를 읽습니다.
+   서버를 새로 만들 때 같은 키가 있어야 이메일·휴대폰 번호를 읽습니다.
    카톡·메일·GitHub에는 올리지 마세요. 다시 보기: ./start.sh key
   ──────────────────────────────────────────────────────────────
 
@@ -141,11 +141,11 @@ fi
 NEW_KEY=""
 if [[ ! -f "$ENV_FILE" ]]; then
   say "처음 실행입니다. 설정 파일을 만듭니다"
-  admin_phone="010-9999-9999"
-  admin_name="반석 관리자"
+  admin_email="admin@example.com"
+  admin_name="관리자"
   if [[ -t 0 ]]; then
-    read -r -p "  첫 관리자 휴대폰 번호 [$admin_phone]: " ans || true
-    admin_phone="${ans:-$admin_phone}"
+    read -r -p "  첫 관리자 로그인 이메일 [$admin_email]: " ans || true
+    admin_email="${ans:-$admin_email}"
     read -r -p "  첫 관리자 이름 [$admin_name]: " ans || true
     admin_name="${ans:-$admin_name}"
   fi
@@ -155,7 +155,7 @@ if [[ ! -f "$ENV_FILE" ]]; then
 # 반석 서버 설정 (이 파일은 GitHub에 올라가지 않습니다)
 BANSUK_ENV=production
 BANSUK_DATA_KEY=$NEW_KEY
-BANSUK_ADMIN_PHONE="$admin_phone"
+BANSUK_ADMIN_EMAIL="$admin_email"
 BANSUK_ADMIN_NAME="$admin_name"
 PORT=8000
 # 운영 DB를 PostgreSQL로 쓸 때만 아래 줄의 # 을 지우고 고치세요

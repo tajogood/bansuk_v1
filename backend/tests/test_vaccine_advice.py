@@ -11,7 +11,7 @@ from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Farm, Flock, FlockLocation, House, LabSubmission, SeroResult, UserFarm, VaccineProgram  # noqa: E402
 from app.vaccine_library import PROGRAM_NAME  # noqa: E402
-from tests.helpers import make_user  # noqa: E402
+from tests.helpers import make_user, em  # noqa: E402
 
 T = dt.date.today()
 
@@ -44,7 +44,7 @@ def client():
 
 
 def H(c, phone):
-    return {"Authorization": "Bearer " + c.post("/api/auth/login", json={"phone": phone, "pin": "1234"}).json()["token"]}
+    return {"Authorization": "Bearer " + c.post("/api/auth/login", json={"login": em(phone), "pin": "1234"}).json()["token"]}
 
 
 def latest(c, v):

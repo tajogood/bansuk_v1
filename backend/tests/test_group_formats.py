@@ -13,7 +13,7 @@ from app.importers import feed_prod_book as uiseong, house_ledger as nonsan  # n
 from app.main import app  # noqa: E402
 from app.models import DailyRecord, EggShipment, Farm, UserFarm  # noqa: E402
 from app.realfarms import purge_farm, setup_group  # noqa: E402
-from tests.helpers import make_user  # noqa: E402
+from tests.helpers import make_user, em  # noqa: E402
 
 D0 = dt.date(2026, 3, 1)
 
@@ -129,7 +129,7 @@ def client(tmp_path):
 
 
 def _h(c, phone):
-    return {"Authorization": "Bearer " + c.post("/api/auth/login", json={"phone": phone, "pin": "1234"}).json()["token"]}
+    return {"Authorization": "Bearer " + c.post("/api/auth/login", json={"login": em(phone), "pin": "1234"}).json()["token"]}
 
 
 def test_setup_import_and_group(client):

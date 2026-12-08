@@ -4,7 +4,8 @@ from pydantic import BaseModel, Field
 
 
 class LoginIn(BaseModel):
-    phone: str
+    login: str | None = Field(default=None, max_length=254)  # 이메일 (이메일을 아직 안 정한 예전 계정은 휴대폰 번호)
+    phone: str | None = Field(default=None, max_length=30)  # 예전 앱 호환
     pin: str = Field(min_length=1, max_length=128)
 
 

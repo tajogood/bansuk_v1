@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Farm, Flock, FlockLocation, House, ProgramItem, VaccineProgram  # noqa: E402
-from tests.helpers import make_user  # noqa: E402
+from tests.helpers import make_user, em  # noqa: E402
 
 T = dt.date.today()
 
@@ -37,7 +37,7 @@ def client(monkeypatch):
     db.close()
     with TestClient(app) as c:
         c.ids = ids
-        c.h = {"Authorization": "Bearer " + c.post("/api/auth/login", json={"phone": "01011111111", "pin": "1234"}).json()["token"]}
+        c.h = {"Authorization": "Bearer " + c.post("/api/auth/login", json={"login": em("01011111111"), "pin": "1234"}).json()["token"]}
         yield c
 
 

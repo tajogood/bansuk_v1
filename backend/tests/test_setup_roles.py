@@ -11,7 +11,7 @@ from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import DailyRecord, Farm, Flock, FlockLocation, House, User, UserFarm  # noqa: E402
 from app.security import hash_pin  # noqa: E402
-from tests.helpers import make_user  # noqa: E402
+from tests.helpers import make_user, em  # noqa: E402
 
 T = dt.date.today()
 
@@ -49,13 +49,13 @@ def client():
 
 
 def _login(c, phone, pin="1234"):
-    r = c.post("/api/auth/login", json={"phone": phone, "pin": pin})
+    r = c.post("/api/auth/login", json={"login": em(phone), "pin": pin})
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
 
 def _staff(c, h, fid, name, phone, role, houses=()):
-    r = c.post(f"/api/farms/{fid}/staff", headers=h, json={"name": name, "phone": phone, "role": role, "house_ids": list(houses)})
+    r = c.post(f"/api/farms/{fid}/staff", headers=h, json={"name": name, "email": em(phone), "phone": phone, "role": role, "house_ids": list(houses)})
     assert r.status_code == 200, r.text
     # 임시 비밀번호 대신 테스트용 비밀번호로 맞춘다
     db = SessionLocal()
@@ -90,7 +90,7 @@ def test_roles_and_money(client):
     p = c.post(f"/api/farms/{fid}/masters/partners", headers=manager, json={"kind": "egg", "name": "한빛유통", "prices": {"xl": 5600}})
     assert p.status_code == 200 and p.json()["prices"]["xl"] == 5600
     # 직원 계정은 농장주만
-    assert c.post(f"/api/farms/{fid}/staff", headers=manager, json={"name": "x", "phone": "01077778888", "role": "farm_viewer"}).status_code == 403
+    assert c.post(f"/api/farms/{fid}/staff", headers=manager, json={"name": "x", "email": em("01077778888"), "role": "farm_viewer"}).status_code == 403
 
     # 단가·수익: 농장주만. 반석·관리인은 economics 403, briefing money 없음
     assert c.get(f"/api/farms/{fid}/economics", headers=own).status_code == 200

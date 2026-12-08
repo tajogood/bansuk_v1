@@ -178,15 +178,18 @@ class FlockLocation(Base):
 
 
 class User(Base):
-    """계정. 휴대폰 번호는 암호화해 저장하고(phone_enc), 로그인 조회는 블라인드 인덱스(phone_idx)로 한다.
-    비밀번호는 scrypt 해시만 저장한다."""
+    """계정. 로그인 아이디는 이메일. 이메일과 휴대폰 번호(연락처, 선택)는 암호화해 저장하고(*_enc),
+    찾을 때는 블라인드 인덱스(*_idx)로 찾는다. 비밀번호는 scrypt 해시만 저장한다.
+    이메일을 아직 등록하지 않은 예전 계정만 휴대폰 번호로 로그인할 수 있고, 로그인하면 이메일을 먼저 등록해야 한다."""
 
     __tablename__ = "app_user"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(50))
-    phone_enc: Mapped[str] = mapped_column(String(200))
-    phone_idx: Mapped[str] = mapped_column(String(64), unique=True)
+    email_enc: Mapped[str | None] = mapped_column(String(400))
+    email_idx: Mapped[str | None] = mapped_column(String(64), unique=True)
+    phone_enc: Mapped[str | None] = mapped_column(String(200))
+    phone_idx: Mapped[str | None] = mapped_column(String(64), unique=True)
     pin_hash: Mapped[str] = mapped_column(String(200))
     # admin(반석 관리자) | bansuk_vet(수의사·연구원) | bansuk_staff(반석 직원) | farm_owner(농장)
     role: Mapped[str] = mapped_column(String(20), default="farm_owner")
@@ -210,15 +213,29 @@ class User(Base):
     def phone(self) -> str:
         from .crypto import decrypt
 
-        return decrypt(self.phone_enc)
+        return decrypt(self.phone_enc) if self.phone_enc else ""
 
-    def set_phone(self, phone: str) -> None:
+    def set_phone(self, phone: str | None) -> None:
         from .crypto import blind_index, encrypt
         from .security import normalize_phone
 
-        p = normalize_phone(phone)
-        self.phone_enc = encrypt(p)
-        self.phone_idx = blind_index(p)
+        p = normalize_phone(phone or "")
+        self.phone_enc = encrypt(p) if p else None
+        self.phone_idx = blind_index(p) if p else None
+
+    @property
+    def email(self) -> str:
+        from .crypto import decrypt
+
+        return decrypt(self.email_enc) if self.email_enc else ""
+
+    def set_email(self, email: str) -> None:
+        from .crypto import blind_index, encrypt
+        from .security import normalize_email
+
+        e = normalize_email(email)
+        self.email_enc = encrypt(e)
+        self.email_idx = blind_index("email:" + e)  # 번호와 같은 글자열이 되지 않게 앞에 표시
 
 
 class UserFarm(Base):

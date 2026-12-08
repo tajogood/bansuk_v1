@@ -2,9 +2,18 @@ from app.models import User
 from app.security import hash_pin
 
 
-def make_user(name: str, phone: str, role: str, pin: str = "1234", must_change: bool = False) -> User:
+def em(phone: str) -> str:
+    """시험 계정의 로그인 이메일 (번호에서 만든다)."""
+    return "".join(ch for ch in phone if ch.isdigit()) + "@test.kr"
+
+
+def make_user(name: str, phone: str, role: str, pin: str = "1234", must_change: bool = False,
+              email: str | None = "auto") -> User:
+    """email=None 이면 이메일 없는 예전(휴대폰 번호) 계정."""
     u = User(name=name, role=role, pin_hash=hash_pin(pin), must_change_pin=must_change)
     u.set_phone(phone)
+    if email:
+        u.set_email(em(phone) if email == "auto" else email)
     return u
 
 

@@ -51,9 +51,11 @@ const SHOW_LABELS: [keyof FarmConfigIn, string][] = [
   ["show_floor", k("방란")],
 ];
 
-type UserDraft = { id?: number; name: string; phone: string; role: Role; farm_ids: number[]; active: boolean };
+type UserDraft = { id?: number; name: string; email: string; phone: string; role: Role; farm_ids: number[]; active: boolean };
 type FarmDraft = Omit<AdminFarm, "id" | "accounts" | "config"> & { id?: number; config: FarmConfigIn };
-type Issued = { name: string; phone: string; pin: string; reset: boolean };
+/** login: 로그인 아이디 (이메일. 이메일을 아직 등록하지 않은 예전 계정은 휴대폰 번호) */
+type Issued = { name: string; login: string; pin: string; reset: boolean };
+const loginOf = (u: { email: string | null; phone: string | null }) => u.email || formatPhone(u.phone ?? "");
 
 const fmtTime = (s: string | null) =>
   s ? new Date(s + (s.endsWith("Z") ? "" : "Z")).toLocaleString(locale(), { dateStyle: "short", timeStyle: "short" }) : "";
@@ -110,8 +112,8 @@ export default function AdminPage() {
     if (roleFilter === "farm" && u.role !== "farm_owner") return false;
     if (roleFilter === "bansuk" && u.role === "farm_owner") return false;
     if (!q) return true;
-    const hay = `${u.name} ${u.phone} ${u.farm_ids.map((id) => farmName.get(id)).join(" ")}`;
-    return hay.includes(q) || u.phone.replace(/\D/g, "").includes(q.replace(/\D/g, "") || "\u0000");
+    const hay = `${u.name} ${u.email ?? ""} ${u.phone ?? ""} ${u.farm_ids.map((id) => farmName.get(id)).join(" ")}`.toLowerCase();
+    return hay.includes(q.toLowerCase()) || (u.phone ?? "").replace(/\D/g, "").includes(q.replace(/\D/g, "") || "\u0000");
   });
 
   // ---------- 계정 ----------
@@ -121,13 +123,13 @@ export default function AdminPage() {
     setBusy(true);
     setFormError(null);
     try {
-      const body = { name: userDraft.name, phone: userDraft.phone, role: userDraft.role, farm_ids: userDraft.farm_ids };
+      const body = { name: userDraft.name, email: userDraft.email.trim(), phone: userDraft.phone.trim(), role: userDraft.role, farm_ids: userDraft.farm_ids };
       if (userDraft.id) {
         await adminApi.updateUser(tok, userDraft.id, { ...body, active: userDraft.active });
         flash(t("계정을 고쳤습니다"));
       } else {
         const r = await adminApi.createUser(tok, body);
-        setIssued({ name: r.user.name, phone: r.user.phone, pin: r.temp_pin, reset: false });
+        setIssued({ name: r.user.name, login: loginOf(r.user), pin: r.temp_pin, reset: false });
       }
       setUserDraft(null);
       reload();
@@ -140,7 +142,7 @@ export default function AdminPage() {
   const resetPin = async (u: AdminUser) => {
     if (!window.confirm(t("{name}님의 비밀번호를 초기화할까요? 지금 로그인된 기기에서도 로그아웃됩니다.", { name: u.name }))) return;
     const r = await adminApi.resetPin(tok, u.id);
-    setIssued({ name: u.name, phone: u.phone, pin: r.temp_pin, reset: true });
+    setIssued({ name: u.name, login: loginOf(u), pin: r.temp_pin, reset: true });
     reload();
   };
   const unlock = async (u: AdminUser) => {
@@ -219,9 +221,9 @@ export default function AdminPage() {
     if (!issued) return;
     const text = t(
       issued.reset
-        ? "[반석 생산 기록] {name}님 계정 비밀번호가 초기화되었습니다.\n아이디: {phone}\n임시 비밀번호: {pin}\n7일 안에 로그인해 새 비밀번호를 정해 주세요."
-        : "[반석 생산 기록] {name}님 계정이 만들어졌습니다.\n아이디: {phone}\n임시 비밀번호: {pin}\n7일 안에 로그인해 새 비밀번호를 정해 주세요.",
-      { name: issued.name, phone: issued.phone, pin: issued.pin },
+        ? "[반석 생산 기록] {name}님 계정 비밀번호가 초기화되었습니다.\n아이디: {login}\n임시 비밀번호: {pin}\n7일 안에 로그인해 새 비밀번호를 정해 주세요."
+        : "[반석 생산 기록] {name}님 계정이 만들어졌습니다.\n아이디: {login}\n임시 비밀번호: {pin}\n7일 안에 로그인해 새 비밀번호를 정해 주세요.",
+      { name: issued.name, login: issued.login, pin: issued.pin },
     );
     try {
       await navigator.clipboard.writeText(text);
@@ -277,7 +279,7 @@ export default function AdminPage() {
         {tab === "users" && (
           <section className="an-card">
             <div className="ad-toolbar">
-              <input className="ad-search" placeholder={t("이름, 번호, 농장으로 찾기")} value={q} onChange={(e) => setQ(e.target.value)} />
+              <input className="ad-search" placeholder={t("이름, 이메일, 번호, 농장으로 찾기")} value={q} onChange={(e) => setQ(e.target.value)} />
               <div className="an-seg ad-seg">
                 {(
                   [
@@ -297,7 +299,7 @@ export default function AdminPage() {
                 className="ad-btn an-primary"
                 onClick={() => {
                   setFormError(null);
-                  setUserDraft({ name: "", phone: "", role: "farm_owner", farm_ids: [], active: true });
+                  setUserDraft({ name: "", email: "", phone: "", role: "farm_owner", farm_ids: [], active: true });
                 }}
               >
                 {t("계정 만들기")}
@@ -308,6 +310,7 @@ export default function AdminPage() {
                 <tr>
                   <th>{t("이름")}</th>
                   <th>{t("역할")}</th>
+                  <th>{t("이메일 (아이디)")}</th>
                   <th>{t("휴대폰")}</th>
                   <th>{t("농장")}</th>
                   <th>{t("상태")}</th>
@@ -320,7 +323,8 @@ export default function AdminPage() {
                   <tr key={u.id} className={u.status === "inactive" ? "is-off" : ""}>
                     <td className="strong">{u.name}</td>
                     <td>{u.role_label}</td>
-                    <td className="num">{formatPhone(u.phone)}</td>
+                    <td>{u.email ?? <span className="ad-badge s-temp">{t("이메일 미등록")}</span>}</td>
+                    <td className="num">{u.phone ? formatPhone(u.phone) : <span className="an-muted">–</span>}</td>
                     <td>{u.role === "farm_owner" ? u.farm_ids.map((id) => farmName.get(id)).join(", ") : <span className="an-muted">{t("전체")}</span>}</td>
                     <td>
                       <span className={`ad-badge s-${u.status}`}>{t(STATUS[u.status])}</span>
@@ -332,7 +336,7 @@ export default function AdminPage() {
                         className="an-mini"
                         onClick={() => {
                           setFormError(null);
-                          setUserDraft({ id: u.id, name: u.name, phone: formatPhone(u.phone), role: u.role, farm_ids: u.farm_ids, active: u.status !== "inactive" });
+                          setUserDraft({ id: u.id, name: u.name, email: u.email ?? "", phone: u.phone ? formatPhone(u.phone) : "", role: u.role, farm_ids: u.farm_ids, active: u.status !== "inactive" });
                         }}
                       >
                         {t("고치기")}
@@ -403,7 +407,7 @@ export default function AdminPage() {
                           onClick={() => {
                             setTab("users");
                             setFormError(null);
-                            setUserDraft({ name: "", phone: "", role: "farm_owner", farm_ids: [f.id], active: true });
+                            setUserDraft({ name: "", email: "", phone: "", role: "farm_owner", farm_ids: [f.id], active: true });
                           }}
                         >
                           {t("계정 만들기")}
@@ -469,8 +473,14 @@ export default function AdminPage() {
               <input value={userDraft.name} onChange={(e) => setUserDraft({ ...userDraft, name: e.target.value })} required autoFocus />
             </label>
             <label>
-              {t("휴대폰 번호 (로그인 아이디)")}
-              <input type="tel" value={userDraft.phone} onChange={(e) => setUserDraft({ ...userDraft, phone: formatPhone(e.target.value) })} placeholder="010-0000-0000" required />
+              {t("이메일 (로그인 아이디)")}
+              <input type="email" inputMode="email" autoCapitalize="none" spellCheck={false} value={userDraft.email}
+                onChange={(e) => setUserDraft({ ...userDraft, email: e.target.value })} placeholder="name@example.com" required={!userDraft.id} />
+              {userDraft.id && !userDraft.email && <small className="an-muted">{t("비워 두면 본인이 다음 로그인 때 직접 등록합니다")}</small>}
+            </label>
+            <label>
+              {t("휴대폰 번호 (연락처, 선택)")}
+              <input type="tel" value={userDraft.phone} onChange={(e) => setUserDraft({ ...userDraft, phone: formatPhone(e.target.value) })} placeholder="010-0000-0000" />
             </label>
             <fieldset>
               <legend>{t("역할")}</legend>
@@ -694,7 +704,7 @@ export default function AdminPage() {
             </h2>
             <dl>
               <dt>{t("아이디")}</dt>
-              <dd className="num">{formatPhone(issued.phone)}</dd>
+              <dd className="num">{issued.login}</dd>
               <dt>{t("임시 비밀번호")}</dt>
               <dd className="ad-pin num">{issued.pin}</dd>
             </dl>

@@ -216,12 +216,14 @@ def setup_group(db: Session, group: str, farms: list[tuple[str, str, str]], file
     return log
 
 
-def ensure_account(db: Session, name: str, phone: str, role: str, farm_names: list[str],
-                   pin: str | None = None, pin_hash: str | None = None, display_aliases: dict | None = None) -> str:
-    """계정을 만들거나 고친다 (휴대폰 번호 기준). 연결 농장은 farm_names 로 맞춘다.
+def ensure_account(db: Session, name: str, phone: str | None, role: str, farm_names: list[str],
+                   pin: str | None = None, pin_hash: str | None = None, display_aliases: dict | None = None,
+                   email: str | None = None) -> str:
+    """계정을 만들거나 고친다 (이메일, 없으면 휴대폰 번호로 찾는다). 연결 농장은 farm_names 로 맞춘다.
+    이메일 없이 번호만 있는 계정은 첫 로그인 때 이메일을 등록한다.
     pin 은 평문 비밀번호, pin_hash 는 미리 만든 scrypt 해시 (group.json 에 평문을 두지 않으려고)."""
     from .models import User, UserFarm
-    from .security import find_user_by_phone, hash_pin
+    from .security import find_user_by_email, find_user_by_phone, hash_pin, set_contact
 
     if role not in ("farm_owner", "farm_manager", "farm_worker", "farm_viewer", "platform_admin"):
         raise ValueError(f"농장 계정 역할이 아님: {role}")
@@ -235,12 +237,12 @@ def ensure_account(db: Session, name: str, phone: str, role: str, farm_names: li
         if not f:
             raise ValueError(f"농장 없음: {n}")
         farms.append(f)
-    u = find_user_by_phone(db, phone)
+    u = (find_user_by_email(db, email) if email else None) or (find_user_by_phone(db, phone) if phone else None)
     made = u is None
     if made:
         u = User(name=name, role=role, pin_hash="")
-        u.set_phone(phone)
         db.add(u)
+    set_contact(db, u, email, phone, email_required=False)
     before = None if made else f"{u.name}({u.role})"
     u.name, u.role, u.active = name, role, True
     if display_aliases is not None:
@@ -303,14 +305,14 @@ def main(argv: list[str] | None = None) -> None:
                 files = {f["name"]: [os.path.join(a.dir, x) for x in f.get("files", [])] for f in gcfg["farms"]}
                 for line in setup_group(db, gcfg["group"], farms, files):
                     print(line)
-            # 계정: {"name","phone","role","farms":[...],"pin_hash"} (평문 비밀번호는 두지 않는다)
+            # 계정: {"name","email","phone","role","farms":[...],"pin_hash"} (평문 비밀번호는 두지 않는다. email 이 로그인 아이디)
             for acc in cfg.get("accounts", []):
                 role = acc.get("role", "farm_owner")
-                print(ensure_account(db, acc["name"], acc["phone"], role,
+                print(ensure_account(db, acc["name"], acc.get("phone"), role,
                                      [] if role == "platform_admin" else
                                      acc.get("farms") or [f["name"] for g in (cfg.get("groups") or [cfg]) for f in g["farms"]],
                                      pin=acc.get("pin"), pin_hash=acc.get("pin_hash"),
-                                     display_aliases=acc.get("display_aliases")))
+                                     display_aliases=acc.get("display_aliases"), email=acc.get("email")))
         elif a.cmd == "purge-virtual":
             gone = purge_virtual(db)
             print("지운 농장:", ", ".join(gone) or "없음")

@@ -15,7 +15,9 @@ from ..security import (
     accessible_farm_ids,
     user_cid,
     check_new_pin,
-    find_user_by_phone,
+    find_user_by_email,
+    find_user_for_login,
+    valid_email,
     hash_pin,
     issue_token,
     now,
@@ -27,7 +29,7 @@ from ..security import (
 
 router = APIRouter(prefix="/api", tags=["auth"])
 _DUMMY = hash_pin("timing-equalizer")
-_BAD = "휴대폰 번호 또는 비밀번호가 맞지 않습니다"
+_BAD = "이메일 또는 비밀번호가 맞지 않습니다"
 
 
 def _farms_for(db: Session, user: User) -> list[dict]:
@@ -51,8 +53,11 @@ def _me(db: Session, user: User) -> dict:
             "role_label": ROLE_LABELS.get(user.role, user.role),
             "must_change_pin": user.must_change_pin,
             "pin_rule": pin_rule(user.role),
+            "email": user.email or None,
+            # 예전(휴대폰 번호) 계정: 이메일을 등록해야 다른 화면을 쓸 수 있다
+            "needs_email": not user.email_idx,
         },
-        "farms": [] if user.must_change_pin else _farms_for(db, user),
+        "farms": [] if (user.must_change_pin or not user.email_idx) else _farms_for(db, user),
         "consultancy": _consultancy(db, user),
     }
 
@@ -68,7 +73,7 @@ def _consultancy(db: Session, user: User) -> dict | None:
 
 @router.post("/auth/login")
 def login(body: LoginIn, db: Session = Depends(get_db)):
-    user = find_user_by_phone(db, body.phone)
+    user = find_user_for_login(db, body.login or body.phone or "")
     if not user or not user.active:
         verify_pin(body.pin, _DUMMY)  # 없는 번호도 같은 시간이 걸리게
         raise HTTPException(401, _BAD)
@@ -125,6 +130,28 @@ def change_pin(
     # 다른 기기의 로그인은 끊고 지금 기기만 유지
     revoke_tokens(db, user.id, keep=authorization.split(" ", 1)[1].strip() if authorization else None)
     audit(db, user.id, "pin_set" if first else "pin_changed", target_user_id=user.id)
+    db.commit()
+    return _me(db, user)
+
+
+class EmailIn(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    pin: str = Field(min_length=1, max_length=128)  # 지금 비밀번호 (본인 확인)
+
+
+@router.post("/auth/email")
+def set_email(body: EmailIn, user: User = Depends(session_user), db: Session = Depends(get_db)):
+    """내 로그인 이메일 등록·변경. 등록하면 휴대폰 번호로는 더 이상 로그인하지 않는다."""
+    if not verify_pin(body.pin, user.pin_hash):
+        raise HTTPException(400, "지금 비밀번호가 맞지 않습니다")
+    if not valid_email(body.email):
+        raise HTTPException(400, "이메일 형식이 맞지 않습니다")
+    other = find_user_by_email(db, body.email)
+    if other and other.id != user.id:
+        raise HTTPException(409, "이미 다른 계정이 쓰는 이메일입니다")
+    first = not user.email_idx
+    user.set_email(body.email)
+    audit(db, user.id, "email_set" if first else "email_changed", target_user_id=user.id)
     db.commit()
     return _me(db, user)
 

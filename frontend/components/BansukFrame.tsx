@@ -166,7 +166,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
   const isBansuk = !!s && (BANSUK.has(s.user.role) || isPlatform);
   // 농장주는 PC 화면을 고른 경우에만 데스크탑 틀을 쓴다 (입력 화면 /?mode=input 은 휴대폰 화면 그대로 가운데에)
   const farmPc = !!s && !isBansuk && view === "pc";
-  const on = !!s && !s.user.must_change_pin && (isBansuk || farmPc);
+  const on = !!s && !s.user.must_change_pin && !s.user.needs_email && (isBansuk || farmPc);
   useEffect(() => {
     document.body.classList.toggle("bs-on", on);
     // 역할별 테마: 반석은 네이비·틸, 농장은 포레스트 그린 (상태 색의 뜻은 같다)

@@ -16,8 +16,8 @@ from sqlalchemy.orm import Session
 from ..audit import audit
 from ..db import get_db
 from ..models import DailyRecord, Farm, FarmInputConfig, FeedProduct, House, Medicine, Partner, User, UserFarm, UserHouse
-from ..security import (FARM_STAFF_ROLES, ROLE_LABELS, current_user, find_user_by_phone, require_farm, require_manage,
-                        require_owner, revoke_tokens, set_temp_pin, valid_phone)
+from ..security import (FARM_STAFF_ROLES, ROLE_LABELS, current_user, require_farm, require_manage,
+                        require_owner, revoke_tokens, set_contact, set_temp_pin)
 
 router = APIRouter(prefix="/api/farms", tags=["setup"])
 
@@ -50,6 +50,7 @@ def _staff(db: Session, farm_id: int) -> list[dict]:
         houses = [r.house_id for r in db.query(UserHouse).filter(UserHouse.user_id == u.id)]
         phone = u.phone
         out.append({"id": u.id, "name": u.name, "role": u.role, "role_label": ROLE_LABELS.get(u.role, u.role),
+                    "email": u.email or None,
                     "phone": f"{phone[:3]}-****-{phone[-4:]}" if phone and len(phone) >= 7 else None,
                     "active": u.active, "house_ids": houses, "must_change_pin": u.must_change_pin,
                     "last_login_at": u.last_login_at.isoformat() if getattr(u, "last_login_at", None) else None})
@@ -167,7 +168,8 @@ def put_order(farm_id: int, body: OrderIn, user: User = Depends(current_user), d
 
 class StaffIn(BaseModel):
     name: str = Field(min_length=1, max_length=50)
-    phone: str
+    email: str = Field(min_length=3, max_length=254)  # 로그인 아이디
+    phone: str | None = Field(default=None, max_length=30)  # 연락처 (선택)
     role: Literal["farm_manager", "farm_worker", "farm_viewer"]
     house_ids: list[int] = Field(default_factory=list)
 
@@ -197,14 +199,10 @@ def _staff_user(db: Session, farm_id: int, user_id: int) -> User:
 @router.post("/{farm_id}/staff")
 def add_staff(farm_id: int, body: StaffIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     require_owner(db, user, farm_id)
-    if not valid_phone(body.phone):
-        raise HTTPException(400, "휴대폰 번호를 확인해 주세요 (010으로 시작하는 10~11자리)")
-    if find_user_by_phone(db, body.phone):
-        raise HTTPException(409, "이미 이 번호로 만든 계정이 있습니다. 반석에 문의해 주세요")
     if body.role == "farm_worker" and not body.house_ids:
         raise HTTPException(400, "동 담당은 맡을 계사를 하나 이상 골라 주세요")
     u = User(name=body.name.strip(), role=body.role, created_by=user.id)
-    u.set_phone(body.phone)
+    set_contact(db, u, body.email, body.phone)
     temp = set_temp_pin(u)
     db.add(u)
     db.flush()

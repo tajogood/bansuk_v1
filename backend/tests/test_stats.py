@@ -13,7 +13,7 @@ from app.main import app  # noqa: E402
 from app.models import DailyRecord, Farm, Flock, FlockLocation, House, UserFarm  # noqa: E402
 from app.services import stats  # noqa: E402
 from app.services.vaccines import local_today  # noqa: E402
-from tests.helpers import add_reference, make_user  # noqa: E402
+from tests.helpers import add_reference, make_user, em  # noqa: E402
 
 BIRDS = 10000
 
@@ -75,7 +75,7 @@ def client():
 
 
 def _h(c, phone):
-    return {"Authorization": "Bearer " + c.post("/api/auth/login", json={"phone": phone, "pin": "1234"}).json()["token"]}
+    return {"Authorization": "Bearer " + c.post("/api/auth/login", json={"login": em(phone), "pin": "1234"}).json()["token"]}
 
 
 def test_settings_are_sanitized():
