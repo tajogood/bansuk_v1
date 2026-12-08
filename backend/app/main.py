@@ -15,7 +15,7 @@ from .bootstrap import ensure_admin
 from .crypto import check_key
 from .db import Base, SessionLocal, engine
 from .services import reminders
-from .routers import admin, analysis, auth, cases, daily, dashboards, viz, epidemic, farmops, flocks, setup, records, groups, imports, platform, references, lab, labeling, overview, reports, vaccine_advice, vaccines
+from .routers import admin, analysis, auth, cases, daily, dashboards, viz, epidemic, farmops, flocks, setup, records, groups, imports, platform, platform_console, references, lab, labeling, overview, reports, vaccine_advice, vaccines
 
 
 @asynccontextmanager
@@ -105,6 +105,7 @@ app.include_router(groups.router)
 app.include_router(dashboards.router)
 app.include_router(viz.router)
 app.include_router(platform.router)
+app.include_router(platform_console.router)
 app.include_router(references.router)
 
 

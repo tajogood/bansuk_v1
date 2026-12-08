@@ -18,7 +18,7 @@ type Issued = { name: string; login: string; pin: string; reset: boolean };
 const fmtTime = (s: string | null) =>
   s ? new Date(s + (s.endsWith("Z") ? "" : "Z")).toLocaleString(locale(), { dateStyle: "short", timeStyle: "short" }) : "";
 
-export default function PlatformAdmin({ token }: { token: string }) {
+export default function PlatformAdmin({ token, embedded = false }: { token: string; embedded?: boolean }) {
   const t = useT();
   const [rows, setRows] = useState<PlatformConsultancy[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -86,11 +86,13 @@ export default function PlatformAdmin({ token }: { token: string }) {
   };
 
   return (
-    <div className="an-wrap">
-      <header className="an-head">
-        <h1>{t("컨설팅사 관리")}</h1>
-        <span className="an-spacer" />
-      </header>
+    <div className={embedded ? "" : "an-wrap"}>
+      {!embedded && (
+        <header className="an-head">
+          <h1>{t("컨설팅사 관리")}</h1>
+          <span className="an-spacer" />
+        </header>
+      )}
       <p className="an-muted an-pad">
         {t("컨설팅사마다 농장·직원·백신 목록·프로그램·규칙이 따로 있고, 다른 컨설팅사의 것은 보이지 않습니다. 여기서는 컨설팅사를 만들고 그 회사의 첫 관리자 계정만 만들어 주세요. 농장과 직원은 그 관리자가 직접 등록합니다.")}
       </p>

@@ -232,7 +232,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
   ] as Item[];
 
   const items: Item[] = isPlatform ? [
-    { href: "/", label: t("컨설팅사 관리"), group: t("설정"), icon: "users" },
+    { href: "/", label: t("플랫폼 관리"), group: t("설정"), icon: "users" },
     { href: "/references/", label: t("공용 비교 기준"), group: t("설정"), icon: "chart" },
   ] : !isBansuk ? farmItems : [
     { href: "/", label: t("전체 농장 현황"), group: t("대시보드"), icon: "home" },
@@ -282,7 +282,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
           </span>
           <span>
             <strong>{isPlatform ? t("플랫폼 관리") : brand("반석LTC")}</strong>
-            <small>{isPlatform ? t("컨설팅사 관리") : isBansuk ? t("농장 관리") : myGroup?.name ?? myFarm?.name}</small>
+            <small>{isPlatform ? t("플랫폼 운영") : isBansuk ? t("농장 관리") : myGroup?.name ?? myFarm?.name}</small>
           </span>
         </a>
         {!isBansuk && s.farms.length > 1 && (
@@ -330,7 +330,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
             <strong>{s.user.name}</strong>
             <small>{t(ROLE[s.user.role] ?? ({ farm_owner: "농장주", farm_manager: "관리인", farm_worker: "동 담당", farm_viewer: "열람" } as Record<string, string>)[s.user.role] ?? "농장주")}</small>
           </div>
-          <NotificationBell token={s.token} />
+          {!isPlatform && <NotificationBell token={s.token} />}
         </div>
         <div className="bs-user-tools">
           <LangToggle className="link" />

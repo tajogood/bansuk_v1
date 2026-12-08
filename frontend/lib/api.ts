@@ -241,6 +241,46 @@ export const platformApi = {
     request<{ admin: PlatformAdminRow; temp_pin: string }>(`/api/platform/admins/${userId}/reset-pin`, { method: "POST" }, t),
 };
 
+// ---------- 플랫폼 관리자 콘솔 ----------
+export type ConsoleStatus = "active" | "temp" | "expired" | "locked" | "inactive" | "no_id";
+export type ConsoleOverview = {
+  totals: { consultancies: number; consultancies_all: number; farms: number; houses: number; flocks_active: number; users: number; users_active: number;
+    staff: number; farm_users: number; platform: number; records: number; records_7d: number; logins_7d: number };
+  status: Partial<Record<ConsoleStatus, number>>;
+  consultancies: { id: number; name: string; active: boolean; farms: number; staff: number; farm_users: number; records_7d: number; last_record: string | null; last_login: string | null }[];
+  recent_logins: { name: string; login: string | null; role_label: string; consultancy: string | null; at: string | null }[];
+};
+export type ConsoleUser = { id: number; name: string; login: string | null; phone: string | null; role: string; role_label: string; consultancy_id: number | null;
+  consultancy: string | null; farms: string[]; status: ConsoleStatus; last_login_at: string | null; created_at: string | null };
+export type ConsoleSystem = {
+  version: { commit: string | null; commit_date: string | null; message: string | null; branch: string | null };
+  runtime: { python: string; os: string; db: string; migration: string | null; env: string; started_at: string; uptime_s: number };
+  tables: Record<string, number>; storage: { files: number; bytes: number };
+  jobs: { breeder_tables: number; data_refs: number; data_refs_at: string | null; farm_models: number; farm_models_tried: number; farm_models_at: string | null };
+};
+export type ConsoleAudit = { id: number; at: string | null; action: string; actor: string | null; consultancy: string | null; target_user: string | null; target_farm: string | null; detail: Record<string, unknown> };
+export const consoleApi = {
+  overview: (t: string) => request<ConsoleOverview>("/api/platform/overview", {}, t),
+  users: (t: string, p: { q?: string; role?: string; cid?: number | null } = {}) => {
+    const qs = new URLSearchParams();
+    if (p.q) qs.set("q", p.q);
+    if (p.role) qs.set("role", p.role);
+    if (p.cid != null) qs.set("cid", String(p.cid));
+    return request<{ users: ConsoleUser[]; roles: Record<string, string> }>(`/api/platform/users?${qs}`, {}, t);
+  },
+  resetPin: (t: string, id: number) => request<{ temp_pin: string; login: string }>(`/api/platform/users/${id}/reset-pin`, { method: "POST" }, t),
+  unlock: (t: string, id: number) => request<{ ok: boolean }>(`/api/platform/users/${id}/unlock`, { method: "POST" }, t),
+  setActive: (t: string, id: number, active: boolean) =>
+    request<{ ok: boolean }>(`/api/platform/users/${id}/active`, { method: "POST", body: JSON.stringify({ active }) }, t),
+  system: (t: string) => request<ConsoleSystem>("/api/platform/system", {}, t),
+  audit: (t: string, p: { cid?: number | null; action?: string } = {}) => {
+    const qs = new URLSearchParams();
+    if (p.cid != null) qs.set("cid", String(p.cid));
+    if (p.action) qs.set("action", p.action);
+    return request<{ actions: string[]; rows: ConsoleAudit[]; roles: Record<string, string> }>(`/api/platform/audit?${qs}`, {}, t);
+  },
+};
+
 const post = (path: string, t: string, body: object = {}) =>
   request<NecropsyCase>(path, { method: "POST", body: JSON.stringify(body) }, t);
 

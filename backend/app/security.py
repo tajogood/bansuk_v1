@@ -35,9 +35,9 @@ FARM_ROLES = {"farm_owner", "farm_manager", "farm_worker", "farm_viewer"}
 FARM_STAFF_ROLES = {"farm_manager", "farm_worker", "farm_viewer"}
 ROLE_LABELS = {
     "platform_admin": "플랫폼 관리자",
-    "admin": "반석 관리자",
+    "admin": "컨설팅사 관리자",
     "bansuk_vet": "수의사·연구원",
-    "bansuk_staff": "반석 직원",
+    "bansuk_staff": "컨설팅사 직원",
     "farm_owner": "농장주",
     "farm_manager": "관리인",
     "farm_worker": "동 담당",
@@ -277,7 +277,7 @@ def current_user(request: Request, user: User = Depends(session_user)) -> User:
 
 def admin_user(user: User = Depends(current_user)) -> User:
     if user.role != "admin":
-        raise HTTPException(403, "반석 관리자만 쓸 수 있습니다")
+        raise HTTPException(403, "컨설팅사 관리자만 쓸 수 있습니다")
     return user
 
 

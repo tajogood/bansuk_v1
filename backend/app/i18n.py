@@ -77,7 +77,7 @@ EXACT: dict[str, str] = {
     "왕란": "Jumbo", "특란": "Extra large", "대란": "Large", "중란": "Medium", "소란": "Small",
     "쌍란": "Double yolk", "무대": "Mudae", "무중": "Mujung", "크랙": "Cracked", "파란": "Broken",
     # 역할·상태·기록
-    "반석 관리자": "Bansuk admin", "수의사·연구원": "Vet / researcher", "반석 직원": "Bansuk staff", "농장": "Farm",
+    "컨설팅사 관리자": "Consultancy admin", "수의사·연구원": "Vet / researcher", "컨설팅사 직원": "Consultancy staff", "농장": "Farm",
     "시스템": "System",
     "초기 관리자 생성": "First admin created", "계정 생성": "Account created", "계정 수정": "Account updated",
     "비밀번호 초기화": "Password reset", "첫 비밀번호 설정": "First password set", "비밀번호 변경": "Password changed",
@@ -96,7 +96,7 @@ EXACT: dict[str, str] = {
     "로그인이 만료되었습니다. 다시 로그인해 주세요": "Your session has expired. Please log in again",
     "사용할 수 없는 계정입니다": "This account is disabled",
     "새 비밀번호를 정해야 합니다": "You need to set a new password",
-    "반석 관리자만 쓸 수 있습니다": "Only Bansuk admins can use this",
+    "컨설팅사 관리자만 쓸 수 있습니다": "Only consultancy admins can use this",
     "이 농장에 대한 권한이 없습니다": "You do not have access to this farm",
     "휴대폰 번호 또는 비밀번호가 맞지 않습니다": "Phone number or password is incorrect",
     "이메일 또는 비밀번호가 맞지 않습니다": "Email or password is incorrect",

@@ -1,0 +1,168 @@
+/* 플랫폼 관리자 콘솔 (analysis.css·admin.css 위에 얹는다) */
+.pc-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.pc-wide,
+.pc-kpis,
+.pc-alert {
+  grid-column: 1 / -1;
+}
+.pc-kpis {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.pc-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 16px 18px;
+  border-left: 1px solid var(--line);
+}
+.pc-kpi:first-child {
+  border-left: 0;
+}
+.pc-kpi-n {
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.pc-kpi-l {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.pc-kpi-s {
+  font-size: 13px;
+  color: var(--ink-3);
+}
+.pc-alert {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  padding: 12px 16px;
+  border: 1px solid var(--yolk-edge);
+  border-radius: 12px;
+  background: var(--caution-bg);
+  color: var(--caution);
+  text-align: left;
+  font-size: 15px;
+}
+.pc-alert-go {
+  margin-left: auto;
+  font-weight: 700;
+  text-decoration: underline;
+}
+.pc-h2 {
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+.pc-foot {
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+.pc-ml {
+  margin-left: 8px;
+}
+.pc-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pc-list li {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+.pc-list li:first-child {
+  border-top: 0;
+}
+.pc-when {
+  margin-left: auto;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.pc-dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 16px;
+  margin: 0;
+  font-size: 14px;
+}
+.pc-dl dt {
+  color: var(--ink-3);
+}
+.pc-dl dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pc-select {
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  font-size: 15px;
+}
+.pc-check {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 15px;
+}
+.pc-msg {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--tint-green);
+  color: var(--barn);
+}
+.pc-sub {
+  font-size: 12.5px;
+}
+.pc-empty {
+  padding: 24px 10px;
+  text-align: center;
+}
+.pc-nowrap {
+  white-space: nowrap;
+}
+.pc-detail {
+  max-width: 360px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.pc-right {
+  text-align: right;
+}
+@media (max-width: 900px) {
+  .pc-grid {
+    grid-template-columns: 1fr;
+  }
+  .pc-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pc-kpi {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .pc-kpi:nth-child(-n + 2) {
+    border-top: 0;
+  }
+}
+/* 콘솔 표는 잘리지 않게 다 보여 준다 (분석 화면의 표는 높이를 묶어 둔다) */
+.pc .an-table-wrap {
+  max-height: none;
+}

@@ -249,3 +249,43 @@ def test_platform_admin_manages_consultancies_only(world):
     assert c.get("/api/admin/farms", headers=hd).json()["farms"] == []
     # 컨설팅사 관리자는 플랫폼 화면을 못 쓴다
     assert c.get("/api/platform/consultancies", headers=_h(c, "a_admin")).status_code == 403
+
+
+def test_platform_console(world):
+    """플랫폼 콘솔: 이용 현황 숫자·전체 계정·시스템·변경 기록. 농장 생산 내용은 내주지 않는다."""
+    c, _ = world
+    h = _h(c, "platform")
+    for path in ("/api/platform/overview", "/api/platform/users", "/api/platform/system", "/api/platform/audit"):
+        assert c.get(path, headers=_h(c, "a_admin")).status_code == 403
+        assert c.get(path, headers=_h(c, "a_owner")).status_code == 403
+    o = c.get("/api/platform/overview", headers=h).json()
+    a = next(r for r in o["consultancies"] if r["name"] == "에이컨설팅")
+    assert a["farms"] == 1 and a["records_7d"] > 0 and a["farm_users"] == 1
+    assert o["totals"]["records"] >= 40
+    body = str(o)
+    assert "에이계군" not in body and "egg_xl" not in body  # 계군·생산 기록 내용은 없다
+
+    us = c.get("/api/platform/users", headers=h).json()["users"]
+    owner = next(u for u in us if u["name"] == "에이a_owner")
+    assert owner["consultancy"] == "에이컨설팅" and owner["farms"] == ["에이농장"] and owner["login"] == em(PHONES["a_owner"])
+    assert len(c.get("/api/platform/users?role=staff", headers=h).json()["users"]) >= 5
+    assert [u["name"] for u in c.get("/api/platform/users?q=에이a_vet", headers=h).json()["users"]] == ["에이a_vet"]
+
+    # 잠금 풀기·비밀번호 초기화·끄기/켜기 (기록이 남는다)
+    me = next(u for u in us if u["role"] == "platform_admin")
+    assert c.post(f"/api/platform/users/{me['id']}/active", headers=h, json={"active": False}).status_code == 400
+    assert c.post(f"/api/platform/users/{me['id']}/reset-pin", headers=h).status_code == 400
+    vet = next(u for u in us if u["name"] == "비b_vet")
+    assert c.post(f"/api/platform/users/{vet['id']}/unlock", headers=h).status_code == 200
+    r = c.post(f"/api/platform/users/{vet['id']}/reset-pin", headers=h)
+    assert r.status_code == 200 and len(r.json()["temp_pin"]) == 6
+    assert c.post("/api/auth/login", json={"login": em(PHONES["b_vet"]), "pin": "1234"}).status_code == 401
+    assert c.post(f"/api/platform/users/{vet['id']}/active", headers=h, json={"active": False}).status_code == 200
+    assert c.post("/api/auth/login", json={"login": em(PHONES["b_vet"]), "pin": r.json()["temp_pin"]}).status_code in (401, 403)
+    assert c.post(f"/api/platform/users/{vet['id']}/active", headers=h, json={"active": True}).status_code == 200
+    log = c.get("/api/platform/audit", headers=h).json()
+    acts = [x["action"] for x in log["rows"][:3]]
+    assert acts == ["user_updated", "user_updated", "pin_reset"]
+    assert log["rows"][2]["target_user"] == "비b_vet"
+    s = c.get("/api/platform/system", headers=h).json()
+    assert s["runtime"]["db"] == "sqlite" and s["tables"]["농장"] >= 2 and "uptime_s" in s["runtime"]
