@@ -6,6 +6,7 @@
 - 아이디: 영문 아이디(예: bansuk) 또는 이메일. 같은 아이디가 있으면 그 계정을 고친다.
 - --consultancy: 컨설팅사 이름(일부만 적어도 됨). 없으면 --create 로 새로 만든다. 컨설팅사 직원(admin 등)에 필요.
 - --farms: 농장 이름(일부만 적어도 됨)을 쉼표로. 농장 계정에 필요. 한 이름이 여러 농장에 맞으면 멈춘다.
+- --only-new: 이미 있는 아이디면 아무것도 바꾸지 않고 넘어간다 (비밀번호를 바꾼 계정을 되돌리지 않게).
 - --password: 바로 쓸 비밀번호 (첫 로그인 때 바꾸라고 하지 않는다). 없으면 임시 비밀번호를 만들어 한 번 보여 준다.
 비밀번호는 해시만 저장한다.
 """
@@ -44,12 +45,16 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--farms", help="농장 이름(일부)을 쉼표로")
     ap.add_argument("--phone", help="연락처 (선택)")
     ap.add_argument("--password")
+    ap.add_argument("--only-new", action="store_true", help="같은 아이디가 이미 있으면 건드리지 않는다 (설치 스크립트용)")
     a = ap.parse_args(argv)
     if not valid_email(a.login_id):
         print("아이디를 확인해 주세요 (영문 소문자·숫자 3자 이상, 또는 이메일)")
         return 2
     db = SessionLocal()
     try:
+        if a.only_new and find_user_by_email(db, a.login_id):
+            print(f"이미 있는 계정이라 그대로 둡니다: {a.login_id}")
+            return 0
         cid = None
         if a.role in BANSUK_ROLES:
             if not a.consultancy:
