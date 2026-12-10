@@ -1,7 +1,7 @@
 """계정을 만들거나 고친다 (서버가 있는 컴퓨터에서 직접 실행).
 
-  python -m app.account <아이디> --role admin --consultancy 반석 --name "반석 관리자" --password <비밀번호>
-  python -m app.account <아이디> --role farm_owner --farms 논산,의성 --name "대성 그룹" --password <비밀번호>
+  python -m app.account <아이디> --role admin --consultancy <컨설팅사> --name "관리자" --password <비밀번호>
+  python -m app.account <아이디> --role farm_owner --farms 가나농장,다라농장 --name "가나그룹" --password <비밀번호>
 
 - 아이디: 영문 아이디(예: bansuk) 또는 이메일. 같은 아이디가 있으면 그 계정을 고친다.
 - --consultancy: 컨설팅사 이름(일부만 적어도 됨). 없으면 --create 로 새로 만든다. 컨설팅사 직원(admin 등)에 필요.
