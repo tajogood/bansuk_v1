@@ -424,7 +424,7 @@ def list_signals(user: User = Depends(_bansuk), db: Session = Depends(get_db)):
 
     E = suggest_config(db)["engine"]
     lookback, trend_min = int(E["lookback_days"]), int(E["all_farms_min"])
-    events = collect(db, today - dt.timedelta(days=lookback), today)
+    events = collect(db, today - dt.timedelta(days=lookback), today, scope="all")  # 모든 컨설팅사 발생 (건수·지역만)
     auto: dict[str, dict] = {}
     for e in events:
         a = auto.setdefault(e["disease"], {"disease": e["disease"], "count": 0, "confirmed": 0, "regions": {}, "farms": set(), "last": e["date"]})

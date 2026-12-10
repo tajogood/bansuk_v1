@@ -1200,3 +1200,27 @@ class JobStatus(Base):
     last_duration_ms: Mapped[int | None] = mapped_column(Integer)
     runs: Mapped[int] = mapped_column(Integer, default=0)
     failures: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class OfficialOutbreak(Base):
+    """나라 공식 가축전염병 발생 (농림축산검역본부 가축질병발생정보, data.mafra.go.kr).
+
+    공개 자료지만 농장명(농장주 이름)과 번지까지의 주소는 저장하지 않는다 (읍·면·동까지만)."""
+
+    __tablename__ = "official_outbreak"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    outbreak_no: Mapped[str] = mapped_column(String(40), unique=True)  # 전염병발생번호
+    disease_name: Mapped[str] = mapped_column(String(100), index=True)
+    disease: Mapped[str | None] = mapped_column(String(30), index=True)  # 우리 질병 코드 (아는 것만)
+    species: Mapped[str | None] = mapped_column(String(100))
+    poultry: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    sido: Mapped[str | None] = mapped_column(String(10), index=True)  # 짧은 이름: 충남
+    sigungu: Mapped[str | None] = mapped_column(String(30))  # 접미사 뺀 이름: 논산
+    place: Mapped[str | None] = mapped_column(String(120))  # 읍·면·동까지
+    legaldong: Mapped[str | None] = mapped_column(String(12))
+    occurred_on: Mapped[dt.date] = mapped_column(Date, index=True)
+    heads: Mapped[int | None] = mapped_column(Integer)
+    agency: Mapped[str | None] = mapped_column(String(100))
+    ceased_on: Mapped[dt.date | None] = mapped_column(Date)
+    fetched_at: Mapped[dt.datetime] = mapped_column(DateTime)

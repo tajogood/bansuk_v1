@@ -4,6 +4,7 @@
 import SimpleBoard from "@/components/dash/SimpleBoard";
 import { useEffect, useState } from "react";
 import Columns from "@/components/viz/Columns";
+import OutbreaksAround from "@/components/OutbreaksAround";
 import { dashApi, loadSession, type BiosecDash } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
@@ -34,7 +35,7 @@ export default function BiosecPage() {
           <h1>{t("방역 현황")}</h1>
           <div className="ph-meta">
             <span>{t("관리 농장 {n}곳", { n: k?.farms ?? "–" })}</span>
-            <span>{t("발생은 부검 진단과 검사 양성을 합친 수 (같은 농장·질병 7일 안은 한 번)")}</span>
+            <span>{t("발생은 우리 부검 진단과 검사 양성을 합친 수 (같은 농장·질병 7일 안은 한 번)")}</span>
           </div>
         </div>
         <a className="btn-ghost" href="/epidemic/">{t("지역별 유행 지도")}</a>
@@ -62,6 +63,13 @@ export default function BiosecPage() {
             <div className={`kpi-cell${k.overdue ? " is-neg" : ""}`}><span className="kpi-label">{t("접종 지연")}</span><span className="kpi-row"><strong>{k.overdue}<small>{t("건")}</small></strong></span>
               <em>{t("{n}개 농장 · 폐사 급증 {s}곳", { n: k.overdue_farms, s: k.spikes })}</em></div>
           </section>
+            ) },
+            { key: "around", title: t("주변 발생"), w: 12, node: (
+            <section className="panel dx-wide">
+              <div className="panel-head"><div><h2>{t("주변 발생")}</h2><p className="muted-s">{t("나라 공식 발생과 다른 컨설팅사 발생 중 관리 농장과 같은 시·군·도에서 난 것을 먼저 보여 줍니다")}</p></div>
+                <a className="btn-ghost" href="/epidemic/">{t("전체 보기")}</a></div>
+              <OutbreaksAround token={session.token} compact />
+            </section>
             ) },
             { key: "monthly", title: t("월별 질병 발생"), w: 6, node: (
             <section className="panel">

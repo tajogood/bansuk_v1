@@ -1,4 +1,5 @@
-"""최근 유행 질병: 반석이 본 부검 건과 검사 결과를 기간·지역·질병별로 모은다.
+"""최근 유행 질병: 컨설팅사가 본 부검 건과 검사 결과를 기간·지역·질병별로 모은다.
+발생은 모든 컨설팅사가 공유한다: 다른 컨설팅사 발생은 농장·컨설팅사 이름 없이 지역(시·도)·질병·날짜·확인 여부만 보인다.
 
 한 '발생'은 (농장, 질병, 날짜) 하나다. 출처:
 - 부검: 부검을 마친 건(done·shared)의 최종 진단 질병, 최종 진단 전이면 의심 질병 (부검일 기준)
@@ -7,7 +8,7 @@
 '확인'은 수의사가 최종 진단했거나 검사에서 양성이 나온 발생이다.
 혈청 항체가는 백신 영향이 커서 넣지 않는다.
 
-반석은 농장 이름까지 보고, 농장은 농장 이름 없이 지역·질병만 본다.
+컨설팅사 직원은 자기 컨설팅사 농장 이름까지 보고, 농장 계정은 농장 이름 없이 지역·질병만 본다.
 """
 from __future__ import annotations
 
@@ -20,16 +21,21 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..geo import REGION_CENTER, farm_point, region_key
 from ..models import Farm, LabSample, LabSubmission, NecropsyCase, User
-from ..security import BANSUK_ROLES, cid_eq, current_user
+from ..security import BANSUK_ROLES, cid_eq, current_cid, current_user
 
 router = APIRouter(prefix="/api", tags=["epidemic"])
 
 MERGE_DAYS = 7
 
 
-def collect(db: Session, start: dt.date, end: dt.date, region: str | None = None) -> list[dict]:
-    """기간 안의 발생 목록 (날짜 오래된 순). 분석기 데이터 출처로도 쓴다. 지금 컨설팅사 농장만."""
-    farms = {f.id: f for f in db.query(Farm).filter(cid_eq(Farm.consultancy_id))}
+def collect(db: Session, start: dt.date, end: dt.date, region: str | None = None, scope: str = "own") -> list[dict]:
+    """기간 안의 발생 목록 (날짜 오래된 순). 분석기 데이터 출처로도 쓴다.
+
+    scope="own": 지금 컨설팅사 농장만. scope="all": 모든 컨설팅사 (발생은 컨설팅사끼리 공유한다).
+    각 발생의 own 은 지금 컨설팅사 농장인지. 다른 컨설팅사 발생을 보여 줄 때는 지역·질병·날짜·확인 여부만 쓴다."""
+    q = db.query(Farm) if scope == "all" else db.query(Farm).filter(cid_eq(Farm.consultancy_id))
+    farms = {f.id: f for f in q}
+    mine = current_cid()
     fids = list(farms) or [0]
     events: list[dict] = []
     t0, t1 = dt.datetime.combine(start, dt.time()), dt.datetime.combine(end + dt.timedelta(days=1), dt.time())
@@ -75,7 +81,10 @@ def collect(db: Session, start: dt.date, end: dt.date, region: str | None = None
     for e in merged:
         f = farms.get(e["farm_id"])
         e["farm"] = f.name if f else ""
-        e["region"] = (f.region or "").split()[0] if f and f.region else ""
+        toks = (f.region or "").split() if f and f.region else []
+        e["region"] = toks[0] if toks else ""
+        e["sigungu"] = toks[1] if len(toks) > 1 else ""
+        e["own"] = scope != "all" or (f is not None and (mine is None or f.consultancy_id == mine))
     if region:
         merged = [e for e in merged if e["region"] == region]
     merged.sort(key=lambda e: e["date"])
@@ -95,11 +104,11 @@ def epidemic(
 ):
     today = dt.date.today()
     start = today - dt.timedelta(days=days - 1)
-    events = collect(db, start, today, region or None)
+    events = collect(db, start, today, region or None, scope="all")
     bansuk = user.role in BANSUK_ROLES
 
     # 지난 기간과 비교 (같은 길이)
-    prev = collect(db, start - dt.timedelta(days=days), start - dt.timedelta(days=1), region or None)
+    prev = collect(db, start - dt.timedelta(days=days), start - dt.timedelta(days=1), region or None, scope="all")
     prev_count: dict[str, int] = defaultdict(int)
     for e in prev:
         prev_count[e["disease"]] += 1
@@ -114,9 +123,10 @@ def epidemic(
 
     by: dict[str, dict] = {}
     for e in events:
-        d = by.setdefault(e["disease"], {"disease": e["disease"], "count": 0, "confirmed": 0, "farms": set(), "regions": defaultdict(int),
+        d = by.setdefault(e["disease"], {"disease": e["disease"], "count": 0, "own": 0, "confirmed": 0, "farms": set(), "regions": defaultdict(int),
                                          "weekly": [0] * len(weeks), "last": None, "recent": 0})
         d["count"] += 1
+        d["own"] += 1 if e["own"] else 0
         d["confirmed"] += 1 if e["confirmed"] else 0
         d["farms"].add(e["farm_id"])
         if e["region"]:
@@ -128,7 +138,7 @@ def epidemic(
     diseases = []
     for d in sorted(by.values(), key=lambda x: (-x["recent"], -x["count"])):
         diseases.append({
-            "disease": d["disease"], "count": d["count"], "confirmed": d["confirmed"], "farms": len(d["farms"]),
+            "disease": d["disease"], "count": d["count"], "own": d["own"], "confirmed": d["confirmed"], "farms": len(d["farms"]),
             "recent": d["recent"], "previous": prev_count.get(d["disease"], 0),
             "regions": [{"region": r, "count": n} for r, n in sorted(d["regions"].items(), key=lambda x: -x[1])],
             "weekly": d["weekly"], "last": d["last"].isoformat() if d["last"] else None,
@@ -150,8 +160,8 @@ def epidemic(
     recent = []
     for e in sorted(events, key=lambda e: e["date"], reverse=True)[:40]:
         row = {"date": e["date"].isoformat(), "disease": e["disease"], "region": e["region"], "source": e["source"],
-               "confirmed": e["confirmed"]}
-        if bansuk:
+               "confirmed": e["confirmed"], "other": not e["own"]}
+        if bansuk and e["own"]:
             row.update(farm=e["farm"], farm_id=e["farm_id"], case_id=e["case_id"], lab_id=e["lab_id"])
         recent.append(row)
 
@@ -159,7 +169,7 @@ def epidemic(
     map_points = []
     if bansuk:
         per: dict[int, dict] = {}
-        for e in events:
+        for e in (x for x in events if x["own"]):
             p = per.setdefault(e["farm_id"], {"count": 0, "diseases": defaultdict(int), "last": e["date"], "confirmed": 0})
             p["count"] += 1
             p["diseases"][e["disease"]] += 1
@@ -176,17 +186,33 @@ def epidemic(
                 "last": p["last"].isoformat() if p else None,
                 "top": [{"disease": k, "count": n} for k, n in sorted(p["diseases"].items(), key=lambda x: -x[1])[:4]] if p else [],
             })
+        # 다른 컨설팅사 발생: 지역(시·도) 단위로만
+        others: dict[str, dict] = {}
+        for e in events:
+            if e["own"] or not e["region"]:
+                continue
+            o = others.setdefault(e["region"], {"count": 0, "diseases": defaultdict(int), "last": e["date"], "confirmed": 0})
+            o["count"] += 1
+            o["diseases"][e["disease"]] += 1
+            o["last"] = max(o["last"], e["date"])
+            o["confirmed"] += 1 if e["confirmed"] else 0
+        for rg, o in others.items():
+            c = REGION_CENTER.get(rg)
+            if c:
+                map_points.append({"region": rg, "other": True, "lat": c[0] + 0.06, "lng": c[1] - 0.08, "approx": True,
+                                   "count": o["count"], "confirmed": o["confirmed"], "last": o["last"].isoformat(),
+                                   "top": [{"disease": k, "count": n} for k, n in sorted(o["diseases"].items(), key=lambda x: -x[1])[:4]]})
     else:
         for r in region_rows:
             c = REGION_CENTER.get(r["region"])
             if c:
                 map_points.append({"region": r["region"], "lat": c[0], "lng": c[1], "approx": True, "count": r["count"], "top": r["top"]})
 
-    all_regions = sorted({(f.region or "").split()[0] for f in db.query(Farm).filter(cid_eq(Farm.consultancy_id)) if f.region})
+    all_regions = sorted({(f.region or "").split()[0] for f in db.query(Farm) if f.region})
     return {
         "from": start.isoformat(), "to": today.isoformat(), "days": days, "region": region or None,
         "weeks": [wk.isoformat() for wk in weeks],
-        "total": len(events), "farms": len({e["farm_id"] for e in events}),
+        "total": len(events), "own_total": sum(1 for e in events if e["own"]), "farms": len({e["farm_id"] for e in events}),
         "confirmed": sum(1 for e in events if e["confirmed"]),
         "diseases": diseases, "regions": region_rows, "recent": recent, "all_regions": all_regions,
         "show_farms": bansuk, "map": map_points,

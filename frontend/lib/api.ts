@@ -7,6 +7,7 @@ import type {
   LabelSummary,
   PhotoRegionItem,
   Epidemic,
+  OutbreaksAround,
   LabBrief,
   LabDetail,
   LabIn,
@@ -566,6 +567,7 @@ export const labApi = {
 };
 
 export const epidemicApi = {
+  around: (t: string, days = 60) => request<OutbreaksAround>(`/api/outbreaks/around?days=${days}`, {}, t),
   get: (t: string, days: number, region?: string | null) =>
     request<Epidemic>(`/api/epidemic?days=${days}${region ? `&region=${encodeURIComponent(region)}` : ""}`, {}, t),
 };

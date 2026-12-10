@@ -118,6 +118,14 @@ tools/                   실행 보조 스크립트
   주기의 두 배가 지나도록 돌지 않으면 '멈춘 듯함'으로 본다.
 - 90일 동안 다시 나지 않은 묶음은 알림 반복이 지운다. 조회: `GET /api/platform/monitor` (플랫폼 관리자만).
 
+## 주변 발생 (나라 공식 + 컨설팅사 공유)
+
+- 공식: `services/official_outbreaks.py`가 3시간마다(알림 반복 안에서) 가축질병발생정보 API를 하루 단위(`OCCRRNC_DE`)로
+  받아 `official_outbreak`에 넣는다. 처음엔 180일, 그 뒤엔 마지막 발생일 14일 전부터. 농장주 이름·번지는 저장하지 않는다.
+  지금 받기: `python -m app.official_sync [--days N]`.
+- 공유: `epidemic.collect(scope="all")`은 모든 컨설팅사 발생을 모으고, 다른 컨설팅사 발생은 지역·질병·날짜·확인 여부만 내보낸다.
+  유행 지도, 백신 신호(지역 유행), `GET /api/outbreaks/around`(관리 농장과 같은 시·군/도 표시)가 쓴다.
+
 ## 설정 (환경변수)
 
 | 이름 | 기본값 | 설명 |
@@ -134,6 +142,8 @@ tools/                   실행 보조 스크립트
 | `NEXT_PUBLIC_API_URL` | `http://localhost:8000` | 프론트엔드가 호출할 API 주소 |
 | `STORAGE_DIR` | `backend/data/uploads` | 업로드 파일 저장 위치 |
 | `LOCAL_TZ` | `Asia/Seoul` | 일정 계산에 쓰는 시간대 |
+| `MAFRA_API_KEY` | | 나라 공식 가축전염병 발생(농림축산검역본부 가축질병발생정보)을 받을 키. data.mafra.go.kr 에서 신청. 없으면 받지 않음 |
+| `MAFRA_API_BASE` | `http://211.237.50.150:7080/openapi` | 위 API 주소 (바뀌었을 때만) |
 
 ## 보안 메모
 

@@ -141,7 +141,7 @@ def gather_signals(db: Session, farm: Farm | None, flock: Flock | None, as_of: d
     LOOKBACK_DAYS, ALL_FARMS_MIN = int(E["lookback_days"]), int(E["all_farms_min"])
     out: list[Signal] = []
     region = _region_of(farm)
-    events = collect(db, as_of - dt.timedelta(days=LOOKBACK_DAYS), as_of)
+    events = collect(db, as_of - dt.timedelta(days=LOOKBACK_DAYS), as_of, scope="all")  # 발생은 컨설팅사끼리 공유 (건수·지역만 씀)
     by_d: dict[str, dict] = {}
     for e in events:
         d = by_d.setdefault(e["disease"], {"all": 0, "region": 0, "farm": 0, "last": None})

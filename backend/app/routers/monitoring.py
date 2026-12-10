@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from ..audit import audit
 from ..db import get_db
 from ..models import Consultancy, JobStatus, MonitorEvent, User
-from ..services import monitor, reminders
+from ..services import monitor, official_outbreaks, reminders
 from ..services.monitor import JOBS, clean, device, norm_path
 from .platform import platform_user
 
@@ -96,7 +96,8 @@ def _job_rows(db: Session) -> list[dict]:
     for name, meta in JOBS.items():
         j = rows.get(name)
         every = meta["every_s"]
-        enabled = name != "reminders" or reminders.enabled()
+        enabled = (reminders.enabled() if name == "reminders"
+                   else official_outbreaks.enabled() and reminders.enabled() if name == "official" else True)
         if not enabled:
             state = "off"
         elif not j:

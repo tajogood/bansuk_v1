@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import OsmMap, { esc } from "@/components/viz/OsmMap";
 import LangToggle from "@/components/LangToggle";
 import NotificationBell from "@/components/NotificationBell";
+import OutbreaksAround from "@/components/OutbreaksAround";
 import { epidemicApi, loadSession } from "@/lib/api";
 import { DISEASES, label } from "@/lib/cases";
 import { k, tr, useLang, useT } from "@/lib/i18n";
@@ -91,9 +92,13 @@ export default function EpidemicPage() {
       </header>
       <div className="cs-body lb-body">
         <p className="cs-muted lb-note">
-          {t("반석 부검의 최종 진단(아직 없으면 부검 때 의심한 질병)과 PCR·배양 양성 결과를 모았습니다. 같은 농장의 같은 질병은 7일 안이면 한 번만 셉니다. 혈청 항체가는 백신 영향이 있어 넣지 않았습니다.")}
+          {t("모든 컨설팅사의 부검 최종 진단(아직 없으면 의심 질병)과 PCR·배양 양성 결과를 모았습니다. 다른 컨설팅사 발생은 농장·컨설팅사 이름 없이 지역·질병·날짜만 보입니다. 같은 농장의 같은 질병은 7일 안이면 한 번만 셉니다. 혈청 항체가는 백신 영향이 커서 넣지 않았습니다.")}
           {d && !d.show_farms && " " + t("농장 이름은 보여 주지 않습니다.")}
         </p>
+        <section className="cs-sec ep-official">
+          <div className="cs-sec-head"><h2>{t("주변 발생")}</h2><span className="cs-muted">{t("나라 공식 발생(검역본부)과 다른 컨설팅사 발생")}</span></div>
+          <OutbreaksAround token={session.token} days={Math.min(days, 365)} />
+        </section>
         <div className="lb-filters">
           <div className="lb-chips" role="radiogroup" aria-label={t("기간")}>
             {PERIODS.map((p) => (
@@ -118,12 +123,13 @@ export default function EpidemicPage() {
           <>
             <dl className="ep-summary">
               <div><dt>{t("발생")}</dt><dd>{d.total}</dd></div>
+              {d.own_total != null && <div><dt>{t("우리 컨설팅사")}</dt><dd>{d.own_total}</dd></div>}
               <div><dt>{t("농장")}</dt><dd>{d.farms}</dd></div>
               <div><dt>{t("확진 (최종 진단·검사)")}</dt><dd>{d.confirmed}</dd></div>
             </dl>
             {allMap.length > 0 && (() => {
               const max = Math.max(1, ...allMap.map((p) => p.count));
-              const pid = (p: Epidemic["map"][number]) => p.farm_id ?? p.region;
+              const pid = (p: Epidemic["map"][number]) => p.farm_id ?? (p.other ? `o:${p.region}` : p.region);
               const color = (n: number) => (!n ? "#9aa8a0" : n / max > 0.66 ? "#9f1f14" : n / max > 0.33 ? "#d0492f" : "#ee8a63");
               const pts = allMap.map((p) => ({
                 id: pid(p),
@@ -131,9 +137,10 @@ export default function EpidemicPage() {
                 lng: p.lng,
                 approx: p.approx,
                 radius: p.count ? 7 + Math.sqrt(p.count / max) * 16 : 5,
-                color: color(p.count),
+                color: p.other ? "#5b6f9a" : color(p.count),
                 tooltip:
                   `<strong>${esc(p.farm ?? p.region)}</strong>` +
+                  (p.other ? `<span>${esc(t("다른 컨설팅사 (지역 단위)"))}</span>` : "") +
                   (p.farm ? `<span>${esc(p.region)}${p.approx ? " " + esc(t("(대략 위치)")) : ""}</span>` : "") +
                   `<span>${esc(t("발생 {n}건", { n: p.count }))}</span>` +
                   p.top.map((x) => `<span>${esc(label(DISEASES, x.disease))} ${x.count}</span>`).join("") +
@@ -159,6 +166,7 @@ export default function EpidemicPage() {
                       <span><i style={{ background: "#d0492f" }} />{t("보통")}</span>
                       <span><i style={{ background: "#9f1f14" }} />{t("많음")}</span>
                       <span><i style={{ background: "#9aa8a0" }} />{t("발생 없음")}</span>
+                      {allMap.some((p) => p.other) && <span><i style={{ background: "#5b6f9a" }} />{t("다른 컨설팅사")}</span>}
                       <span className="ep-map-hint">{t("원을 누르면 그 지역만 봅니다. 지도를 한 번 누르면 휠로 확대됩니다.")}</span>
                     </p>
                   </div>
@@ -174,7 +182,7 @@ export default function EpidemicPage() {
                         >
                           <button type="button" onClick={() => setRegion(region === p.region ? "" : p.region)}>
                             <strong>{p.farm ?? p.region}</strong>
-                            <span>{p.farm ? p.region : ""}</span>
+                            <span>{p.farm ? p.region : p.other ? t("다른 컨설팅사") : ""}</span>
                             <b>{p.count}</b>
                           </button>
                         </li>
@@ -210,6 +218,7 @@ export default function EpidemicPage() {
                         <p className="ep-meta">
                           {[
                             t("농장 {n}곳", { n: x.farms }),
+                            x.own != null && x.own !== x.count ? t("우리 {n}건", { n: x.own }) : "",
                             x.recent ? t("최근 2주 {n}건", { n: x.recent }) : "",
                             x.confirmed ? t("확진 {n}건", { n: x.confirmed }) : "",
                             x.regions.length ? x.regions.map((r) => `${r.region} ${r.count}`).join(", ") : "",
@@ -257,7 +266,7 @@ export default function EpidemicPage() {
                             <time>{r.date}</time>
                             {href ? <a href={href}>{name}</a> : <strong>{name}</strong>}
                             <small>
-                              {[r.farm, r.region, tr(SOURCE[r.source])].filter(Boolean).join(" · ")}
+                              {[r.farm, r.other ? t("다른 컨설팅사") : "", r.region, tr(SOURCE[r.source])].filter(Boolean).join(" · ")}
                             </small>
                             {r.confirmed ? <small className="ep-conf">{t("확진")}</small> : <small>{t("의심")}</small>}
                           </li>

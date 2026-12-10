@@ -604,6 +604,7 @@ export type TiterSeries = { antigen: string; points: TiterPoint[] };
 export type EpidemicDisease = {
   disease: string;
   count: number;
+  own?: number;
   confirmed: number;
   farms: number;
   recent: number;
@@ -619,15 +620,17 @@ export type Epidemic = {
   region: string | null;
   weeks: string[];
   total: number;
+  own_total?: number;
   farms: number;
   confirmed: number;
   diseases: EpidemicDisease[];
   regions: { region: string; count: number; top: { disease: string; count: number }[] }[];
-  recent: { date: string; disease: string; region: string; source: "necropsy" | "lab" | "both"; confirmed: boolean; farm?: string; farm_id?: number; case_id?: number | null; lab_id?: number | null }[];
+  recent: { date: string; disease: string; region: string; source: "necropsy" | "lab" | "both"; confirmed: boolean; other?: boolean; farm?: string; farm_id?: number; case_id?: number | null; lab_id?: number | null }[];
   all_regions: string[];
   map: {
     farm_id?: number;
     farm?: string;
+    other?: boolean;
     region: string;
     lat: number;
     lng: number;
@@ -638,6 +641,21 @@ export type Epidemic = {
     top: { disease: string; count: number }[];
   }[];
   show_farms: boolean;
+};
+
+// ---------- 주변 발생 (나라 공식 + 다른 컨설팅사) ----------
+export type Near = "sigungu" | "sido" | null;
+export type OfficialOutbreakRow = { id: number; date: string; disease: string | null; disease_name: string; species: string | null;
+  place: string | null; sido: string | null; sigungu: string | null; heads: number | null; agency: string | null; ceased_on: string | null;
+  near: Near; notifiable: boolean; farms?: string[] };
+export type SharedOutbreakRow = { date: string; disease: string; disease_name: string; sido: string | null; sigungu: string | null;
+  confirmed: boolean; source: string; near: Near; notifiable: boolean; farms?: string[] };
+export type OutbreaksAround = {
+  days: number; from: string; to: string;
+  official_configured: boolean; official_synced_at: string | null; official_error: string | null;
+  official: OfficialOutbreakRow[]; shared: SharedOutbreakRow[];
+  summary: { official: number; official_near: number; official_sigungu: number; official_diseases: { name: string; count: number }[];
+    shared: number; shared_near: number; shared_sigungu: number };
 };
 
 // ---------- 부검 사진 태깅 ----------

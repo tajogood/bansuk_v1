@@ -257,6 +257,7 @@ JOBS = {
     "reminders": {"label": "접종 알림 반복", "every_s": 30 * 60},
     "references": {"label": "비교 기준·농장별 모델 계산", "every_s": 24 * 3600},
     "startup": {"label": "서버 시작 준비", "every_s": None},
+    "official": {"label": "공식 가축전염병 발생 받기", "every_s": 3 * 3600},
 }
 
 

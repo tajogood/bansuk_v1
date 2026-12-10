@@ -128,6 +128,13 @@ async def loop() -> None:
                     monitor.prune(db)
                 with SessionLocal() as db:
                     _daily_references(db)
+                try:
+                    from .official_outbreaks import maybe_sync
+
+                    with SessionLocal() as db:
+                        maybe_sync(db)
+                except Exception:  # noqa: BLE001  (기록은 track이 남긴다)
+                    pass
 
             await asyncio.to_thread(work)
         except Exception:  # noqa: BLE001 — 알림 실패로 서버가 죽으면 안 된다
