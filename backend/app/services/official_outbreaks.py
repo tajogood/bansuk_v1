@@ -73,12 +73,29 @@ def disease_code(name: str) -> str | None:
     return None
 
 
+def _sido(tok: str) -> str | None:
+    """시·도 이름 → 짧은 이름. 행정구역이 바뀐 새 이름(예: 전남광주통합특별시)은 앞에 나오는 옛 시·도 이름으로."""
+    if tok in SIDO:
+        return SIDO[tok]
+    if tok in SHORT:
+        return tok
+    if re.search(r"(특별시|광역시|특별자치시|특별자치도|도)$", tok):
+        hits = sorted((tok.find(k), k) for k in SHORT | {f[:2] for f in SIDO} if k in tok)
+        for _, k in hits:
+            if k in SHORT:
+                return k
+            full = next((v for f, v in SIDO.items() if f.startswith(k)), None)
+            if full:
+                return full
+    return None
+
+
 def split_place(addr: str | None) -> tuple[str | None, str | None, str | None]:
     """'충청남도 논산시 연무읍 ○○리 123' → ('충남', '논산', '충남 논산시 연무읍 ○○리'). 번지는 버린다."""
     toks = (addr or "").split()
     if not toks:
         return None, None, None
-    sido = SIDO.get(toks[0]) or (toks[0] if toks[0] in SHORT else None)
+    sido = _sido(toks[0])
     rest = toks[1:] if sido else toks
     sigungu = None
     if rest and re.search(r"(시|군|구)$", rest[0]):

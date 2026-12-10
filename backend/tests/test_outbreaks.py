@@ -67,6 +67,8 @@ def test_parse_and_place():
     assert oo.split_place("충청남도 논산시 연무읍 고내리 123-4") == ("충남", "논산", "충남 논산시 연무읍 고내리")
     assert oo.split_place("경상북도 의성군 안계면 산 12") == ("경북", "의성", "경북 의성군 안계면")
     assert oo.split_place("강원특별자치도 철원군 동송읍")[0] == "강원"
+    assert oo.split_place("전남광주통합특별시 나주시 세지면 성산리") == ("전남", "나주", "전남 나주시 세지면 성산리")
+    assert oo.split_place("경기 김포시 대곶면 대능리 12")[:2] == ("경기", "김포")
     rec = oo.to_record(_row("2026-1", "고병원성 조류인플루엔자", "충청남도 논산시 연무읍 고내리 1", T))
     assert rec["disease"] == "hpai" and rec["poultry"] and rec["heads"] == 53000 and "홍길동" not in json.dumps(rec, default=str)
     assert "1" not in rec["place"].split()[-1]  # 번지 없음
