@@ -900,7 +900,7 @@ export type GroupDash = {
   farm_names?: Record<string, string>; references?: RefMeta[];
 };
 export const groupApi = {
-  list: (t: string) => request<{ groups: { id: number; name: string; farms: { id: number; name: string }[] }[] }>(`/api/groups`, {}, t),
+  list: (t: string) => request<{ groups: { id: number; name: string; single?: boolean; farms: { id: number; name: string }[] }[] }>(`/api/groups`, {}, t),
   dash: (t: string, id: number) => request<GroupDash>(`/api/groups/${id}/dashboard`, {}, t),
 };
 

@@ -2994,4 +2994,6 @@ export const EN: Record<string, string> = {
   "마지막으로 받기에 실패했습니다": "the last fetch failed",
   "모든 컨설팅사가 부검 진단·검사 양성을 공유합니다. 다른 컨설팅사 발생은 농장·컨설팅사 이름 없이 지역·질병·날짜만 보입니다.": "All consultancies share necropsy diagnoses and positive tests. Other consultancies’ cases show only region, disease and date, without farm or consultancy names.",
   "공식 가축전염병 발생 받기": "Official outbreak fetch",
+  "볼 수 있는 농장이 없습니다.": "No farms to show.",
+  "단일 농장": "Single farms",
 };

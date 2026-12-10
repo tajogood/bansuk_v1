@@ -97,6 +97,7 @@ EXACT: dict[str, str] = {
     "사용할 수 없는 계정입니다": "This account is disabled",
     "새 비밀번호를 정해야 합니다": "You need to set a new password",
     "컨설팅사 관리자만 쓸 수 있습니다": "Only consultancy admins can use this",
+    "컨설팅사 계정만 볼 수 있습니다": "Only consultancy accounts can view this",
     "이 농장에 대한 권한이 없습니다": "You do not have access to this farm",
     "휴대폰 번호 또는 비밀번호가 맞지 않습니다": "Phone number or password is incorrect",
     "이메일 또는 비밀번호가 맞지 않습니다": "Email or password is incorrect",

@@ -23,7 +23,7 @@ export default function GroupPage() {
   const t = useT();
   const [session, setSession] = useState<Session | null>(null);
   const [smooth, setSmooth] = useSmooth();
-  const [groups, setGroups] = useState<{ id: number; name: string; farms: { id: number; name: string }[] }[] | null>(null);
+  const [groups, setGroups] = useState<{ id: number; name: string; single?: boolean; farms: { id: number; name: string }[] }[] | null>(null);
   const [gid, setGid] = useState(0);
   const [d, setD] = useState<GroupDash | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -52,7 +52,7 @@ export default function GroupPage() {
 
   if (!session) return <div className="bh"><p>{t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a></p></div>;
   if (err) return <div className="bh"><p className="bh-err">{err}</p></div>;
-  if (groups && groups.length === 0) return <div className="bh dx"><h1>{t("그룹 현황")}</h1><p className="sh-empty">{t("등록된 그룹이 없습니다. 계정·농장 관리에서 농장에 그룹을 지정하세요.")}</p></div>;
+  if (groups && groups.length === 0) return <div className="bh dx"><h1>{t("그룹 현황")}</h1><p className="sh-empty">{t("볼 수 있는 농장이 없습니다.")}</p></div>;
   const k = d?.kpi;
   const Delta = ({ a, b, label, good = "up" }: { a: number; b: number; label: string; good?: "up" | "down" }) => {
     const p = pct(a, b);
@@ -79,7 +79,16 @@ export default function GroupPage() {
         </div>
         {groups && groups.length > 1 && (
           <select className="gp-pick" value={gid} onChange={(e) => setGid(Number(e.target.value))} aria-label={t("그룹")}>
-            {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+            {groups.some((g) => !g.single) && (
+              <optgroup label={t("그룹")}>
+                {groups.filter((g) => !g.single).map((g) => <option key={g.id} value={g.id}>{g.name} ({t("농장 {n}곳", { n: g.farms.length })})</option>)}
+              </optgroup>
+            )}
+            {groups.some((g) => g.single) && (
+              <optgroup label={t("단일 농장")}>
+                {groups.filter((g) => g.single).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+              </optgroup>
+            )}
           </select>
         )}
       </header>

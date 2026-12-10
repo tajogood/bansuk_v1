@@ -130,12 +130,16 @@ def _visible(db: Session, user: User, scope: str) -> list[Farm]:
     q = db.query(Farm).filter(Farm.active.is_(True))
     if scope == "all":
         if user.role not in BANSUK_ROLES:
-            raise HTTPException(403, "반석 계정만 볼 수 있습니다")
+            raise HTTPException(403, "컨설팅사 계정만 볼 수 있습니다")
     else:
         kind, _, sid = scope.partition(":")
-        if not sid.isdigit() or kind not in ("group", "farm"):
+        if not sid.lstrip("-").isdigit() or kind not in ("group", "farm"):
             raise HTTPException(400, "잘못된 범위입니다")
-        q = q.filter(Farm.group_id == int(sid)) if kind == "group" else q.filter(Farm.id == int(sid))
+        n = int(sid)
+        if kind == "group" and n < 0:  # 그룹이 없는 농장 하나 = 그 농장만의 그룹
+            q = q.filter(Farm.id == -n, Farm.group_id.is_(None))
+        else:
+            q = q.filter(Farm.group_id == n) if kind == "group" else q.filter(Farm.id == n)
     farms = [f for f in q.order_by(Farm.name).all() if allowed is None or f.id in allowed]
     if scope != "all" and not farms:
         raise HTTPException(403, "볼 수 있는 농장이 없습니다")
@@ -171,7 +175,7 @@ def houses(scope: str = "all", user: User = Depends(current_user), db: Session =
             birds = h.get("birds")
             l7, lp = rate(lay7[hid]) if hid in lay7 else None, rate(layp[hid]) if hid in layp else None
             out.append({
-                "group_id": f.group_id, "group": groups.get(f.group_id) or "그룹 없음", "farm_id": f.id, "farm": f.name,
+                "group_id": f.group_id or -f.id, "group": groups.get(f.group_id) or f.name, "farm_id": f.id, "farm": f.name,
                 "house_id": hid, "house": h["house"], "kind": h["kind"], "age_weeks": h.get("age_weeks"), "birds": birds,
                 "lay7": l7 if h["kind"] == "laying" else None, "lay_prev": lp if h["kind"] == "laying" else None,
                 "lay_change": round(l7 - lp, 1) if l7 is not None and lp is not None and h["kind"] == "laying" else None,

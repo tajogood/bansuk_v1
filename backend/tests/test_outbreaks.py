@@ -140,3 +140,17 @@ def test_no_key_means_off(c, monkeypatch):
     monkeypatch.delenv("MAFRA_API_KEY", raising=False)
     h = _h(c, "01070000001")
     assert c.get("/api/outbreaks/around", headers=h).json()["official_configured"] is False
+
+
+def test_ungrouped_farm_is_its_own_group(c):
+    hb, ha, ho = _h(c, "01070000002"), _h(c, "01070000001"), _h(c, "01070000003")
+    gs = c.get("/api/groups", headers=hb).json()["groups"]
+    assert [(g["name"], g["single"]) for g in gs] == [("다라농장", True), ("다라먼농장", True)]
+    gid = gs[0]["id"]
+    assert gid < 0
+    d = c.get(f"/api/groups/{gid}/dashboard", headers=hb)
+    assert d.status_code == 200 and d.json()["group"]["name"] == "다라농장"
+    assert c.get(f"/api/groups/{gid}/dashboard", headers=ha).status_code == 403  # 다른 컨설팅사
+    assert [g["name"] for g in c.get("/api/groups", headers=ho).json()["groups"]] == ["다라농장"]  # 농장주는 자기 농장만
+    v = c.get(f"/api/viz/houses?scope=group:{gid}", headers=hb)
+    assert v.status_code in (200, 404)  # 계사가 없으면 404

@@ -66,9 +66,11 @@ def _scope_check(db: Session, user: User, scope: str) -> tuple[bool, bool]:
     if scope == "all":
         return bansuk, user.role == "admin" or user.role == "bansuk_vet"
     kind, _, sid = scope.partition(":")
-    if not sid.isdigit():
+    if not sid.lstrip("-").isdigit():
         raise HTTPException(400, "잘못된 범위입니다")
     allowed = accessible_farm_ids(db, user)
+    if kind == "group" and int(sid) < 0:  # 그룹이 없는 농장 하나 = 그 농장만의 그룹 → 농장 범위와 같게
+        kind, sid = "farm", str(-int(sid))
     if kind == "farm":
         fid = int(sid)
         if not db.get(Farm, fid):
