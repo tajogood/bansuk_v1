@@ -12,7 +12,7 @@ from app.models import Farm, FarmGroup, UserFarm  # noqa: E402
 from app.services import aliases  # noqa: E402
 from tests.helpers import make_user, em  # noqa: E402
 
-AL = {"replace": {"대상그룹": "XX그룹", "논산농장": "S농장", "충남 논산": "", "논산": "S", "nonsan": "S"},
+AL = {"replace": {"가나그룹": "XX그룹", "논산농장": "S농장", "충남 논산": "", "논산": "S", "nonsan": "S"},
       "mask": ["address", "owner_name"]}
 
 
@@ -22,7 +22,7 @@ def client():
     Base.metadata.create_all(engine)
     aliases._cache.clear()
     db = SessionLocal()
-    g = FarmGroup(name="대상그룹")
+    g = FarmGroup(name="가나그룹")
     db.add(g)
     db.flush()
     f = Farm(name="논산농장", region="충남 논산", group_id=g.id, address="충남 논산시 어딘가 1", owner_name="홍길동")
@@ -50,7 +50,7 @@ def test_demo_account_sees_aliases_and_cannot_change_real_data(client):
     f = r["farms"][0]
     assert f["name"] == "S농장" and f["region"] == "" and f["group"]["name"] == "XX그룹"
     me = client.get("/api/me", headers=h).json()
-    assert "논산" not in str(me) and "대상그룹" not in str(me)
+    assert "논산" not in str(me) and "가나그룹" not in str(me)
     info = client.get(f"/api/farms/{client.farm_id}/setup", headers=h).json()
     assert "논산" not in str(info)
     # 화면에 보인 '비공개'를 그대로 저장해도 실제 주소·대표자는 지켜진다

@@ -579,7 +579,7 @@ export default function AdminPage() {
 
             <label>
               {t("그룹 (회사)")}
-              <input value={farmDraft.group ?? ""} onChange={(e) => setFarmDraft({ ...farmDraft, group: e.target.value })} placeholder={t("예: 대상그룹 (없으면 비워 두기)")} maxLength={100} list="ad-groups" />
+              <input value={farmDraft.group ?? ""} onChange={(e) => setFarmDraft({ ...farmDraft, group: e.target.value })} placeholder={t("예: ○○그룹 (없으면 비워 두기)")} maxLength={100} list="ad-groups" />
               <datalist id="ad-groups">{[...new Set(farms.map((f) => f.group).filter(Boolean))].map((g) => <option key={g!} value={g!} />)}</datalist>
               <small className="an-muted">{t("같은 그룹의 농장은 그룹 현황에서 함께 보고, 그룹 계정은 농장을 바꿔 가며 봅니다.")}</small>
             </label>

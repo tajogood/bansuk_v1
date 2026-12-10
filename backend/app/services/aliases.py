@@ -1,7 +1,7 @@
 """계정별 표시 이름 가리기 (시연용 계정에서 농장·지역이 드러나지 않게).
 
 User.display_aliases = {
-    "replace": {"대상그룹": "XX그룹", "논산농장": "S농장", "충남 논산": "", "nonsan": "S", ...},
+    "replace": {"가나그룹": "XX그룹", "논산농장": "S농장", "충남 논산": "", "nonsan": "S", ...},
     "mask": ["address", "owner_name", "farm_no", "egg_code", "lat", "lng"],
 }
 

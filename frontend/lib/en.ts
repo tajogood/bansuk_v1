@@ -2293,7 +2293,7 @@ export const EN: Record<string, string> = {
   "마지막 기록": "Last record",
   "마지막 기록 {d}": "last record {d}",
   "사료 사용 (7일)": "Feed used (7 d)",
-  "예: 대상그룹 (없으면 비워 두기)": "e.g. Daesang Group (leave blank if none)",
+  "예: ○○그룹 (없으면 비워 두기)": "e.g. ○○ Group (leave blank if none)",
   "전주": "vs prior week",
   "주령 표준 {v}%": "age standard {v}%",
   "주령이 달라 수준 차이는 표준과 함께 봐야 합니다. 같은 농장 안의 흐름 변화를 먼저 보세요": "Ages differ, so compare levels against the standard. Watch each farm’s own trend first.",

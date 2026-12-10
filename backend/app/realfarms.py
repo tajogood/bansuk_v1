@@ -97,15 +97,16 @@ def _facility(path: str) -> dict[str, dict]:
     return out
 
 
-def setup_group(db: Session, group: str, farms: list[tuple[str, str, str]], files: dict[str, list[str]]) -> list[str]:
+def setup_group(db: Session, group: str | None, farms: list[tuple[str, str, str]], files: dict[str, list[str]]) -> list[str]:
     from .importers import get_adapter
     from .services import imports as imp
 
     from .security import cid_eq, current_cid, staff_filter
 
     log: list[str] = []
-    g = db.query(FarmGroup).filter(FarmGroup.name == group, cid_eq(FarmGroup.consultancy_id)).one_or_none()
-    if not g:
+    # 그룹 없이 혼자인 농장은 group 을 비워 둔다 (그룹 현황에 나오지 않음)
+    g = db.query(FarmGroup).filter(FarmGroup.name == group, cid_eq(FarmGroup.consultancy_id)).one_or_none() if group else None
+    if group and not g:
         g = FarmGroup(name=group, consultancy_id=current_cid())
         db.add(g)
         db.flush()
@@ -116,11 +117,12 @@ def setup_group(db: Session, group: str, farms: list[tuple[str, str, str]], file
         since = dt.date.fromisoformat(spec[3]) if len(spec) > 3 and spec[3] else None
         f = db.query(Farm).filter(Farm.name == name, cid_eq(Farm.consultancy_id)).one_or_none()
         if not f:
-            f = Farm(name=name, consultancy_id=current_cid(), region=region, contract_type="program", active=True, importer=importer, group_id=g.id)
+            f = Farm(name=name, consultancy_id=current_cid(), region=region, contract_type="program", active=True, importer=importer,
+                     group_id=g.id if g else None)
             db.add(f)
             db.flush()
             log.append(f"농장 '{name}' 만듦")
-        f.group_id, f.importer = g.id, importer
+        f.group_id, f.importer = (g.id if g else None), importer
         if since:
             f.import_since = since  # 이 날짜 이전 기록은 넣지 않는다 (업로드에도 적용)
         if not f.region:
@@ -275,6 +277,12 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("purge-virtual")
     sd = sub.add_parser("setup-dir", help="폴더의 group.json 대로 (맥 설치 스크립트용)")
     sd.add_argument("dir")
+    rg = sub.add_parser("rename-group", help="그룹 이름 바꾸기")
+    rg.add_argument("old")
+    rg.add_argument("new")
+    ug = sub.add_parser("ungroup", help="그룹을 없애고 농장은 그룹 없이 둔다")
+    ug.add_argument("name")
+    sub.add_parser("clear-aliases", help="모든 계정의 표시 이름 가리기를 끈다")
     sg = sub.add_parser("setup-group")
     sg.add_argument("group")
     sg.add_argument("--farm", action="append", default=[], help="이름:지역:양식")
@@ -282,7 +290,7 @@ def main(argv: list[str] | None = None) -> None:
     a = ap.parse_args(argv)
     db = SessionLocal()
     from .consultancies import default_cid
-    from .security import consultancy_scope
+    from .security import cid_eq, consultancy_scope
 
     scope = consultancy_scope(default_cid(db))
     scope.__enter__()
@@ -303,7 +311,7 @@ def main(argv: list[str] | None = None) -> None:
             for gcfg in cfg.get("groups") or [cfg]:
                 farms = [(f["name"], f.get("region", ""), f["importer"], f.get("since")) for f in gcfg["farms"]]
                 files = {f["name"]: [os.path.join(a.dir, x) for x in f.get("files", [])] for f in gcfg["farms"]}
-                for line in setup_group(db, gcfg["group"], farms, files):
+                for line in setup_group(db, gcfg.get("group") or None, farms, files):
                     print(line)
             # 계정: {"name","email","phone","role","farms":[...],"pin_hash"} (평문 비밀번호는 두지 않는다. email 이 로그인 아이디)
             for acc in cfg.get("accounts", []):
@@ -313,6 +321,34 @@ def main(argv: list[str] | None = None) -> None:
                                      acc.get("farms") or [f["name"] for g in (cfg.get("groups") or [cfg]) for f in g["farms"]],
                                      pin=acc.get("pin"), pin_hash=acc.get("pin_hash"),
                                      display_aliases=acc.get("display_aliases"), email=acc.get("email")))
+        elif a.cmd == "rename-group":
+            g = db.query(FarmGroup).filter(FarmGroup.name == a.old, cid_eq(FarmGroup.consultancy_id)).one_or_none()
+            if not g:
+                print(f"그룹 없음: {a.old}")
+            elif db.query(FarmGroup).filter(FarmGroup.name == a.new, cid_eq(FarmGroup.consultancy_id)).count():
+                print(f"이미 있는 이름: {a.new}")
+            else:
+                g.name = a.new
+                db.commit()
+                print(f"그룹 이름 바꿈: {a.old} → {a.new}")
+        elif a.cmd == "ungroup":
+            g = db.query(FarmGroup).filter(FarmGroup.name == a.name, cid_eq(FarmGroup.consultancy_id)).one_or_none()
+            if not g:
+                print(f"그룹 없음: {a.name}")
+            else:
+                names = [f.name for f in db.query(Farm).filter(Farm.group_id == g.id)]
+                db.query(Farm).filter(Farm.group_id == g.id).update({Farm.group_id: None}, synchronize_session=False)
+                db.delete(g)
+                db.commit()
+                print(f"그룹 '{a.name}' 없앰 (농장은 그대로, 그룹에서만 뺌: {', '.join(names) or '없음'})")
+        elif a.cmd == "clear-aliases":
+            n = 0
+            for u in db.query(User):  # 모든 컨설팅사 계정
+                if u.display_aliases:
+                    u.display_aliases = None
+                    n += 1
+            db.commit()
+            print(f"이름 가리기를 끈 계정: {n}개")
         elif a.cmd == "purge-virtual":
             gone = purge_virtual(db)
             print("지운 농장:", ", ".join(gone) or "없음")
