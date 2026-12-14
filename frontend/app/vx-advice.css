@@ -581,3 +581,18 @@ html[data-theme="dark"] .vp-opt.st-good.is-hi { background: rgb(95 174 63 / 0.22
 .pw-dosehint { display: block; margin-top: 3px; padding: 0 6px; border: 0; border-radius: 6px; background: var(--bs-yolk-soft); color: var(--bs-warn); font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
 .er-legend { display: flex; gap: 14px; margin: 0 0 6px !important; font-size: 12.5px !important; color: var(--bs-ink-3) !important; }
 .pw-grid th .hp-tip { margin-left: 3px; }
+
+/* 규칙 만들기 도움말: 하는 일 · 맞음/걸림 예 · 읽는 법 */
+.er-guide { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 12px; background: var(--bs-line-2); }
+.er-guide-what { margin: 0; font-size: 14px; line-height: 1.55; color: var(--bs-ink); }
+.er-guide-ex { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.er-guide-ex > div { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 9px; background: var(--bs-paper, #fff); border-left: 4px solid; font-size: 13px; line-height: 1.45; }
+.er-guide-ex b { font-size: 12px; }
+.er-guide-ex .is-ok { border-left-color: var(--bs-barn); }
+.er-guide-ex .is-ok b { color: var(--bs-barn); }
+.er-guide-ex .is-ng { border-left-color: var(--bs-bad, #b42318); }
+.er-guide-ex .is-ng b { color: var(--bs-bad, #b42318); }
+.er-match-hint { margin: 0; font-size: 12.5px; }
+.er-sentence { margin: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--bs-barn); font-size: 14px; line-height: 1.55; }
+.er-sentence b { margin-right: 6px; color: var(--bs-barn); }
+@media (max-width: 640px) { .er-guide-ex { grid-template-columns: 1fr; } }

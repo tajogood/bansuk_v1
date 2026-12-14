@@ -10,6 +10,7 @@ import { k, tr, useLang, useT } from "@/lib/i18n";
 import type { EngineRule, EngineRules as Data, MatchSpec, RuleChange, RulePreview, RuleTemplate } from "@/lib/types";
 import { ROUTES } from "@/lib/vaccines";
 import { fmtDate, ValidationList } from "./parts";
+import { RuleSentence, TemplateGuide } from "./RuleGuide";
 
 const LEVEL: Record<string, string> = { error: k("위험"), warn: k("확인 필요"), info: k("참고") };
 const SOURCE: Record<string, string> = { manual: k("매뉴얼"), general: k("일반 지식"), bansuk: k("직접 만듦") };
@@ -230,10 +231,11 @@ function RuleSheet({ token, data, rule, onClose, onSaved }: { token: string; dat
                 </option>
               ))}
             </select>
-            {tpl && <small className="cs-muted">{tpl.help}</small>}
           </label>
         )}
-        {rule && tpl && <p className="cs-muted er-help">{tpl.help}</p>}
+        {tpl && (
+          <TemplateGuide template={tpl.key} onExample={rule ? undefined : (e) => set({ title: e.title, level: e.level, reason: e.reason, params: structuredClone(e.params) })} />
+        )}
         <label>
           {t("이름")}
           <input value={d.title} maxLength={120} onChange={(e) => set({ title: e.target.value })} />
@@ -272,8 +274,10 @@ function RuleSheet({ token, data, rule, onClose, onSaved }: { token: string; dat
                 )}
               </div>
             ))}
+            {tpl.fields.some((f) => f.type === "match") && <p className="cs-muted er-match-hint">{t("대상 고르기: 질병을 여러 개 고르면 그중 하나라도 들어간 접종이 해당됩니다. 종류·이름·일령을 함께 정하면 그것도 모두 맞아야 합니다.")}</p>}
           </fieldset>
         )}
+        {tpl && <RuleSentence template={tpl.key} params={d.params} level={d.level} />}
         <label>
           {t("이유 (점검 결과 뒤에 붙습니다)")}
           <textarea rows={2} value={d.reason} onChange={(e) => set({ reason: e.target.value })} />
