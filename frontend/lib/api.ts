@@ -1,5 +1,6 @@
 import { reportNetwork } from "./monitor";
 import type {
+  SeroTest,
   LabImageMarks,
   LabLetterhead,
   DailyRecord,
@@ -561,6 +562,9 @@ export const labApi = {
   epi: (t: string, id: number, b: { share: boolean; sido?: string | null; sigungu?: string | null; place?: string | null; species?: string | null; note?: string | null }) =>
     request<LabDetail>(`/api/lab/${id}/epi`, json("POST", b), t),
   remove: (t: string, id: number) => request<{ ok: boolean }>(`/api/lab/${id}`, { method: "DELETE" }, t),
+  /** 혈청 패턴: 농장과 상관없이 항원별 검사 (일령·분포·평균·CV·앞뒤) */
+  seroPatterns: (t: string, since?: string) =>
+    request<{ antigens: { code: string; tests: number }[]; tests: SeroTest[] }>(`/api/lab/sero/patterns${since ? `?since=${since}` : ""}`, {}, t),
   titers: (t: string, farmId: number, houseId?: number | null) =>
     request<{ series: TiterSeries[]; spread: SpreadAntigen[] }>(`/api/lab/titers?farm_id=${farmId}${houseId ? `&house_id=${houseId}` : ""}`, {}, t),
   /** 표준 입력 양식 내려받기 */

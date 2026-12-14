@@ -259,7 +259,11 @@ function SeroTableView({ rows }: { rows: SeroRow[] }) {
                     </td>
                   )}
                   <td className="num">{r.n}</td>
-                  {cols.map((g) => <td key={g} className="num">{r.counts[g] || ""}</td>)}
+                  {cols.map((g) => {
+                    const c = r.counts[g] || 0;
+                    // 칸 색: 그 줄 시료 중 이 역가군의 비율 (진할수록 많다)
+                    return <td key={g} className={`num${c ? " lr-heat" : ""}`} style={c && r.n ? ({ "--h": Math.min(1, c / r.n) } as React.CSSProperties) : undefined}>{c || ""}</td>;
+                  })}
                   <td className="num lb-mean">{r.mean != null ? r.mean.toFixed(1) : "—"}</td>
                 </tr>
               );

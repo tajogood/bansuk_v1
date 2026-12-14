@@ -629,6 +629,14 @@ export type SpreadDate = { sampled_on: string; age_days: number | null; all: num
   layers: { layer: string; front: number | null; back: number | null; all: number | null }[] };
 export type SpreadAntigen = { antigen: string; dates: SpreadDate[]; notes: { level: "warn" | "info"; sampled_on: string; kind: string; text: string }[] };
 export type TiterSeries = { antigen: string; points: TiterPoint[] };
+/** 혈청 패턴의 검사 하나 (성적서 × 항원, 층·앞뒤 줄을 합친 분포) */
+export type SeroTest = {
+  sid: number; antigen: string; farm: string; house: string | null; origin: "managed" | "test_only" | "client";
+  sampled_on: string | null; age_days: number | null; status: string;
+  counts: number[]; n: number; mean: number | null; sd: number | null; cv: number | null; neg: number | null;
+  front: { mean: number | null; n: number } | null; back: { mean: number | null; n: number } | null;
+  layers: { layer: string; mean: number | null; n: number }[];
+};
 
 // ---------- 최근 유행 질병 ----------
 export type EpidemicDisease = {

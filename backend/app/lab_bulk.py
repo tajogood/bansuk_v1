@@ -73,6 +73,59 @@ def _files(paths: list[str]) -> list[str]:
     return sorted(out)
 
 
+def _sero_sig(sero: list) -> list:
+    return sorted((s["antigen"], s.get("layer") or "", s.get("position") or "", tuple(int(c or 0) for c in (s.get("counts") or [])))
+                  for s in sero)
+
+
+def _sero_prepare(items: list[dict]) -> list[dict]:
+    """혈청 엑셀 항목 정리: 회사;농장 이름, 검사 이름, 엑셀 평균 공식 확인, 같은 채혈을 하나로."""
+    from .lab_catalog import mean_of
+
+    out: list[dict] = []
+    seen: dict = {}
+    for it in items:
+        farm = (it.get("farm") or "").strip()
+        it["farm_label"] = farm or None
+        if ";" in farm:  # '조인;영암농장' → 농장 '영암농장' (계열사 이름은 표시 이름에 남는다)
+            it["farm"] = farm = farm.split(";")[-1].strip() or farm
+        m = re.match(r"^(.*\S)\s+(\d+농장)$", farm)
+        if m:  # '의성축산 1농장' → 농장 '의성축산', 계사 '1농장 중추3동'
+            it["farm"] = m.group(1)
+            it["house"] = f"{m.group(2)} {it.get('house') or ''}".strip()
+        names = []
+        for sr in it.get("sero", []):
+            label = ANTIGENS.get(sr["antigen"], (sr["antigen"],))[0]
+            if label not in names:
+                names.append(label)
+            m = mean_of(sr.get("counts") or [])
+            mx = sr.get("mean_xlsx")
+            if mx is not None and m is not None and abs(m - mx) > 0.06:
+                w = "엑셀의 평균 칸이 12군까지만 더하는 식이라 13군 이상이 있는 줄의 평균이 틀림 (역가군 분포로 다시 계산함)"
+                if w not in it["warnings"]:
+                    it["warnings"].append(w)
+        it["target"] = _cut(", ".join(names), 120)
+        it["title"] = "혈청검사"
+        key = (_key(it.get("farm")), _house(it), str(_day(it.get("sampled_on"))))
+        first = seen.get(key)
+        if first is None:
+            seen[key] = it
+            out.append(it)
+            continue
+        # 같은 채혈이 다른 시트에도 있음: 없는 줄만 더하고, 머리 정보가 비어 있으면 채운다
+        have = set(_sero_sig(first["sero"]))
+        extra = [sr for sr in it["sero"] if _sero_sig([sr])[0] not in have]
+        first["sero"] += extra
+        first["samples"] += [x for x in it.get("samples", []) if x not in first["samples"]]
+        for k in ("requester", "opinion", "method", "head_count", "placed_on", "age_days"):
+            if not first.get(k) and it.get(k):
+                first[k] = it[k]
+        first.setdefault("also_from", []).append(f"{os.path.basename(it['_file'])} · {it.get('sheet')}")
+        names = [ANTIGENS.get(sr["antigen"], (sr["antigen"],))[0] for sr in first["sero"]]
+        first["target"] = _cut(", ".join(dict.fromkeys(names)), 120)
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="검사 성적서 엑셀 일괄 넣기 (접수 → 성적서)")
     ap.add_argument("paths", nargs="+")
@@ -80,6 +133,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dry-run", action="store_true", help="넣지 않고 무엇이 들어갈지만 보여 준다")
     ap.add_argument("--issued", action="store_true", help="발행 상태로 넣는다 (기본: 입력 완료, 검수 후 발행)")
     ap.add_argument("--year", type=int, help="이 해의 성적서만 (접수번호 BS26 → 2026, 없으면 발행일·의뢰일의 해)")
+    ap.add_argument("--kind", choices=["pcr", "serology"], default="pcr",
+                    help="pcr: 검사별 성적서 엑셀 (기본) / serology: 농장별 혈청검사결과지 (누적판·성적서판)")
     a = ap.parse_args(argv)
 
     from .routers.lab import LabIn, SampleIn, SeroIn, _apply, house_fields
@@ -101,10 +156,15 @@ def main(argv: list[str] | None = None) -> int:
             return 2
 
         # 1) 읽기
+        sero_mode = a.kind == "serology"
+        if sero_mode:
+            from .lab_importers.serology import parse as parse_fn
+        else:
+            parse_fn = parse
         items: list[dict] = []
         for f in files:
             try:
-                parsed = parse(f)
+                parsed = parse_fn(f)
             except Exception as e:  # noqa: BLE001
                 print(f"  ✕ 읽지 못함: {os.path.basename(f)} ({e})")
                 continue
@@ -117,11 +177,18 @@ def main(argv: list[str] | None = None) -> int:
                 m = re.match(r"^[A-Za-z]*(\d{2})-", it.get("report_no") or "")
                 if m:
                     return 2000 + int(m.group(1))
+                if sero_mode:  # 혈청: 채혈일의 해
+                    d = _day(it.get("sampled_on"))
+                    return d.year if d else None
                 d = _day(it.get("issued_on")) or _day(it.get("requested_on")) or _day(it.get("sampled_on"))
                 return d.year if d else None
             other = [it for it in items if year_of(it) != a.year]
             items = [it for it in items if year_of(it) == a.year]
             print(f"▶ {a.year}년 성적서 {len(items)}장만 (다른 해 {len(other)}장은 파일에 남아 있던 예전 시트라 뺌)")
+
+        if sero_mode:
+            items = _sero_prepare(items)
+            print(f"▶ 채혈 {len(items)}건 (같은 농장·계사·채혈일이 다른 시트에도 있으면 하나로 합침)")
 
         with consultancy_scope(c.id):
             farms = db.query(Farm).filter(Farm.consultancy_id == c.id).all()
@@ -182,8 +249,23 @@ def main(argv: list[str] | None = None) -> int:
                     return q.filter(or_(LabSubmission.report_no == it["report_no"], src))
                 return q.filter(or_(and_(LabSubmission.report_no.is_(None), LabSubmission.sheet == it.get("sheet")), src))
 
+            from .models import SeroResult
+
             def is_dup(it: dict) -> bool:
-                t, fl, sd, hs = _key(it.get("target")), _key(it.get("farm")), _day(it.get("sampled_on")), _house(it)
+                t, fl, sd, hs = _key(it.get("target")), _key(it.get("farm_label") or it.get("farm")), _day(it.get("sampled_on")), _house(it)
+                if sero_mode:
+                    # 혈청: 농장·계사·채혈일이 같고 항원별 분포가 같으면 이미 넣은 것 (어느 시트에서 왔든)
+                    mine = _sero_sig(it.get("sero", []))
+                    q = db.query(LabSubmission).filter(LabSubmission.consultancy_id == c.id, LabSubmission.kind == "serology",
+                                                       LabSubmission.sampled_on == sd)
+                    for x in q:
+                        if _key(x.farm_label) != fl or _house(x) != hs:
+                            continue
+                        have = _sero_sig([{"antigen": r.antigen, "layer": r.layer, "position": r.position, "counts": r.counts}
+                                          for r in db.query(SeroResult).filter(SeroResult.submission_id == x.id)])
+                        if set(mine) <= set(have):
+                            return True
+                    return False
                 mine = _sig(it.get("samples", []))
                 for x in same_source(it):
                     if _key(x.target) != t or _key(x.farm_label) != fl or x.sampled_on != sd or _house(x) != hs:
@@ -213,7 +295,8 @@ def main(argv: list[str] | None = None) -> int:
                 todo = []
                 for it in g["items"]:
                     me = (it.get("report_no") or it.get("sheet"), _key(it.get("target")), _key(it.get("farm")),
-                          str(_day(it.get("sampled_on"))), _house(it), tuple(_sig(it.get("samples", []))))
+                          str(_day(it.get("sampled_on"))), _house(it), tuple(_sig(it.get("samples", []))),
+                          tuple(_sero_sig(it.get("sero", []))))
                     if me in accepted or is_dup(it):
                         skipped.append(f"{os.path.basename(it['_file'])} · {it.get('sheet')}")
                     else:
@@ -262,6 +345,12 @@ def main(argv: list[str] | None = None) -> int:
                             labels.append(lb)
                 ages = {x.get("age_days") for x in todo if x.get("age_days") is not None}
                 n_samples = max((sum(1 for s in x.get("samples", []) if not s.get("control")) for x in todo), default=0)
+                if sero_mode:  # 혈청: 항원 하나에 들어간 시료 수 (층·앞뒤 합)
+                    per = {}
+                    for x in todo:
+                        for sr in x.get("sero", []):
+                            per[sr["antigen"]] = per.get(sr["antigen"], 0) + sum(sr.get("counts") or [])
+                    n_samples = max(per.values(), default=0)
                 single = None
                 if len(labels) == 1 and houses:
                     from .routers.lab import _match_house
@@ -302,7 +391,10 @@ def main(argv: list[str] | None = None) -> int:
                         house_id=single.id if single else None, house_label=None if single else (", ".join(labels) or None),
                         received_on=received, sampled_on=smp, age_days=next(iter(ages)) if len(ages) == 1 else None,
                         samples=[{"kind": "시료", "count": n_samples}] if n_samples else [],
-                        note="예전 성적서 엑셀에서 가져옴: " + ", ".join(sorted({f"{os.path.basename(x['_file'])} · {x.get('sheet')}" for x in todo}))[:1500],
+                        note=("예전 성적서 엑셀에서 가져옴: " + ", ".join(sorted({f"{os.path.basename(x['_file'])} · {x.get('sheet')}" for x in todo}
+                                                                          | {y for x in todo for y in x.get("also_from", [])}))[:1500]
+                              + "".join(f"\n확인 필요: {w}" for x in todo for w in x.get("warnings", [])
+                                        if w not in ("houses_unmatched", "no_report_no")))[:4000],
                         due_on=max(issued) if issued else None, due_manual=bool(issued), requested_by=None,
                     )
                     o.order_no = next_order_no(db, received)
@@ -325,7 +417,7 @@ def main(argv: list[str] | None = None) -> int:
                         elisa=el or None,
                         samples=[SampleIn(**{k: (_cut(v, {"sample": 120, "value": 40, "house": 60}.get(k, 999)) if isinstance(v, str) else v)
                                            for k, v in s.items() if k in SampleIn.model_fields}) for s in x.get("samples", [])],
-                        sero=[SeroIn(**s) for s in x.get("sero", []) if s.get("antigen") in ANTIGENS],
+                        sero=[SeroIn(**{k: v for k, v in s.items() if k in SeroIn.model_fields}) for s in x.get("sero", []) if s.get("antigen") in ANTIGENS],
                         **house_fields(db, x, farm.id if farm else None),
                     )
                     s = LabSubmission(created_by=admin.id if admin else None, source="import", order_id=o.id,
@@ -368,6 +460,10 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  - 건너뜀 (같은 내용이 이미 있음): {sk}")
         for r in reused:
             print(f"  ! 접수번호 중복 (내용이 다른 성적서에 같은 번호): {r}")
+        if sero_mode:
+            for x in items:
+                for w in x.get("warnings", []):
+                    print(f"  ! 확인 필요: {os.path.basename(x['_file'])} · {x.get('sheet')} ({_day(x.get('sampled_on'))}) — {w}")
         warn = [(os.path.basename(x["_file"]), x.get("sheet"), w) for x in items for w in x.get("warnings", [])
                 if w in ("houses_unmatched", "no_report_no")]
         for f, sh, w in warn:

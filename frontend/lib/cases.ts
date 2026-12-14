@@ -101,6 +101,7 @@ export const DISEASES: Opt[] = [
   { code: "reo", label: k("레오바이러스") },
   { code: "aiv", label: k("조류인플루엔자 (아형 미확인)") },
   { code: "fadv", label: k("아데노바이러스 (FAdV)") },
+  { code: "rev", label: k("세망내피증 (REV)") },
 ];
 
 export const SAMPLES: Opt[] = [

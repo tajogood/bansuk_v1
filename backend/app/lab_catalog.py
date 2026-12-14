@@ -17,6 +17,9 @@ ANTIGENS: dict[str, tuple[str, str]] = {
     "nd_elisa": ("ND (ELISA)", "nd"),
     "ai_elisa": ("AI (ELISA)", "aiv"),
     "ilt_elisa": ("ILT (ELISA)", "ilt"),
+    "alv_elisa": ("ALV (ELISA)", "lymphoid_leukosis"),
+    "rev_elisa": ("REV (ELISA)", "rev"),
+    "se_elisa": ("SE (ELISA)", "salmonella"),
 }
 
 # 표준 양식에서 사람이 적는 이름 → 코드
@@ -26,6 +29,7 @@ ANTIGEN_ALIASES = {
     "nd": "nd_hi", "lpai": "lpai_hi", "h9": "lpai_hi", "ai": "lpai_hi", "eds": "eds_hi", "sg": "sg_agg",
     "ib": "ib_elisa", "mg": "mg_elisa", "ms": "ms_elisa", "apv": "apv_elisa", "ciav": "ciav_elisa",
     "ibd": "ibd_elisa", "ae": "ae_elisa", "reo": "reo_elisa", "fadv": "fadv_elisa", "ilt": "ilt_elisa",
+    "alv": "alv_elisa", "rev": "rev_elisa", "se": "se_elisa", "cav": "ciav_elisa",
 }
 
 RESULTS = {"양성": "positive", "음성": "negative", "의심": "suspect", "positive": "positive", "negative": "negative",
@@ -52,6 +56,6 @@ DISEASE_LABELS = {
     "fatty_liver": "지방간 출혈 증후군", "egg_peritonitis": "난황성 복막염", "red_mite": "닭진드기",
     "heat_stress": "열 스트레스", "ibd": "전염성 F낭병 (감보로)", "ae": "조류뇌척수염", "coryza": "전염성 코라이자",
     "apv": "조류 메타뉴모바이러스 (APV)", "ciav": "닭 전염성 빈혈 (CIAV)", "reo": "레오바이러스",
-    "aiv": "조류인플루엔자 (아형 미확인)", "fadv": "아데노바이러스 (FAdV)",
+    "aiv": "조류인플루엔자 (아형 미확인)", "fadv": "아데노바이러스 (FAdV)", "rev": "세망내피증 (REV)",
     "undetermined": "원인 미확정",
 }

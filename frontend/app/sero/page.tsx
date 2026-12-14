@@ -1,0 +1,392 @@
+"use client";
+
+/* 혈청 패턴: 농장과 상관없이 항원 하나의 항체가가 일령에 따라 어떻게 움직이는지.
+   - 일령별 평균 역가군: 검사 하나가 점 하나, 4주 구간의 중앙값 선과 가운데 50% 띠 (보통 이 범위)
+   - 분포의 변화: 구간마다 역가군별 시료 비율 (진할수록 많다)
+   - 균일도(CV)·앞뒤 차이, 그리고 같은 일령대와 다른 검사를 골라 '눈여겨볼 검사'로 */
+import { useEffect, useMemo, useRef, useState } from "react";
+import { labApi, loadSession } from "@/lib/api";
+import { useLang, useT } from "@/lib/i18n";
+import { antigenName } from "@/lib/lab";
+import type { SeroTest, Session } from "@/lib/types";
+import "../sero.css";
+
+const BIN = 4; // 주
+// 음성이 정상인 항원: 항체가 나오면 신호
+const EXPECT_NEG = new Set(["sg_agg", "alv_elisa", "rev_elisa", "se_elisa"]);
+
+type Origin = "" | "managed" | "test_only" | "client";
+type Bin = { lo: number; hi: number; tests: SeroTest[]; q1: number; med: number; q3: number; cvMed: number | null };
+type Flag = { t: SeroTest; reasons: { code: string; text: string }[] };
+
+const wk = (t: SeroTest) => (t.age_days == null ? null : t.age_days / 7);
+function quant(xs: number[], p: number): number {
+  if (!xs.length) return NaN;
+  const s = [...xs].sort((a, b) => a - b);
+  const i = (s.length - 1) * p;
+  const lo = Math.floor(i);
+  return s[lo] + (s[Math.min(lo + 1, s.length - 1)] - s[lo]) * (i - lo);
+}
+const f1 = (v: number | null | undefined) => (v == null || Number.isNaN(v) ? "—" : v.toFixed(1));
+const md = (d: string | null) => (d ? d.slice(2).replace(/-/g, ".") : "—");
+
+/** 두 무리로 갈린 분포: 비율 20% 이상인 봉우리 둘이 3군 이상 떨어져 있고 사이가 비었다 */
+function bimodal(c: number[]): boolean {
+  const n = c.reduce((a, b) => a + b, 0);
+  if (n < 8) return false;
+  const p = c.map((x) => x / n);
+  const peaks = p.map((v, i) => ({ v, i })).filter(({ v, i }) => v >= 0.25 && (p[i - 1] ?? 0) <= v && (p[i + 1] ?? 0) <= v);
+  for (let a = 0; a < peaks.length; a++) for (let b = a + 1; b < peaks.length; b++) {
+    const [x, y] = [peaks[a].i, peaks[b].i];
+    if (y - x >= 3) {
+      const valley = Math.min(...p.slice(x + 1, y));
+      if (valley <= Math.min(peaks[a].v, peaks[b].v) / 4) return true;
+    }
+  }
+  return false;
+}
+
+function useTip() {
+  const box = useRef<HTMLDivElement>(null);
+  const [tip, setTip] = useState<{ x: number; y: number; body: React.ReactNode } | null>(null);
+  const show = (e: React.MouseEvent | React.FocusEvent, body: React.ReactNode) => {
+    const r = box.current?.getBoundingClientRect();
+    const tr = (e.target as Element).getBoundingClientRect();
+    if (!r) return;
+    setTip({ x: tr.left + tr.width / 2 - r.left, y: tr.top - r.top, body });
+  };
+  return { box, tip, show, hide: () => setTip(null) };
+}
+
+function Tip({ tip }: { tip: { x: number; y: number; body: React.ReactNode } | null }) {
+  if (!tip) return null;
+  return <div className="sx-tip" style={{ left: tip.x, top: tip.y }} role="tooltip">{tip.body}</div>;
+}
+
+function TestTip({ t }: { t: SeroTest }) {
+  const tt = useT();
+  return (
+    <>
+      <b>{t.farm}{t.house ? ` · ${t.house}` : ""}</b>
+      <span>{md(t.sampled_on)} · {t.age_days != null ? tt("{d}일령", { d: t.age_days }) : tt("일령 모름")}</span>
+      <span>{tt("평균 {m} · CV {c}% · {n}수", { m: f1(t.mean), c: t.cv ?? "—", n: t.n })}</span>
+      {t.front?.mean != null && t.back?.mean != null && <span>{tt("앞 {a} · 뒤 {b}", { a: f1(t.front.mean), b: f1(t.back.mean) })}</span>}
+    </>
+  );
+}
+
+const open = (sid: number) => window.open(`/lab/?id=${sid}`, "_blank");
+
+/* ── 일령별 평균 역가군 ─────────────────────────────────────────── */
+function AgeScatter({ tests, bins, flagged, top }: { tests: SeroTest[]; bins: Bin[]; flagged: Set<number>; top: number }) {
+  const t = useT();
+  const { box, tip, show, hide } = useTip();
+  const pts = tests.filter((x) => x.mean != null && x.age_days != null);
+  const maxW = Math.max(20, Math.ceil(Math.max(...pts.map((x) => wk(x)!), 0) / 10) * 10);
+  const W = 920, H = 330, L = 44, R = 16, T = 14, B = 40;
+  const X = (w: number) => L + (w / maxW) * (W - L - R);
+  const Y = (v: number) => T + (1 - v / top) * (H - T - B);
+  const use = bins.filter((b) => b.tests.length >= 3);
+  const mid = (b: Bin) => X((b.lo + b.hi) / 2);
+  const band = use.length > 1 ? `M${use.map((b) => `${mid(b)},${Y(b.q3)}`).join(" L")} L${[...use].reverse().map((b) => `${mid(b)},${Y(b.q1)}`).join(" L")} Z` : null;
+  const med = use.length > 1 ? `M${use.map((b) => `${mid(b)},${Y(b.med)}`).join(" L")}` : null;
+  const yt = Array.from({ length: Math.floor(top / 2) + 1 }, (_, i) => i * 2);
+  const xt = Array.from({ length: Math.floor(maxW / 10) + 1 }, (_, i) => i * 10);
+  return (
+    <div className="sx-chart" ref={box}>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t("일령별 평균 역가군")}>
+        {yt.map((v) => <g key={v}><line className="sx-grid" x1={L} x2={W - R} y1={Y(v)} y2={Y(v)} /><text className="sx-ax" x={L - 8} y={Y(v) + 4} textAnchor="end">{v}</text></g>)}
+        {xt.map((w) => <text key={w} className="sx-ax" x={X(w)} y={H - B + 18} textAnchor="middle">{w}</text>)}
+        <text className="sx-ax-t" x={(L + W - R) / 2} y={H - 4} textAnchor="middle">{t("주령")}</text>
+        <text className="sx-ax-t" x={12} y={T + 4} textAnchor="start">{t("역가군")}</text>
+        {band && <path className="sx-band" d={band} />}
+        {med && <path className="sx-med" d={med} />}
+        {pts.map((x) => {
+          const f = flagged.has(x.sid);
+          return (
+            <circle
+              key={x.sid} className={`sx-dot${f ? " is-flag" : ""}`} cx={X(wk(x)!)} cy={Y(x.mean!)} r={f ? 5.5 : 4.5}
+              tabIndex={0} role="button" aria-label={`${x.farm} ${x.sampled_on ?? ""} ${f1(x.mean)}`}
+              onMouseEnter={(e) => show(e, <TestTip t={x} />)} onFocus={(e) => show(e, <TestTip t={x} />)} onMouseLeave={hide} onBlur={hide}
+              onClick={() => open(x.sid)} onKeyDown={(e) => e.key === "Enter" && open(x.sid)}
+            />
+          );
+        })}
+      </svg>
+      <Tip tip={tip} />
+    </div>
+  );
+}
+
+/* ── 분포의 변화 (구간 × 역가군) ──────────────────────────────── */
+function Ridge({ bins, top }: { bins: Bin[]; top: number }) {
+  const t = useT();
+  const { box, tip, show, hide } = useTip();
+  const cols = bins.filter((b) => b.tests.length);
+  if (!cols.length) return null;
+  const G = top;
+  const share = cols.map((b) => {
+    const tot = Array.from({ length: G + 1 }, () => 0);
+    b.tests.forEach((x) => x.counts.forEach((c, i) => { if (i <= G) tot[i] += c; }));
+    const n = tot.reduce((a, c) => a + c, 0) || 1;
+    return { b, tot, n, p: tot.map((c) => c / n) };
+  });
+  const maxP = Math.max(...share.flatMap((s) => s.p), 0.01);
+  const cw = Math.max(26, Math.min(64, 860 / cols.length)), ch = 16, L = 40, T = 8;
+  const W = L + cw * cols.length + 8, H = T + ch * (G + 1) + 44;
+  return (
+    <div className="sx-chart" ref={box}>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t("일령 구간별 역가군 분포")} style={{ maxWidth: W }}>
+        {Array.from({ length: G + 1 }, (_, g) => (g % 2 === 0 ? <text key={g} className="sx-ax" x={L - 8} y={T + (G - g) * ch + ch / 2 + 4} textAnchor="end">{g}</text> : null))}
+        {share.map((s, i) => (
+          <g key={i}>
+            {s.p.map((p, g) => p > 0 && (
+              <rect
+                key={g} className="sx-cell" x={L + i * cw + 1} y={T + (G - g) * ch + 1} width={cw - 2} height={ch - 2} rx={3}
+                style={{ fillOpacity: 0.1 + 0.85 * (p / maxP) }} tabIndex={-1}
+                onMouseEnter={(e) => show(e, <><b>{t("{a}~{b}주령 · 역가군 {g}", { a: s.b.lo, b: s.b.hi - 1, g })}</b><span>{t("{p}% ({c}수 / {n}수)", { p: Math.round(p * 100), c: s.tot[g], n: s.n })}</span></>)}
+                onMouseLeave={hide}
+              />
+            ))}
+            <text className="sx-ax" x={L + i * cw + cw / 2} y={T + ch * (G + 1) + 16} textAnchor="middle">{s.b.lo}</text>
+            <text className="sx-ax sx-dim" x={L + i * cw + cw / 2} y={T + ch * (G + 1) + 30} textAnchor="middle">{s.b.tests.length}</text>
+          </g>
+        ))}
+      </svg>
+      <p className="sx-cap">{t("아래 숫자: 구간 시작 주령 / 검사 수. 칸이 진할수록 그 역가군의 시료가 많습니다.")}</p>
+      <Tip tip={tip} />
+    </div>
+  );
+}
+
+/* ── 앞·뒤 차이 ────────────────────────────────────────────────── */
+function FrontBack({ tests, top }: { tests: SeroTest[]; top: number }) {
+  const t = useT();
+  const { box, tip, show, hide } = useTip();
+  const pts = tests.filter((x) => x.front?.mean != null && x.back?.mean != null);
+  const S = 300, P = 36;
+  const Z = (v: number) => P + (v / top) * (S - P - 10);
+  const Zy = (v: number) => S - P - (v / top) * (S - P - 10) + 10;
+  if (!pts.length) return <p className="muted-s">{t("앞·뒤를 나눠 채혈한 검사가 없습니다.")}</p>;
+  return (
+    <div className="sx-chart sx-sq" ref={box}>
+      <svg viewBox={`0 0 ${S} ${S}`} role="img" aria-label={t("앞쪽 평균과 뒤쪽 평균")}>
+        <path className="sx-band" d={`M${Z(0)},${Zy(1.5)} L${Z(top - 1.5)},${Zy(top)} L${Z(top)},${Zy(top)} L${Z(top)},${Zy(top - 1.5)} L${Z(1.5)},${Zy(0)} L${Z(0)},${Zy(0)} Z`} />
+        <line className="sx-med" x1={Z(0)} y1={Zy(0)} x2={Z(top)} y2={Zy(top)} />
+        {[0, Math.round(top / 2), top].map((v) => <g key={v}><text className="sx-ax" x={Z(v)} y={S - P + 16} textAnchor="middle">{v}</text><text className="sx-ax" x={P - 6} y={Zy(v) + 4} textAnchor="end">{v}</text></g>)}
+        <text className="sx-ax-t" x={(S + P) / 2} y={S - 4} textAnchor="middle">{t("앞쪽 평균")}</text>
+        <text className="sx-ax-t" x={P + 10} y={Zy(top) + 4}>{t("뒤쪽 평균")}</text>
+        {pts.map((x) => {
+          const far = Math.abs(x.front!.mean! - x.back!.mean!) >= 1.5;
+          return (
+            <circle key={x.sid} className={`sx-dot${far ? " is-flag" : ""}`} cx={Z(x.front!.mean!)} cy={Zy(x.back!.mean!)} r={far ? 5 : 4}
+              onMouseEnter={(e) => show(e, <TestTip t={x} />)} onMouseLeave={hide} onClick={() => open(x.sid)} />
+          );
+        })}
+      </svg>
+      <p className="sx-cap">{t("대각선 띠(차이 1.5군 이내) 밖의 점은 앞·뒤가 크게 다른 검사입니다.")}</p>
+      <Tip tip={tip} />
+    </div>
+  );
+}
+
+/* ── 균일도 ────────────────────────────────────────────────────── */
+function Uniformity({ bins }: { bins: Bin[] }) {
+  const t = useT();
+  const cols = bins.filter((b) => b.cvMed != null);
+  if (!cols.length) return <p className="muted-s">{t("CV를 낼 수 있는 검사가 없습니다.")}</p>;
+  const max = Math.max(60, ...cols.map((b) => b.cvMed!));
+  return (
+    <ul className="sx-bars" aria-label={t("일령 구간별 CV 중앙값")}>
+      {cols.map((b) => (
+        <li key={b.lo}>
+          <span className="sx-bars-k">{t("{a}~{b}주", { a: b.lo, b: b.hi - 1 })}</span>
+          <span className="sx-bars-track"><span className={`sx-bars-fill${b.cvMed! >= 40 ? " is-high" : ""}`} style={{ width: `${(b.cvMed! / max) * 100}%` }} /></span>
+          <b>{Math.round(b.cvMed!)}%</b>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export default function SeroPatternsPage() {
+  const t = useT();
+  const lang = useLang();
+  const [session, setSession] = useState<Session | null>(null);
+  const [data, setData] = useState<{ antigens: { code: string; tests: number }[]; tests: SeroTest[] } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [ag, setAg] = useState<string>("");
+  const [origin, setOrigin] = useState<Origin>("");
+  const [year, setYear] = useState<"all" | "this">("this");
+  const [showAll, setShowAll] = useState(false);
+  useEffect(() => setSession(loadSession()), []);
+  useEffect(() => {
+    if (!session) return;
+    setData(null);
+    labApi.seroPatterns(session.token, year === "this" ? `${new Date().getFullYear()}-01-01` : undefined)
+      .then((d) => { setData(d); setAg((a) => (a && d.antigens.some((x) => x.code === a) ? a : d.antigens[0]?.code ?? "")); })
+      .catch((e) => setErr(e.message));
+  }, [session, lang, year]);
+
+  const tests = useMemo(() => (data?.tests ?? []).filter((x) => x.antigen === ag && (!origin || x.origin === origin)), [data, ag, origin]);
+  const top = useMemo(() => Math.min(18, Math.max(8, ...tests.map((x) => (x.counts.length ? x.counts.length - 1 : 0)), ...tests.map((x) => Math.ceil((x.mean ?? 0) + 1)))), [tests]);
+  const bins = useMemo<Bin[]>(() => {
+    const m = new Map<number, SeroTest[]>();
+    tests.forEach((x) => { const w = wk(x); if (w != null) { const k = Math.floor(w / BIN) * BIN; m.set(k, [...(m.get(k) ?? []), x]); } });
+    return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([lo, ts]) => {
+      const ms = ts.map((x) => x.mean).filter((v): v is number => v != null);
+      const cvs = ts.map((x) => x.cv).filter((v): v is number => v != null);
+      return { lo, hi: lo + BIN, tests: ts, q1: quant(ms, 0.25), med: quant(ms, 0.5), q3: quant(ms, 0.75), cvMed: cvs.length ? quant(cvs, 0.5) : null };
+    });
+  }, [tests]);
+  const flags = useMemo<Flag[]>(() => {
+    const out: Flag[] = [];
+    const binOf = (x: SeroTest) => bins.find((b) => b.tests.includes(x));
+    const negOK = EXPECT_NEG.has(ag);
+    tests.forEach((x) => {
+      const r: Flag["reasons"] = [];
+      const b = binOf(x);
+      if (b && b.tests.length >= 5 && x.mean != null && !negOK) {
+        const iqr = b.q3 - b.q1;
+        const lim = Math.max(1.5 * iqr, 1.5);
+        if (x.mean > b.q3 + lim) r.push({ code: "high", text: t("같은 일령대보다 높음 (보통 {a}~{b})", { a: f1(b.q1), b: f1(b.q3) }) });
+        if (x.mean < b.q1 - lim) r.push({ code: "low", text: t("같은 일령대보다 낮음 (보통 {a}~{b})", { a: f1(b.q1), b: f1(b.q3) }) });
+      }
+      if (negOK && x.neg != null && x.neg < 1) r.push({ code: "pos", text: t("음성이어야 할 항원에서 항체 {p}%", { p: Math.round((1 - x.neg) * 100) }) });
+      if (!negOK && bimodal(x.counts)) r.push({ code: "split", text: t("두 무리로 갈림") });
+      if (!negOK && x.cv != null && x.cv >= 50 && (x.mean ?? 0) >= 2 && (x.age_days ?? 99) > 7) r.push({ code: "cv", text: t("고르지 않음 (CV {c}%)", { c: x.cv }) });
+      if (x.front?.mean != null && x.back?.mean != null && Math.abs(x.front.mean - x.back.mean) >= 1.5)
+        r.push({ code: "fb", text: t("앞·뒤 차이 {d}군", { d: f1(Math.abs(x.front.mean - x.back.mean)) }) });
+      if (r.length) out.push({ t: x, reasons: r });
+    });
+    return out.sort((a, b) => b.reasons.length - a.reasons.length || (b.t.sampled_on ?? "").localeCompare(a.t.sampled_on ?? ""));
+  }, [tests, bins, ag, t]);
+  const flagged = useMemo(() => new Set(flags.map((f) => f.t.sid)), [flags]);
+  const farmsN = useMemo(() => new Set(tests.map((x) => x.farm)).size, [tests]);
+  const samples = useMemo(() => tests.reduce((a, x) => a + x.n, 0), [tests]);
+
+  if (!session) return <div className="bh"><p>{t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a></p></div>;
+  return (
+    <div className="bh sx">
+      <header className="bh-head">
+        <div>
+          <h1>{t("혈청 패턴")}</h1>
+          <div className="ph-meta"><span>{t("농장과 상관없이, 항원마다 항체가가 일령에 따라 어떻게 움직이는지 봅니다. 점을 누르면 그 성적서가 열립니다.")}</span></div>
+        </div>
+        <div className="seg" role="radiogroup" aria-label={t("기간")}>
+          <button type="button" aria-pressed={year === "this"} onClick={() => setYear("this")}>{t("올해")}</button>
+          <button type="button" aria-pressed={year === "all"} onClick={() => setYear("all")}>{t("전체 기간")}</button>
+        </div>
+      </header>
+      {err && <p className="bh-err">{err}</p>}
+      {!data ? <div className="bh-skeleton" style={{ height: 480 }} /> : !data.antigens.length ? (
+        <p className="muted-s">{t("혈청 검사 결과가 아직 없습니다.")}</p>
+      ) : (
+        <>
+          <div className="sx-ants" role="radiogroup" aria-label={t("항원")}>
+            {data.antigens.map((a) => (
+              <button key={a.code} type="button" aria-pressed={ag === a.code} onClick={() => setAg(a.code)}>
+                {antigenName(a.code)}<small>{a.tests}</small>
+              </button>
+            ))}
+          </div>
+          <div className="dk-toolbar">
+            <div className="seg" role="radiogroup" aria-label={t("의뢰처 구분")}>
+              {([["", "전체"], ["managed", "관리 농장"], ["test_only", "검사만 농장"], ["client", "기관"]] as const).map(([k, l]) => (
+                <button key={k} type="button" aria-pressed={origin === k} onClick={() => setOrigin(k)}>{t(l)}</button>
+              ))}
+            </div>
+            <span className="sx-sum">{t("검사 {a}건 · 농장 {b}곳 · 시료 {c}수", { a: tests.length, b: farmsN, c: samples.toLocaleString() })}</span>
+          </div>
+
+          <section className="panel sx-main">
+            <header className="sx-h">
+              <div>
+                <h2>{t("일령별 평균 역가군")}</h2>
+                <p>{t("점 하나가 검사 하나입니다. 선은 4주 구간의 중앙값, 띠는 가운데 50% (보통 이 범위). 주황 점은 아래 '눈여겨볼 검사'.")}</p>
+              </div>
+              <ul className="sx-legend" aria-hidden>
+                <li><i className="sx-lg-dot" />{t("검사")}</li>
+                <li><i className="sx-lg-flag" />{t("눈여겨볼 검사")}</li>
+                <li><i className="sx-lg-line" />{t("중앙값")}</li>
+                <li><i className="sx-lg-band" />{t("가운데 50%")}</li>
+              </ul>
+            </header>
+            {tests.length ? <AgeScatter tests={tests} bins={bins} flagged={flagged} top={top} /> : <p className="muted-s">{t("맞는 검사가 없습니다.")}</p>}
+          </section>
+
+          <section className="panel">
+            <header className="sx-h"><div><h2>{t("분포가 어떻게 바뀌나")}</h2><p>{t("4주 구간마다 역가군별 시료 비율. 일령이 늘면서 덩어리가 위로 올라가면 접종·감염으로 항체가 생긴 것입니다.")}</p></div></header>
+            <Ridge bins={bins} top={top} />
+          </section>
+          <div className="sx-two">
+              <section className="panel">
+                <header className="sx-h"><div><h2>{t("균일도 (CV 중앙값)")}</h2><p>{t("낮을수록 계군 항체가가 고릅니다. 40%를 넘으면 진하게 표시합니다.")}</p></div></header>
+                <Uniformity bins={bins} />
+              </section>
+              <section className="panel">
+                <header className="sx-h"><div><h2>{t("앞·뒤 차이")}</h2><p>{t("계사 앞쪽과 뒤쪽 시료의 평균을 나란히.")}</p></div></header>
+                <FrontBack tests={tests} top={top} />
+              </section>
+          </div>
+
+          <section className="panel">
+            <header className="sx-h">
+              <div>
+                <h2>{t("눈여겨볼 검사")} <span className="sx-count">{flags.length}</span></h2>
+                <p>{EXPECT_NEG.has(ag) ? t("이 항원은 음성이 정상이라 항체가 나온 검사를 고릅니다.") : t("같은 일령대(4주 구간)의 다른 검사와 비교해 많이 높거나 낮은 것, 두 무리로 갈린 것, 고르지 않은 것, 앞·뒤가 크게 다른 것.")}</p>
+              </div>
+            </header>
+            {flags.length === 0 ? <p className="muted-s">{t("눈에 띄는 검사가 없습니다.")}</p> : (
+              <ul className="sx-flags">
+                {flags.slice(0, 40).map((f) => (
+                  <li key={f.t.sid}>
+                    <a href={`/lab/?id=${f.t.sid}`}>
+                      <span className="sx-f-who"><b>{f.t.farm}</b>{f.t.house ? <small>{f.t.house}</small> : null}</span>
+                      <span className="sx-f-when">{md(f.t.sampled_on)}<small>{f.t.age_days != null ? t("{d}일령", { d: f.t.age_days }) : ""}</small></span>
+                      <Mini counts={f.t.counts} top={top} />
+                      <span className="sx-f-mean">{f1(f.t.mean)}<small>{t("평균")}</small></span>
+                      <span className="sx-f-why">{f.reasons.map((r) => <em key={r.code} className={`is-${r.code}`}>{r.text}</em>)}</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <details className="panel sx-table" open={showAll} onToggle={(e) => setShowAll((e.target as HTMLDetailsElement).open)}>
+            <summary>{t("모든 검사 표로 보기 ({n}건)", { n: tests.length })}</summary>
+            {showAll && (
+              <table>
+                <thead><tr><th>{t("채혈일")}</th><th>{t("농장")}</th><th>{t("계사")}</th><th>{t("일령")}</th><th>{t("시료수")}</th><th>{t("분포")}</th><th>{t("평균")}</th><th>CV</th><th>{t("앞")}</th><th>{t("뒤")}</th></tr></thead>
+                <tbody>
+                  {[...tests].reverse().map((x) => (
+                    <tr key={x.sid} className={flagged.has(x.sid) ? "is-flag" : ""}>
+                      <td><a href={`/lab/?id=${x.sid}`}>{md(x.sampled_on)}</a></td><td>{x.farm}</td><td>{x.house ?? "—"}</td>
+                      <td>{x.age_days ?? "—"}</td><td>{x.n}</td><td><Mini counts={x.counts} top={top} /></td><td><b>{f1(x.mean)}</b></td>
+                      <td>{x.cv != null ? `${x.cv}%` : "—"}</td><td>{f1(x.front?.mean)}</td><td>{f1(x.back?.mean)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </details>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** 작은 분포 막대 (역가군별 시료 수) */
+function Mini({ counts, top }: { counts: number[]; top: number }) {
+  const max = Math.max(...counts, 1);
+  const w = 4, gap = 1.5, H = 22;
+  return (
+    <svg className="sx-mini" width={(top + 1) * (w + gap)} height={H} aria-hidden>
+      {Array.from({ length: top + 1 }, (_, i) => {
+        const h = ((counts[i] ?? 0) / max) * (H - 2);
+        return <rect key={i} x={i * (w + gap)} y={H - Math.max(h, 1)} width={w} height={Math.max(h, 1)} rx={1} className={counts[i] ? "on" : "off"} />;
+      })}
+    </svg>
+  );
+}

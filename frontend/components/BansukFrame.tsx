@@ -238,6 +238,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
     { href: "/desk/", label: t("검사 접수함"), group: t("검사 업무"), icon: "inbox" },
     { href: "/lab/", label: t("검사 성적서"), group: t("검사 업무"), icon: "lab" },
     { href: "/clients/", label: t("의뢰처·과제"), group: t("검사 업무"), icon: "users" },
+    { href: "/sero/", label: t("혈청 패턴"), group: t("검사 업무"), icon: "chart" },
     { href: "/lab-farms/", label: t("농장 목록"), group: t("농장"), icon: "farm" },
   ];
   const items: Item[] = isPlatform ? [
@@ -255,6 +256,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
     { href: "/lab/", label: t("검사 성적서"), group: t("관리"), icon: "lab" },
     { href: "/clients/", label: t("의뢰처·과제"), group: t("관리"), icon: "users" },
     { href: "/photos/", label: t("부검 사진 태깅"), group: t("관리"), icon: "photo" },
+    { href: "/sero/", label: t("혈청 패턴"), group: t("분석"), icon: "chart" },
     { href: "/stats/", label: t("생산 통계"), group: t("분석"), icon: "chart" },
     { href: "/analysis/", label: t("데이터 분석기"), group: t("분석"), icon: "chart" },
     { href: "/report/", label: t("계군 성적 보고서"), group: t("분석"), icon: "report" },

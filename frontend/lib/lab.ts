@@ -22,6 +22,9 @@ export const ANTIGENS: Opt[] = [
   { code: "nd_elisa", label: k("ND (ELISA)") },
   { code: "ai_elisa", label: k("AI (ELISA)") },
   { code: "ilt_elisa", label: k("ILT (ELISA)") },
+  { code: "alv_elisa", label: k("ALV (ELISA)") },
+  { code: "rev_elisa", label: k("REV (ELISA)") },
+  { code: "se_elisa", label: k("SE (ELISA)") },
 ];
 
 export const LAB_KINDS: { code: LabKind; label: string }[] = [

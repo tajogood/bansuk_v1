@@ -841,3 +841,10 @@ ol.gm-list li::before { counter-increment: lane; content: counter(lane); min-wid
 .lh-preview > p { margin: 0 0 6px; font-size: 12px; color: #6b7a72; }
 .lh-preview .lr-foot { margin-top: 0; }
 @media (max-width: 720px) { .lh-grid, .lh-imgs { grid-template-columns: 1fr; } }
+/* 역가군 칸: 그 줄에서의 비율만큼 진하게 */
+.lr-sero td.lr-heat { position: relative; font-weight: 700; color: #0f3a2a; }
+.lr-sero td.lr-heat::before { content: ""; position: absolute; inset: 3px 2px; border-radius: 6px; background: #1f6b4f; opacity: calc(0.1 + var(--h, 0) * 0.62); z-index: 0; }
+.lr-sero td.lr-heat { isolation: isolate; }
+.lr-sero td.lr-heat::before { z-index: -1; }
+html[data-theme="dark"] .lr-sero td.lr-heat { color: #e6f4ec; }
+html[data-theme="dark"] .lr-sero td.lr-heat::before { background: #5fc596; opacity: calc(0.08 + var(--h, 0) * 0.45); }
