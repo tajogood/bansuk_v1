@@ -397,7 +397,7 @@ def parse_sheet(g: Grid, sheet: str, images: list[dict]) -> dict | None:
             continue
         if edge and c > edge:
             continue
-        kept.append({"data": im["data"], "row": r, "kind": kind_img})
+        kept.append({"data": im["data"], "row": r, "kind": kind_img, "labeled": bool(im.get("labeled"))})
     if len(kept) < len(images):
         out["images_skipped"] = len(images) - len(kept)
     out["images"] = kept
@@ -497,13 +497,17 @@ def parse(path: str) -> list[dict]:
     from openpyxl import load_workbook
 
     wb = load_workbook(path, data_only=True)
+    from .drawing import sheet_images
+
+    # 겔 사진 위에 얹은 레인 이름·밴드 크기 글상자를 함께 그린 그림 (openpyxl 은 글상자를 읽지 못한다)
+    drawn = sheet_images(path, {ws.title: report_edge(ws) for ws in wb.worksheets})
     out = []
     for ws in wb.worksheets:
         grid = _openpyxl_grid(ws)
         if not any(norm(v) == "접수번호" for v in grid.c.values()) and is_sero_sheet(grid):
             out.extend(parse_sero_sheet(grid, ws, ws.title))
             continue
-        item = parse_sheet(grid, ws.title, _images(ws))
+        item = parse_sheet(grid, ws.title, drawn.get(ws.title) or _images(ws))
         if item:
             out.append(item)
     if not out:
