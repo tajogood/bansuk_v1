@@ -1005,6 +1005,8 @@ class LabImage(Base):
     height: Mapped[int | None] = mapped_column(Integer)
     source: Mapped[str] = mapped_column(String(10), default="upload")  # upload | import
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    # 겔 사진 위 표시 (사진 크기에 대한 비율 0~1): {"lanes": [{"label": "M", "x": .12}], "bands": [{"label": "115bp", "y": .7}]}
+    marks: Mapped[dict | None] = mapped_column(JSON)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
 
 

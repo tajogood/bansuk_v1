@@ -1,14 +1,16 @@
 "use client";
 
 /* 성적서 이미지 올리기: 끌어다 놓기, 붙여넣기(⌘V/Ctrl+V — 검사 장비 화면을 캡처해서 바로), 파일 고르기.
-   저장 전(새 결과)에는 '올릴 이미지'로 모아 두었다가 저장할 때 같이 올린다. */
+   저장 전(새 결과)에는 '올릴 이미지'로 모아 두었다가 저장할 때 같이 올린다.
+   겔 사진을 올리면 바로 '레인 이름 맞추기' 창이 열린다 (이름은 결과 표의 시료, 밴드 크기는 검사 이름에서). */
 import { useEffect, useRef, useState } from "react";
 import { labApi } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import { IMAGE_KINDS } from "@/lib/lab";
-import type { LabDetail, LabImageItem } from "@/lib/types";
+import type { LabDetail, LabImageItem, LabImageMarks, LabSampleRow } from "@/lib/types";
+import { GelFigure, GelMarker } from "./GelMarks";
 
-export type Pending = { file: File; url: string; kind: string };
+export type Pending = { file: File; url: string; kind: string; marks?: LabImageMarks | null };
 
 function filesFrom(list: FileList | DataTransferItemList | null | undefined): File[] {
   if (!list) return [];
@@ -22,7 +24,7 @@ function filesFrom(list: FileList | DataTransferItemList | null | undefined): Fi
 }
 
 export default function ImageManager({
-  token, labId, images, onSaved, pending, setPending, defaultKind,
+  token, labId, images, onSaved, pending, setPending, defaultKind, rows, target, onAddSamples,
 }: {
   token: string;
   labId: number | null;
@@ -31,6 +33,12 @@ export default function ImageManager({
   pending: Pending[];
   setPending: (p: Pending[]) => void;
   defaultKind: string;
+  /** 결과 표의 시료 (레인 이름 미리 채우기) */
+  rows: LabSampleRow[];
+  /** 검사 이름 (밴드 크기 미리 채우기, 예: APV(115 bp)) */
+  target: string | null;
+  /** 레인 이름 중 결과 표에 없는 것을 시료로 넣기 */
+  onAddSamples?: (names: string[]) => void;
 }) {
   const t = useT();
   const [kind, setKind] = useState(defaultKind);
@@ -38,18 +46,28 @@ export default function ImageManager({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const zone = useRef<HTMLDivElement>(null);
+  // 표시를 맞추는 사진: 올린 것(id) 또는 저장 전 사진(url)
+  const [marking, setMarking] = useState<{ id?: number; url: string; src: string; marks: LabImageMarks | null } | null>(null);
   useEffect(() => setKind(defaultKind), [defaultKind]);
+  const pendingRef = useRef(pending);
+  pendingRef.current = pending;
 
   const add = async (files: File[]) => {
     if (!files.length) return;
     setErr(null);
     if (!labId) {
-      setPending([...pending, ...files.map((f) => ({ file: f, url: URL.createObjectURL(f), kind }))]);
+      const add = files.map((f) => ({ file: f, url: URL.createObjectURL(f), kind }));
+      setPending([...pending, ...add]);
+      if (kind === "gel" && add.length === 1) setMarking({ url: add[0].url, src: add[0].url, marks: null });
       return;
     }
     setBusy(true);
     try {
-      onSaved(await labApi.addImages(token, labId, files, kind));
+      const before = new Set(images.map((i) => i.id));
+      const d = await labApi.addImages(token, labId, files, kind);
+      onSaved(d);
+      const fresh = d.images.filter((i) => !before.has(i.id));
+      if (kind === "gel" && fresh.length === 1) setMarking({ id: fresh[0].id, url: fresh[0].url, src: fresh[0].url, marks: null });
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -108,9 +126,18 @@ export default function ImageManager({
       {(images.length > 0 || pending.length > 0) && (
         <ul className="lr-thumbs">
           {images.map((im) => (
-            <li key={im.id}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={im.thumb} alt="" />
+            <li key={im.id} className={im.kind === "gel" ? "is-gel" : ""}>
+              {im.marks ? (
+                <span className="lr-thumb-fig"><GelFigure src={im.url} marks={im.marks} /></span>
+              ) : (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img src={im.thumb} alt="" />
+              )}
+              {im.kind === "gel" && (
+                <button type="button" className={`lb-btn lr-lane-btn${im.marks || im.source === "import" ? "" : " cs-primary"}`} onClick={() => setMarking({ id: im.id, url: im.url, src: im.url, marks: im.marks ?? null })}>
+                  {im.marks ? t("레인 표시 고치기") : t("레인 이름 넣기")}
+                </button>
+              )}
               <select value={im.kind} onChange={(e) => labId && act(() => labApi.editImage(token, labId, im.id, { kind: e.target.value }))} aria-label={t("이미지 종류")}>
                 {IMAGE_KINDS.map((x) => <option key={x.code} value={x.code}>{t(x.label)}</option>)}
               </select>
@@ -126,9 +153,18 @@ export default function ImageManager({
             </li>
           ))}
           {pending.map((p, i) => (
-            <li key={p.url} className="is-pending">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={p.url} alt="" />
+            <li key={p.url} className={`is-pending${p.kind === "gel" ? " is-gel" : ""}`}>
+              {p.marks ? (
+                <span className="lr-thumb-fig"><GelFigure src={p.url} marks={p.marks} /></span>
+              ) : (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img src={p.url} alt="" />
+              )}
+              {p.kind === "gel" && (
+                <button type="button" className={`lb-btn lr-lane-btn${p.marks ? "" : " cs-primary"}`} onClick={() => setMarking({ url: p.url, src: p.url, marks: p.marks ?? null })}>
+                  {p.marks ? t("레인 표시 고치기") : t("레인 이름 넣기")}
+                </button>
+              )}
               <select value={p.kind} onChange={(e) => setPending(pending.map((x, j) => (j === i ? { ...x, kind: e.target.value } : x)))} aria-label={t("이미지 종류")}>
                 {IMAGE_KINDS.map((x) => <option key={x.code} value={x.code}>{t(x.label)}</option>)}
               </select>
@@ -137,6 +173,23 @@ export default function ImageManager({
             </li>
           ))}
         </ul>
+      )}
+      {marking && (
+        <GelMarker
+          src={marking.src}
+          marks={marking.marks}
+          rows={rows}
+          target={target}
+          onClose={() => setMarking(null)}
+          onAddSamples={onAddSamples}
+          onSave={async (m) => {
+            if (marking.id && labId) {
+              onSaved(await labApi.editImage(token, labId, marking.id, { marks: m }));
+            } else {
+              setPending(pendingRef.current.map((x) => (x.url === marking.url ? { ...x, marks: m } : x)));
+            }
+          }}
+        />
       )}
     </div>
   );

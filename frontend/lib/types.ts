@@ -517,7 +517,9 @@ export type LabSampleRow = {
 export type LabHouseRow = { label: string; house_id?: number | null; placed_on: string | null; age_days: number | null };
 export type LabForm = "elisa" | "gel" | "qpcr" | "sero_table" | "other";
 export type ElisaSpec = { cutoff_sp: number | null; cutoff_titer: number | null; op: ">" | ">="; ranges: (number | null)[][] };
-export type LabImageItem = { id: number; kind: "gel" | "amp" | "chart" | "photo" | "other"; caption: string | null; width: number | null; height: number | null; source: string; url: string; thumb: string };
+/** 겔 사진 위 레인 이름·밴드 크기 표시 (사진 크기에 대한 비율 0~1) */
+export type LabImageMarks = { lanes: { label: string; x: number }[]; bands: { label: string; y: number }[] };
+export type LabImageItem = { id: number; kind: "gel" | "amp" | "chart" | "photo" | "other"; caption: string | null; width: number | null; height: number | null; source: string; marks?: LabImageMarks | null; url: string; thumb: string };
 export type SeroRow = { id?: number; antigen: string; group_label: string | null; layer?: string | null; position?: "front" | "back" | null; counts: number[]; n?: number; mean?: number | null };
 export type LabStatus = "requested" | "draft" | "ready" | "issued";
 export type LabOrigin = "managed" | "test_only" | "client";

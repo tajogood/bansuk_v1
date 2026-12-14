@@ -542,9 +542,18 @@ function LabEdit({ session, id, caseId, farmId }: { session: Session; id: number
       const body: LabIn = { ...b, samples, sero, elisa: form === "elisa" ? b.elisa : null };
       const saved = id ? await labApi.update(session.token, id, body) : await labApi.create(session.token, body);
       // 저장 전에 모아 둔 이미지를 종류별로 올린다
-      const byKind = new Map<string, File[]>();
-      pending.forEach((p) => byKind.set(p.kind, [...(byKind.get(p.kind) ?? []), p.file]));
-      for (const [kind, files] of byKind) await labApi.addImages(session.token, saved.id, files, kind);
+      const byKind = new Map<string, Pending[]>();
+      pending.forEach((p) => byKind.set(p.kind, [...(byKind.get(p.kind) ?? []), p]));
+      let seen = new Set(saved.images.map((i) => i.id));
+      for (const [kind, list] of byKind) {
+        const d = await labApi.addImages(session.token, saved.id, list.map((p) => p.file), kind);
+        // 저장 전에 맞춰 둔 레인 표시를 새로 올라간 사진에 붙인다 (올린 순서 그대로)
+        const fresh = d.images.filter((i) => !seen.has(i.id));
+        seen = new Set(d.images.map((i) => i.id));
+        for (let k = 0; k < list.length && k < fresh.length; k++) {
+          if (list[k].marks) await labApi.editImage(session.token, saved.id, fresh[k].id, { marks: list[k].marks });
+        }
+      }
       if (complete) await labApi.complete(session.token, saved.id);
       const o = orderParam();
       window.location.href = complete && o ? `/desk/?order=${o}` : withO(`/lab/?id=${saved.id}`);
@@ -556,7 +565,7 @@ function LabEdit({ session, id, caseId, farmId }: { session: Session; id: number
 
   if (!b) return <div className="cs-body">{error ? <p className="warn warn-error">{error}</p> : <p className="cs-muted">{t("불러오는 중")}</p>}</div>;
   const form = b.form ?? "gel";
-  const imgKind = form === "qpcr" ? "amp" : form === "gel" ? "gel" : form === "elisa" ? "chart" : "photo";
+  const imgKind = form === "qpcr" ? "amp" : form === "gel" || (b.kind === "pcr" && form === "other") ? "gel" : form === "elisa" ? "chart" : "photo";
   return (
     <form className="cs-body lb-body lb-form" onSubmit={submit}>
       <section className="cs-sec">
@@ -677,6 +686,16 @@ function LabEdit({ session, id, caseId, farmId }: { session: Session; id: number
           pending={pending}
           setPending={setPending}
           defaultKind={imgKind}
+          rows={b.samples}
+          target={b.target}
+          onAddSamples={(names) => setB((x) => {
+            if (!x) return x;
+            // 이름이 빈 시료 줄부터 채우고, 모자라면 줄을 더한다
+            const rows = x.samples.map((r) => ({ ...r }));
+            const rest = [...names];
+            rows.forEach((r) => { if (!r.control && !r.sample.trim() && rest.length) r.sample = rest.shift()!; });
+            return { ...x, samples: [...rows, ...rest.map((n) => ({ sample: n, result: "negative" as const, control: false }))] };
+          })}
         />
       </section>
 

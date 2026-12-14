@@ -7,6 +7,7 @@ import { Tip } from "@/components/help/Help";
 import { DISEASES, label } from "@/lib/cases";
 import { useT } from "@/lib/i18n";
 import { IMAGE_KINDS, MAX_GROUP, antigenName, countsOf, elisaStats, formName, resultName } from "@/lib/lab";
+import { GelFigure } from "./GelMarks";
 import type { LabDetail, LabHouseRow, LabImageItem, LabSampleRow, SeroRow } from "@/lib/types";
 
 const fmtD = (d: string | null | undefined) => (d ? d.replaceAll("-", ".") + "." : "—");
@@ -20,8 +21,14 @@ function Lightbox({ img, onClose }: { img: LabImageItem; onClose: () => void }) 
   }, [onClose]);
   return (
     <div className="lr-lightbox" role="dialog" aria-modal="true" aria-label={t("이미지 크게 보기")} onClick={onClose}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={img.url} alt={img.caption ?? ""} onClick={(e) => e.stopPropagation()} />
+      {img.marks ? (
+        <span className="lr-lightbox-fig" onClick={(e) => e.stopPropagation()}>
+          <GelFigure src={img.url} marks={img.marks} alt={img.caption ?? ""} />
+        </span>
+      ) : (
+        /* eslint-disable-next-line @next/next/no-img-element */
+        <img src={img.url} alt={img.caption ?? ""} onClick={(e) => e.stopPropagation()} />
+      )}
       {img.caption && <p>{img.caption}</p>}
       <button type="button" onClick={onClose} aria-label={t("닫기")}>×</button>
     </div>
@@ -37,8 +44,12 @@ export function ReportImages({ images }: { images: LabImageItem[] }) {
       {images.map((im) => (
         <figure key={im.id}>
           <button type="button" onClick={() => setBig(im)} aria-label={t("이미지 크게 보기")}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={im.url} alt={im.caption ?? t(IMAGE_KINDS.find((k) => k.code === im.kind)?.label ?? "")} loading="lazy" />
+            {im.marks ? (
+              <GelFigure src={im.url} marks={im.marks} alt={im.caption ?? ""} />
+            ) : (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img src={im.url} alt={im.caption ?? t(IMAGE_KINDS.find((k) => k.code === im.kind)?.label ?? "")} loading="lazy" />
+            )}
           </button>
           <figcaption>
             <span className="lr-imgkind">{t(IMAGE_KINDS.find((k) => k.code === im.kind)?.label ?? "기타")}</span>

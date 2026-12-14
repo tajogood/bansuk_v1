@@ -156,7 +156,7 @@ def _brief(db: Session, s: LabSubmission, farms: dict[int, str], houses: dict[in
 
 def _img_dict(x: LabImage) -> dict:
     return {"id": x.id, "kind": x.kind, "caption": x.caption, "width": x.width, "height": x.height, "source": x.source,
-            "url": signed_lab_url(x.id, "full"), "thumb": signed_lab_url(x.id, "thumb")}
+            "marks": x.marks, "url": signed_lab_url(x.id, "full"), "thumb": signed_lab_url(x.id, "thumb")}
 
 
 def _names(db: Session, subs: list[LabSubmission]) -> tuple[dict[int, str], dict[int, str]]:
@@ -774,10 +774,27 @@ async def add_images(sid: int, kind: str = Query("other"), files: list[UploadFil
     return _detail(db, user, s)
 
 
+class LaneMark(BaseModel):
+    label: str = Field(max_length=40)
+    x: float = Field(ge=0, le=1)
+
+
+class BandMark(BaseModel):
+    label: str = Field(max_length=24)
+    y: float = Field(ge=0, le=1)
+
+
+class MarksIn(BaseModel):
+    """겔 사진 위 레인 이름과 밴드 크기 표시 (사진 크기에 대한 비율)"""
+    lanes: list[LaneMark] = Field(default_factory=list, max_length=40)
+    bands: list[BandMark] = Field(default_factory=list, max_length=8)
+
+
 class ImageIn(BaseModel):
     kind: Literal["gel", "amp", "chart", "photo", "other"] | None = None
     caption: str | None = Field(default=None, max_length=200)
     sort_order: int | None = Field(default=None, ge=0, le=1000)
+    marks: MarksIn | None = None
 
 
 @router.patch("/{sid}/images/{img_id}")
@@ -793,6 +810,11 @@ def edit_image(sid: int, img_id: int, body: ImageIn, user: User = Depends(curren
         im.caption = body.caption.strip() or None
     if body.sort_order is not None:
         im.sort_order = body.sort_order
+    if "marks" in body.model_fields_set:
+        m = body.marks
+        lanes = [{"label": x.label.strip(), "x": round(x.x, 4)} for x in (m.lanes if m else []) if x.label.strip()]
+        bands = [{"label": x.label.strip(), "y": round(x.y, 4)} for x in (m.bands if m else []) if x.label.strip()]
+        im.marks = {"lanes": sorted(lanes, key=lambda v: v["x"]), "bands": bands} if lanes or bands else None
     db.commit()
     return _detail(db, user, s)
 

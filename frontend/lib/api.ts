@@ -1,5 +1,6 @@
 import { reportNetwork } from "./monitor";
 import type {
+  LabImageMarks,
   DailyRecord,
   PlanTarget,
   LabelPhoto,
@@ -566,7 +567,7 @@ export const labApi = {
     if (!res.ok) throw new ApiError(res.status, typeof body.detail === "string" ? body.detail : tr("이미지를 올리지 못했습니다"));
     return body as LabDetail;
   },
-  editImage: (t: string, id: number, imgId: number, b: { kind?: string; caption?: string | null; sort_order?: number }) =>
+  editImage: (t: string, id: number, imgId: number, b: { kind?: string; caption?: string | null; sort_order?: number; marks?: LabImageMarks | null }) =>
     request<LabDetail>(`/api/lab/${id}/images/${imgId}`, json("PATCH", b), t),
   removeImage: (t: string, id: number, imgId: number) => request<LabDetail>(`/api/lab/${id}/images/${imgId}`, { method: "DELETE" }, t),
   /** 성적서 엑셀 여러 개 → 무엇이 들어갈지 미리보기 */
