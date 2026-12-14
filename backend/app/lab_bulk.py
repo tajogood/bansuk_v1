@@ -7,7 +7,9 @@
   그 밖에 처음 보는 이름은 '검사만 농장'으로 새로 등록한다. 부분 일치로 엉뚱한 농장에 붙이지 않는다.
 - 성적서는 기본으로 '입력 완료(발행 결정 대기)'로 넣는다: 검수한 뒤 하나씩 발행한다. --issued 면 발행 상태로.
 - 성적서 결과 칸의 사진만 넣는다 (아래쪽 로고·직인, 테두리 밖에 남은 작업용 사진·글씨는 뺀다).
-- 이미 들어간 성적서(접수번호+검사가 같은 것)는 건너뛴다: 다시 돌려도 두 번 들어가지 않는다.
+- 이미 들어간 성적서(접수번호 또는 원본 파일·시트 + 검사·농장·계사·채취일·결과가 같은 것)는 건너뛴다:
+  다시 돌려도 두 번 들어가지 않는다. 빠졌던 성적서만 들어가고, 같은 접수가 이미 있으면 그 접수에 붙는다.
+- 같은 날 같은 검사가 두 번 나오면: 접수번호가 같으면 한 접수의 계사별 성적서, 다르면 계사별로 접수를 나눈다.
 """
 from __future__ import annotations
 
@@ -47,6 +49,13 @@ def _day(v) -> dt.date | None:
         return dt.date.fromisoformat(str(v)[:10])
     except ValueError:
         return None
+
+
+def _house(x) -> str:
+    """성적서의 계사 (엑셀 항목 dict 또는 저장된 성적서)."""
+    if isinstance(x, dict):
+        return _key(x.get("house_label") or x.get("house"))
+    return _key(x.house_label)
 
 
 def _cut(v, n: int):
@@ -141,11 +150,13 @@ def main(argv: list[str] | None = None) -> int:
                 ck = (kind, _inst_key(name) if kind == "client" else _key(name))
                 key = (ck, str(_day(it.get("requested_on")) or ""), str(_day(it.get("sampled_on")) or ""))
                 raw.setdefault(key, {"kind": kind, "obj": obj, "name": name, "items": []})["items"].append(it)
-            # 같은 검사가 두 번 나오면 (같은 날 다른 계사·계통을 따로 의뢰) 계사별로 접수를 나눈다
+            # 같은 검사가 두 번 나오면 (같은 날 다른 계사·계통을 따로 의뢰):
+            # 접수번호가 같으면 한 접수에서 계사별로 낸 성적서라 그대로 두고, 다르면 계사별로 접수를 나눈다
             groups: OrderedDict = OrderedDict()
             for key, g in raw.items():
                 targets = [_key(x.get("target")) for x in g["items"]]
-                if len(targets) == len(set(targets)):
+                nos = {(x.get("report_no") or "").replace(" ", "") for x in g["items"]}
+                if len(targets) == len(set(targets)) or (len(nos) == 1 and "" not in nos):
                     groups[key] = g
                     continue
                 for x in g["items"]:
@@ -161,16 +172,21 @@ def main(argv: list[str] | None = None) -> int:
                     return x.get(k) if isinstance(x, dict) else getattr(x, k)
                 return sorted((_key(g(x, "sample")), g(x, "result"), str(g(x, "value") or "")) for x in samples)
 
-            def is_dup(it: dict) -> bool:
+            def same_source(it: dict):
+                """같은 접수번호이거나, 같은 원본 파일·시트에서 온 성적서 (나중에 번호를 고친 것도 찾는다)."""
+                from sqlalchemy import and_, or_
+
+                src = and_(LabSubmission.file_name == os.path.basename(it["_file"]), LabSubmission.sheet == it.get("sheet"))
                 q = db.query(LabSubmission).filter(LabSubmission.consultancy_id == c.id)
                 if it.get("report_no"):
-                    q = q.filter(LabSubmission.report_no == it["report_no"])
-                else:
-                    q = q.filter(LabSubmission.report_no.is_(None), LabSubmission.sheet == it.get("sheet"))
-                t, fl, sd = _key(it.get("target")), _key(it.get("farm")), _day(it.get("sampled_on"))
+                    return q.filter(or_(LabSubmission.report_no == it["report_no"], src))
+                return q.filter(or_(and_(LabSubmission.report_no.is_(None), LabSubmission.sheet == it.get("sheet")), src))
+
+            def is_dup(it: dict) -> bool:
+                t, fl, sd, hs = _key(it.get("target")), _key(it.get("farm")), _day(it.get("sampled_on")), _house(it)
                 mine = _sig(it.get("samples", []))
-                for x in q:
-                    if _key(x.target) != t or _key(x.farm_label) != fl or x.sampled_on != sd:
+                for x in same_source(it):
+                    if _key(x.target) != t or _key(x.farm_label) != fl or x.sampled_on != sd or _house(x) != hs:
                         continue
                     if _sig(db.query(LabSample).filter(LabSample.submission_id == x.id).all()) == mine:
                         return True
@@ -183,7 +199,7 @@ def main(argv: list[str] | None = None) -> int:
                 if not it.get("report_no"):
                     continue
                 k = (it["report_no"], _key(it.get("target")))
-                me = (_key(it.get("farm")), str(_day(it.get("sampled_on"))), tuple(_sig(it.get("samples", []))))
+                me = (_key(it.get("farm")), str(_day(it.get("sampled_on"))))  # 같은 농장·같은 날의 다른 계사는 한 접수
                 if k in seen_no and seen_no[k][0] != me:
                     reused.append(f"{it['report_no']} {it.get('target')}: {seen_no[k][1]} / {it.get('sheet')}")
                 seen_no.setdefault(k, (me, it.get("sheet")))
@@ -197,7 +213,7 @@ def main(argv: list[str] | None = None) -> int:
                 todo = []
                 for it in g["items"]:
                     me = (it.get("report_no") or it.get("sheet"), _key(it.get("target")), _key(it.get("farm")),
-                          str(_day(it.get("sampled_on"))), tuple(_sig(it.get("samples", []))))
+                          str(_day(it.get("sampled_on"))), _house(it), tuple(_sig(it.get("samples", []))))
                     if me in accepted or is_dup(it):
                         skipped.append(f"{os.path.basename(it['_file'])} · {it.get('sheet')}")
                     else:
@@ -260,17 +276,38 @@ def main(argv: list[str] | None = None) -> int:
                     n_imgs += sum(len(x.get("images") or []) for x in todo)
                     continue
 
-                o = LabOrder(
-                    consultancy_id=c.id, farm_id=farm.id if farm else None, client_id=client.id if client else None,
-                    house_id=single.id if single else None, house_label=None if single else (", ".join(labels) or None),
-                    received_on=received, sampled_on=smp, age_days=next(iter(ages)) if len(ages) == 1 else None,
-                    samples=[{"kind": "시료", "count": n_samples}] if n_samples else [],
-                    note="예전 성적서 엑셀에서 가져옴: " + ", ".join(sorted({f"{os.path.basename(x['_file'])} · {x.get('sheet')}" for x in todo}))[:1500],
-                    due_on=max(issued) if issued else None, due_manual=bool(issued), requested_by=None,
-                )
-                o.order_no = next_order_no(db, received)
-                db.add(o)
-                db.flush()
+                # 같은 접수가 이미 있으면 (빠졌던 성적서만 다시 넣는 경우) 그 접수에 붙인다
+                nos = {x.get("report_no") for x in todo if x.get("report_no")}
+                o = None
+                if (farm or client) and getattr(obj, "id", None) and nos:
+                    q = (db.query(LabOrder).join(LabSubmission, LabSubmission.order_id == LabOrder.id)
+                         .filter(LabOrder.consultancy_id == c.id, LabOrder.received_on == received, LabOrder.sampled_on == smp,
+                                 LabSubmission.report_no.in_(nos)))
+                    q = q.filter(LabOrder.farm_id == farm.id) if farm else q.filter(LabOrder.client_id == client.id)
+                    o = q.order_by(LabOrder.id).first()
+                if o is not None:
+                    o.note = ((o.note or "") + "\n빠졌던 성적서 추가: " + ", ".join(
+                        f"{os.path.basename(x['_file'])} · {x.get('sheet')}" for x in todo))[:4000]
+                    for lb in labels:
+                        cur = [v.strip() for v in (o.house_label or "").split(",") if v.strip()]
+                        if o.house_id is None and lb not in cur:
+                            o.house_label = ", ".join([*cur, lb])[:120]
+                    if issued and o.due_manual and (o.due_on is None or max(issued) > o.due_on):
+                        o.due_on = max(issued)
+                    n_orders -= 1
+                    print(f"    (이미 있는 접수 {o.order_no}에 붙임)")
+                else:
+                    o = LabOrder(
+                        consultancy_id=c.id, farm_id=farm.id if farm else None, client_id=client.id if client else None,
+                        house_id=single.id if single else None, house_label=None if single else (", ".join(labels) or None),
+                        received_on=received, sampled_on=smp, age_days=next(iter(ages)) if len(ages) == 1 else None,
+                        samples=[{"kind": "시료", "count": n_samples}] if n_samples else [],
+                        note="예전 성적서 엑셀에서 가져옴: " + ", ".join(sorted({f"{os.path.basename(x['_file'])} · {x.get('sheet')}" for x in todo}))[:1500],
+                        due_on=max(issued) if issued else None, due_manual=bool(issued), requested_by=None,
+                    )
+                    o.order_no = next_order_no(db, received)
+                    db.add(o)
+                    db.flush()
                 for x in todo:
                     fpath = x["_file"]
                     if fpath not in file_keys:
