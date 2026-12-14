@@ -212,6 +212,9 @@ def _detail(db: Session, user: User, s: LabSubmission) -> dict:
             if staff and s.farm_id is None else None
         ),
         placed_on=_d(s.placed_on),
+        house_rows=s.house_rows or [],
+        placed_text=s.placed_text,
+        age_text=s.age_text,
         head_count=s.head_count,
         status_note=s.status_note,
         elisa=s.elisa,
@@ -220,7 +223,7 @@ def _detail(db: Session, user: User, s: LabSubmission) -> dict:
         sheet=s.sheet,
         samples=[
             {"id": x.id, "sample": x.sample, "result": x.result, "value": x.value, "control": x.control,
-             "od": x.od, "sp": x.sp, "titer": x.titer, "titer_group": x.titer_group}
+             "od": x.od, "sp": x.sp, "titer": x.titer, "titer_group": x.titer_group, "house": x.house}
             for x in db.query(LabSample).filter(LabSample.submission_id == s.id).order_by(LabSample.sort_order, LabSample.id)
         ],
         images=[_img_dict(x) for x in db.query(LabImage).filter(LabImage.submission_id == s.id).order_by(LabImage.sort_order, LabImage.id)],
@@ -345,6 +348,14 @@ class SampleIn(BaseModel):
     sp: float | None = Field(default=None, ge=-10, le=100)
     titer: int | None = Field(default=None, ge=0, le=10_000_000)
     titer_group: int | None = Field(default=None, ge=0, le=MAX_GROUP)
+    house: str | None = Field(default=None, max_length=60)
+
+
+class HouseRowIn(BaseModel):
+    label: str = Field(default="", max_length=60)
+    house_id: int | None = None
+    placed_on: dt.date | None = None
+    age_days: int | None = Field(default=None, ge=0, le=5000)
 
 
 class ElisaIn(BaseModel):
@@ -389,6 +400,10 @@ class LabIn(BaseModel):
     elisa: ElisaIn | None = None
     samples: list[SampleIn] = Field(default_factory=list, max_length=200)
     sero: list[SeroIn] = Field(default_factory=list, max_length=80)
+    # 계사가 여럿인 성적서 (보내지 않으면 그대로 둔다)
+    house_rows: list[HouseRowIn] | None = Field(default=None, max_length=60)
+    placed_text: str | None = Field(default=None, max_length=300)
+    age_text: str | None = Field(default=None, max_length=200)
 
 
 def _apply(db: Session, s: LabSubmission, body: LabIn) -> None:
@@ -426,6 +441,20 @@ def _apply(db: Session, s: LabSubmission, body: LabIn) -> None:
     if body.issued_on is not None or s.status != "issued":
         s.issued_on = body.issued_on
     s.elisa = body.elisa.model_dump() if body.elisa else None
+    if "house_rows" in body.model_fields_set:
+        rows = []
+        for r in body.house_rows or []:
+            hid = r.house_id
+            if hid is not None:
+                hh = db.get(House, hid)
+                if not hh or not farm or hh.farm_id != farm.id:
+                    hid = None
+            rows.append({"label": r.label.strip(), "house_id": hid, "placed_on": r.placed_on.isoformat() if r.placed_on else None,
+                         "age_days": r.age_days})
+        s.house_rows = rows or None
+    for k in ("placed_text", "age_text"):
+        if k in body.model_fields_set:
+            setattr(s, k, (getattr(body, k) or "").strip() or None)
     # 계군·일령: 계사와 채취일로 찾는다 (직접 적은 일령이 우선)
     s.flock_id = None
     s.age_days = body.age_days
@@ -442,7 +471,8 @@ def _apply(db: Session, s: LabSubmission, body: LabIn) -> None:
     # 시료 줄: PCR은 시료별 판정, ELISA는 시료별 O.D.·S/P·Titer·G (혈청 분포는 sero)
     for i, x in enumerate(body.samples):
         db.add(LabSample(submission_id=s.id, sample=x.sample.strip(), result=x.result, value=(x.value or "").strip() or None,
-                         control=x.control, od=x.od, sp=x.sp, titer=x.titer, titer_group=x.titer_group, sort_order=i))
+                         control=x.control, od=x.od, sp=x.sp, titer=x.titer, titer_group=x.titer_group,
+                         house=(x.house or "").strip() or None, sort_order=i))
     if s.kind == "serology":
         for i, x in enumerate(body.sero):
             counts = list(x.counts)
@@ -849,6 +879,12 @@ def _dups(db: Session, it: dict, farm_id: int | None, house_id: int | None) -> l
     if it.get("report_no"):
         q = db.query(LabSubmission).filter(LabSubmission.report_no == it["report_no"], LabSubmission.farm_id.in_(_mine_ids(db) or [0]))
         return [x for x in q if _bare(x.target) == _bare(it.get("target")) or _bare(x.title) == _bare(it.get("title"))]
+    if it.get("kind") != "serology":
+        # 접수번호 없는 예전 PCR 성적서: 같은 시트 이름·검사·의뢰일
+        q = db.query(LabSubmission).filter(LabSubmission.sheet == it.get("sheet"), LabSubmission.report_no.is_(None),
+                                           LabSubmission.farm_id.in_(_mine_ids(db) or [0]))
+        rq = str(it.get("requested_on") or "")[:10]
+        return [x for x in q if _bare(x.target) == _bare(it.get("target")) and (x.requested_on.isoformat() if x.requested_on else "") == rq]
     if not it.get("sampled_on"):
         return []
     d = it["sampled_on"] if isinstance(it["sampled_on"], dt.date) else dt.date.fromisoformat(str(it["sampled_on"])[:10])
@@ -861,6 +897,20 @@ def _dups(db: Session, it: dict, farm_id: int | None, house_id: int | None) -> l
         same_house = (house_id and x.house_id == house_id) or (hlab and _bare(x.house_label) == hlab)
         if same_farm and same_house:
             out.append(x)
+    return out
+
+
+def house_fields(db: Session, it: dict, farm_id: int | None) -> dict:
+    """성적서의 계사별 줄을 등록된 계사에 맞춰 LabIn 필드로 (가져오기·일괄 가져오기 공용)."""
+    out: dict = {"placed_text": it.get("placed_text"), "age_text": it.get("age_text")}
+    rows = it.get("house_rows") or []
+    if rows:
+        houses = db.query(House).filter(House.farm_id == farm_id).all() if farm_id else []
+        out["house_rows"] = [
+            HouseRowIn(label=r.get("label") or "", house_id=(h.id if (h := _match_house(houses, r.get("label"))) else None),
+                       placed_on=r.get("placed_on"), age_days=r.get("age_days"))
+            for r in rows
+        ]
     return out
 
 
@@ -944,6 +994,7 @@ async def import_preview(files: list[UploadFile] = File(...), user: User = Depen
                 "farm_id": farm.id if farm else None, "house_id": house.id if house else None,
                 "farm_candidates": [{"id": x.id, "name": x.name} for x in cands],
                 "sampled_on": _d(it.get("sampled_on")), "issued_on": _d(it.get("issued_on")), "age_days": it.get("age_days"),
+                "house_rows": it.get("house_rows") or [], "placed_text": it.get("placed_text"), "age_text": it.get("age_text"),
                 "method": it.get("method"), "target": it.get("target"), "disease": it.get("disease"),
                 "samples": len(it.get("samples", [])), "positives": pos, "sero": len(it.get("sero", [])),
                 "antigens": sorted({x["antigen"] for x in it.get("sero", [])}, key=lambda a: list(ANTIGENS).index(a) if a in ANTIGENS else 99),
@@ -1021,6 +1072,7 @@ def import_commit(body: CommitIn, user: User = Depends(current_user), db: Sessio
             elisa=ElisaIn(**el) if el else None,
             samples=[SampleIn(**{k: v for k, v in x.items() if k in SampleIn.model_fields}) for x in it.get("samples", [])],
             sero=[SeroIn(**x) for x in it.get("sero", []) if x.get("antigen") in ANTIGENS],
+            **house_fields(db, it, ci.farm_id),
         )
         s = LabSubmission(created_by=user.id, source="import", file_key=file_keys[fi], file_name=it.get("file_name"),
                           sheet=it.get("sheet"))

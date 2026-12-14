@@ -1,0 +1,334 @@
+"""예전 검사 성적서 엑셀을 한꺼번에 넣는다: 검사 접수를 먼저 만들고, 그 접수에 성적서를 붙인다.
+
+  python -m app.lab_bulk "<폴더 또는 파일>" ... --consultancy 반석 [--dry-run] [--issued]
+
+- 같은 의뢰처 + 같은 의뢰일 + 같은 채취일의 성적서는 한 접수로 묶는다 (한 번 방문해 받아 온 시료).
+- 의뢰처: 등록된 농장과 이름이 같으면(띄어쓰기만 무시) 그 농장. 연구기관(과학원·연구센터·연구소·대학 등)은 기관 의뢰처,
+  그 밖에 처음 보는 이름은 '검사만 농장'으로 새로 등록한다. 부분 일치로 엉뚱한 농장에 붙이지 않는다.
+- 성적서는 기본으로 '입력 완료(발행 결정 대기)'로 넣는다: 검수한 뒤 하나씩 발행한다. --issued 면 발행 상태로.
+- 성적서 결과 칸의 사진만 넣는다 (아래쪽 로고·직인, 테두리 밖에 남은 작업용 사진·글씨는 뺀다).
+- 이미 들어간 성적서(접수번호+검사가 같은 것)는 건너뛴다: 다시 돌려도 두 번 들어가지 않는다.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import os
+import re
+import sys
+from collections import OrderedDict
+
+from .audit import audit
+from .db import SessionLocal
+from .lab_catalog import ANTIGENS
+from .lab_importers.report import parse
+from .models import Consultancy, Farm, House, LabClient, LabImage, LabOrder, LabSubmission, User
+from .security import consultancy_scope
+
+INSTITUTE = re.compile(r"과학원|연구센터|연구소|연구원|대학|검역|시험장|진흥원|센터$")
+
+
+def _key(name: str | None) -> str:
+    return re.sub(r"\s", "", name or "").lower()
+
+
+def _inst_key(name: str) -> str:
+    return _key(re.sub(r"^\s*국립\s*", "", name))
+
+
+def _day(v) -> dt.date | None:
+    if v is None or v == "":
+        return None
+    if isinstance(v, dt.datetime):
+        return v.date()
+    if isinstance(v, dt.date):
+        return v
+    try:
+        return dt.date.fromisoformat(str(v)[:10])
+    except ValueError:
+        return None
+
+
+def _cut(v, n: int):
+    return v[:n] if isinstance(v, str) else v
+
+
+def _files(paths: list[str]) -> list[str]:
+    out = []
+    for p in paths:
+        if os.path.isdir(p):
+            for root, _, names in os.walk(p):
+                out += [os.path.join(root, n) for n in names if n.lower().endswith((".xlsx", ".xlsm")) and not n.startswith("~$")]
+        elif os.path.isfile(p):
+            out.append(p)
+    return sorted(out)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="검사 성적서 엑셀 일괄 넣기 (접수 → 성적서)")
+    ap.add_argument("paths", nargs="+")
+    ap.add_argument("--consultancy", required=True)
+    ap.add_argument("--dry-run", action="store_true", help="넣지 않고 무엇이 들어갈지만 보여 준다")
+    ap.add_argument("--issued", action="store_true", help="발행 상태로 넣는다 (기본: 입력 완료, 검수 후 발행)")
+    ap.add_argument("--year", type=int, help="이 해의 성적서만 (접수번호 BS26 → 2026, 없으면 발행일·의뢰일의 해)")
+    a = ap.parse_args(argv)
+
+    from .routers.lab import LabIn, SampleIn, SeroIn, _apply, house_fields
+    from .routers.lab_desk import next_order_no
+    from .storage import save_lab_file, save_lab_image
+
+    db = SessionLocal()
+    try:
+        cons = db.query(Consultancy).filter(Consultancy.name.contains(a.consultancy)).all()
+        if len(cons) != 1:
+            print(f"컨설팅사를 하나로 찾지 못했습니다: {a.consultancy} ({len(cons)}곳)")
+            return 2
+        c = cons[0]
+        admin = (db.query(User).filter(User.consultancy_id == c.id, User.role == "admin", User.active.is_(True))
+                 .order_by(User.id).first())
+        files = _files(a.paths)
+        if not files:
+            print("엑셀 파일이 없습니다")
+            return 2
+
+        # 1) 읽기
+        items: list[dict] = []
+        for f in files:
+            try:
+                parsed = parse(f)
+            except Exception as e:  # noqa: BLE001
+                print(f"  ✕ 읽지 못함: {os.path.basename(f)} ({e})")
+                continue
+            for it in parsed:
+                it["_file"] = f
+                items.append(it)
+        print(f"▶ 파일 {len(files)}개, 성적서 {len(items)}장")
+        if a.year:
+            def year_of(it: dict) -> int | None:
+                m = re.match(r"^[A-Za-z]*(\d{2})-", it.get("report_no") or "")
+                if m:
+                    return 2000 + int(m.group(1))
+                d = _day(it.get("issued_on")) or _day(it.get("requested_on")) or _day(it.get("sampled_on"))
+                return d.year if d else None
+            other = [it for it in items if year_of(it) != a.year]
+            items = [it for it in items if year_of(it) == a.year]
+            print(f"▶ {a.year}년 성적서 {len(items)}장만 (다른 해 {len(other)}장은 파일에 남아 있던 예전 시트라 뺌)")
+
+        with consultancy_scope(c.id):
+            farms = db.query(Farm).filter(Farm.consultancy_id == c.id).all()
+            by_name = {_key(x.name): x for x in farms}
+            clients = db.query(LabClient).filter(LabClient.consultancy_id == c.id).all()
+            by_client: dict[str, LabClient] = {}
+            for cl in clients:
+                for n in [cl.name, *(cl.aliases or [])]:
+                    by_client[_inst_key(n)] = cl
+            made_farms: list[str] = []
+            made_clients: list[str] = []
+
+            def who(label: str | None) -> tuple[str, object | None, str]:
+                """('farm'|'client', 객체 또는 None(새로 만들 것), 표시 이름)"""
+                name = (label or "").strip() or "(의뢰처 없음)"
+                if _key(name) in by_name:
+                    return "farm", by_name[_key(name)], name
+                if INSTITUTE.search(name):
+                    return "client", by_client.get(_inst_key(name)), name
+                return "farm", None, name
+
+            # 2) 접수로 묶기
+            raw: OrderedDict = OrderedDict()
+            for it in items:
+                kind, obj, name = who(it.get("farm"))
+                ck = (kind, _inst_key(name) if kind == "client" else _key(name))
+                key = (ck, str(_day(it.get("requested_on")) or ""), str(_day(it.get("sampled_on")) or ""))
+                raw.setdefault(key, {"kind": kind, "obj": obj, "name": name, "items": []})["items"].append(it)
+            # 같은 검사가 두 번 나오면 (같은 날 다른 계사·계통을 따로 의뢰) 계사별로 접수를 나눈다
+            groups: OrderedDict = OrderedDict()
+            for key, g in raw.items():
+                targets = [_key(x.get("target")) for x in g["items"]]
+                if len(targets) == len(set(targets)):
+                    groups[key] = g
+                    continue
+                for x in g["items"]:
+                    sub = (*key, _key(x.get("house")))
+                    groups.setdefault(sub, {**g, "items": []})["items"].append(x)
+            print(f"▶ 접수 {len(groups)}건으로 묶음")
+
+            # 이미 있는 성적서: 접수번호·검사만이 아니라 농장·채취일·시료 결과까지 같아야 같은 것 (번호를 다시 쓴 성적서가 있다)
+            from .models import LabSample
+
+            def _sig(samples) -> list:
+                def g(x, k):
+                    return x.get(k) if isinstance(x, dict) else getattr(x, k)
+                return sorted((_key(g(x, "sample")), g(x, "result"), str(g(x, "value") or "")) for x in samples)
+
+            def is_dup(it: dict) -> bool:
+                q = db.query(LabSubmission).filter(LabSubmission.consultancy_id == c.id)
+                if it.get("report_no"):
+                    q = q.filter(LabSubmission.report_no == it["report_no"])
+                else:
+                    q = q.filter(LabSubmission.report_no.is_(None), LabSubmission.sheet == it.get("sheet"))
+                t, fl, sd = _key(it.get("target")), _key(it.get("farm")), _day(it.get("sampled_on"))
+                mine = _sig(it.get("samples", []))
+                for x in q:
+                    if _key(x.target) != t or _key(x.farm_label) != fl or x.sampled_on != sd:
+                        continue
+                    if _sig(db.query(LabSample).filter(LabSample.submission_id == x.id).all()) == mine:
+                        return True
+                return False
+
+            # 같은 접수번호를 다른 성적서에 다시 쓴 경우 (검수 때 확인)
+            seen_no: dict = {}
+            reused: list[str] = []
+            for it in items:
+                if not it.get("report_no"):
+                    continue
+                k = (it["report_no"], _key(it.get("target")))
+                me = (_key(it.get("farm")), str(_day(it.get("sampled_on"))), tuple(_sig(it.get("samples", []))))
+                if k in seen_no and seen_no[k][0] != me:
+                    reused.append(f"{it['report_no']} {it.get('target')}: {seen_no[k][1]} / {it.get('sheet')}")
+                seen_no.setdefault(k, (me, it.get("sheet")))
+
+            status = "issued" if a.issued else "ready"
+            skipped: list[str] = []
+            accepted: set = set()
+            file_keys: dict[str, str] = {}
+            n_orders = n_subs = n_imgs = n_skip = 0
+            for g in groups.values():
+                todo = []
+                for it in g["items"]:
+                    me = (it.get("report_no") or it.get("sheet"), _key(it.get("target")), _key(it.get("farm")),
+                          str(_day(it.get("sampled_on"))), tuple(_sig(it.get("samples", []))))
+                    if me in accepted or is_dup(it):
+                        skipped.append(f"{os.path.basename(it['_file'])} · {it.get('sheet')}")
+                    else:
+                        accepted.add(me)
+                        todo.append(it)
+                n_skip += len(g["items"]) - len(todo)
+                if not todo:
+                    continue
+                # 의뢰처 준비 (없으면 새로)
+                obj = g["obj"]
+                if obj is None:
+                    if g["kind"] == "client":
+                        obj = by_client.get(_inst_key(g["name"]))
+                        if obj is None:
+                            obj = LabClient(consultancy_id=c.id, name=g["name"], kind="institute", aliases=[])
+                            if not a.dry_run:
+                                db.add(obj)
+                                db.flush()
+                            by_client[_inst_key(g["name"])] = obj
+                            made_clients.append(g["name"])
+                    else:
+                        obj = by_name.get(_key(g["name"]))
+                        if obj is None:
+                            obj = Farm(name=g["name"], consultancy_id=c.id, contract_type="test_only")
+                            if not a.dry_run:
+                                db.add(obj)
+                                db.flush()
+                            by_name[_key(g["name"])] = obj
+                            made_farms.append(g["name"])
+                    g["obj"] = obj
+                elif g["kind"] == "client" and g["name"] != obj.name and g["name"] not in (obj.aliases or []):
+                    obj.aliases = [*(obj.aliases or []), g["name"]]  # 다르게 적힌 이름도 기억
+                farm = obj if isinstance(obj, Farm) else None
+                client = obj if isinstance(obj, LabClient) else None
+                houses = db.query(House).filter(House.farm_id == farm.id).all() if farm and farm.id else []
+
+                first = todo[0]
+                req = _day(first.get("requested_on"))
+                smp = _day(first.get("sampled_on"))
+                issued = [d for d in (_day(x.get("issued_on")) for x in todo) if d]
+                received = req or smp or (min(issued) if issued else dt.date.today())
+                labels = []
+                for x in todo:
+                    for lb in [r["label"] for r in (x.get("house_rows") or []) if r.get("label")] or [x.get("house")]:
+                        if lb and lb not in labels:
+                            labels.append(lb)
+                ages = {x.get("age_days") for x in todo if x.get("age_days") is not None}
+                n_samples = max((sum(1 for s in x.get("samples", []) if not s.get("control")) for x in todo), default=0)
+                single = None
+                if len(labels) == 1 and houses:
+                    from .routers.lab import _match_house
+
+                    single = _match_house(houses, labels[0])
+                tests = ", ".join(x.get("target") or x.get("title") or "?" for x in todo)
+                print(f"  · {received} {g['name']}{' ' + ', '.join(labels) if labels else ''} — {tests}"
+                      f"{' (새 의뢰처)' if (g['name'] in made_farms or g['name'] in made_clients) else ''}")
+                n_orders += 1
+                n_subs += len(todo)
+                if a.dry_run:
+                    n_imgs += sum(len(x.get("images") or []) for x in todo)
+                    continue
+
+                o = LabOrder(
+                    consultancy_id=c.id, farm_id=farm.id if farm else None, client_id=client.id if client else None,
+                    house_id=single.id if single else None, house_label=None if single else (", ".join(labels) or None),
+                    received_on=received, sampled_on=smp, age_days=next(iter(ages)) if len(ages) == 1 else None,
+                    samples=[{"kind": "시료", "count": n_samples}] if n_samples else [],
+                    note="예전 성적서 엑셀에서 가져옴: " + ", ".join(sorted({f"{os.path.basename(x['_file'])} · {x.get('sheet')}" for x in todo}))[:1500],
+                    due_on=max(issued) if issued else None, due_manual=bool(issued), requested_by=None,
+                )
+                o.order_no = next_order_no(db, received)
+                db.add(o)
+                db.flush()
+                for x in todo:
+                    fpath = x["_file"]
+                    if fpath not in file_keys:
+                        with open(fpath, "rb") as fh:
+                            file_keys[fpath] = save_lab_file(os.path.basename(fpath), fh.read())
+                    el = x.get("elisa")
+                    body = LabIn(
+                        kind=x.get("kind") or "other", farm_id=farm.id if farm else None, client_id=client.id if client else None,
+                        house_id=single.id if single else None, report_no=_cut(x.get("report_no"), 40), requester=_cut(x.get("requester"), 60),
+                        requested_on=_day(x.get("requested_on")), sampled_on=_day(x.get("sampled_on")), issued_on=_day(x.get("issued_on")),
+                        age_days=x.get("age_days"), method=_cut(x.get("method"), 60), target=_cut(x.get("target"), 120), disease=x.get("disease"),
+                        opinion=_cut(x.get("opinion"), 2000), title=_cut(x.get("title"), 120), form=x.get("form"), placed_on=_day(x.get("placed_on")),
+                        head_count=x.get("head_count"), status_note=_cut(x.get("status_note"), 500),
+                        farm_label=_cut(x.get("farm_label") or x.get("farm"), 120), house_label=_cut(x.get("house_label") or x.get("house"), 120),
+                        elisa=el or None,
+                        samples=[SampleIn(**{k: (_cut(v, {"sample": 120, "value": 40, "house": 60}.get(k, 999)) if isinstance(v, str) else v)
+                                           for k, v in s.items() if k in SampleIn.model_fields}) for s in x.get("samples", [])],
+                        sero=[SeroIn(**s) for s in x.get("sero", []) if s.get("antigen") in ANTIGENS],
+                        **house_fields(db, x, farm.id if farm else None),
+                    )
+                    s = LabSubmission(created_by=admin.id if admin else None, source="import", order_id=o.id,
+                                      file_key=file_keys[fpath], file_name=os.path.basename(fpath), sheet=x.get("sheet"))
+                    db.add(s)
+                    _apply(db, s, body)
+                    s.status = status
+                    s.due_on = s.issued_on
+                    if status == "ready":
+                        s.issued_on = _day(x.get("issued_on"))  # 원래 발행일은 남겨 둔다 (발행할 때 그대로 쓰인다)
+                    db.flush()
+                    for j, im in enumerate(x.get("images") or []):
+                        try:
+                            meta = save_lab_image(s.id, im["data"])
+                        except ValueError:
+                            continue
+                        db.add(LabImage(submission_id=s.id, kind=im.get("kind") or "other", source="import", sort_order=j, **meta))
+                        n_imgs += 1
+            if not a.dry_run:
+                audit(db, None, "lab_imported", detail={"orders": n_orders, "reports": n_subs, "by": "cli"})
+                db.commit()
+        print(f"▶ {'(시험) ' if a.dry_run else ''}접수 {n_orders}건, 성적서 {n_subs}장, 사진 {n_imgs}장"
+              f"{', 이미 있어 건너뜀 ' + str(n_skip) + '장' if n_skip else ''}")
+        if made_farms:
+            print(f"▶ 새로 등록한 검사만 농장 {len(made_farms)}곳: {', '.join(made_farms)}")
+        if made_clients:
+            print(f"▶ 새로 등록한 기관 의뢰처 {len(made_clients)}곳: {', '.join(made_clients)}")
+        if len(skipped) <= 20:
+            for sk in skipped:
+                print(f"  - 건너뜀 (같은 내용이 이미 있음): {sk}")
+        for r in reused:
+            print(f"  ! 접수번호 중복 (내용이 다른 성적서에 같은 번호): {r}")
+        warn = [(os.path.basename(x["_file"]), x.get("sheet"), w) for x in items for w in x.get("warnings", [])
+                if w in ("houses_unmatched", "no_report_no")]
+        for f, sh, w in warn:
+            print(f"  ! 확인 필요: {f} · {sh} — {'계사·입추일·일령 짝이 맞지 않아 원문 그대로 둠' if w == 'houses_unmatched' else '접수번호 없음'}")
+        return 0
+    finally:
+        db.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

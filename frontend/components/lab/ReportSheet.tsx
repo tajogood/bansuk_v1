@@ -7,7 +7,7 @@ import { Tip } from "@/components/help/Help";
 import { DISEASES, label } from "@/lib/cases";
 import { useT } from "@/lib/i18n";
 import { IMAGE_KINDS, MAX_GROUP, antigenName, countsOf, elisaStats, formName, resultName } from "@/lib/lab";
-import type { LabDetail, LabImageItem, LabSampleRow, SeroRow } from "@/lib/types";
+import type { LabDetail, LabHouseRow, LabImageItem, LabSampleRow, SeroRow } from "@/lib/types";
 
 const fmtD = (d: string | null | undefined) => (d ? d.replaceAll("-", ".") + "." : "—");
 
@@ -163,6 +163,7 @@ function SampleResult({ rows, ct }: { rows: LabSampleRow[]; ct: boolean }) {
             <td>
               {s.sample}
               {s.control && <small className="lr-ctrl">{t("대조")}</small>}
+              {s.house && !s.sample.replace(/\s/g, "").startsWith(s.house.replace(/\s/g, "")) && <small className="lr-ctrl">{s.house}</small>}
             </td>
             {ct && <td className="num">{s.value ?? "—"}</td>}
             <td>
@@ -256,17 +257,39 @@ function SeroTableView({ rows }: { rows: SeroRow[] }) {
   );
 }
 
+/** 계사가 여럿인 성적서: 같은 값의 계사를 묶어 '4,6동 : 2024.09.09' 줄로 */
+function byHouse(rows: LabHouseRow[], field: "placed_on" | "age_days", fmt: (v: string | number) => string): string | null {
+  const groups: { labels: string[]; v: string | number }[] = [];
+  for (const r of rows) {
+    const v = r[field];
+    if (v === null || v === undefined) continue;
+    const g = groups.find((x) => x.v === v);
+    if (g) g.labels.push(r.label);
+    else groups.push({ labels: [r.label], v });
+  }
+  if (!groups.length) return null;
+  if (groups.length === 1 && rows.length > 1) return `${groups[0].labels.join(", ")} : ${fmt(groups[0].v)}`;
+  return groups.map((g) => (g.labels.filter(Boolean).length ? `${g.labels.join(", ")} : ${fmt(g.v)}` : fmt(g.v))).join("\n");
+}
+
 export default function ReportSheet({ d }: { d: LabDetail }) {
   const t = useT();
+  const rows = d.house_rows ?? [];
+  const multi = rows.length > 1;
+  // 계사별 값이 있으면 그것, 짝을 못 맞춘 성적서는 원문 그대로
+  const placedShown = multi ? byHouse(rows, "placed_on", (v) => fmtD(String(v)) ?? String(v)) ?? d.placed_text ?? null
+    : d.placed_on ? fmtD(d.placed_on) : d.placed_text ?? null;
+  const ageShown = multi ? byHouse(rows, "age_days", (v) => t("{d}일령", { d: v })) ?? d.age_text ?? null
+    : d.age_days != null ? t("{d}일령", { d: d.age_days }) : d.age_text ?? null;
   const form = d.form ?? (d.kind === "serology" ? "sero_table" : d.samples.some((s) => s.value && /^\d/.test(s.value)) ? "qpcr" : "gel");
   const farm = d.farm_label || d.farm || d.client || "";
   const house = d.house_label || d.house;
   const isClient = !d.farm_id && !!d.client;
   const cells: [string, string | number | null | undefined, string?][] = [
     [t("접수번호"), d.report_no], [t("발행일자"), d.issued_on ? fmtD(d.issued_on) : t("발행 전")],
-    [t("의뢰자"), d.requester], [t("입추일"), fmtD(d.placed_on)],
+    [t("의뢰자"), d.requester], [t("입추일"), placedShown],
     [isClient ? t("의뢰처") : t("농장명"), farm, d.farm_label && d.farm && d.farm_label !== d.farm ? t("등록 농장: {f}", { f: d.farm }) : undefined],
-    [t("일령"), d.age_days != null ? t("{d}일령", { d: d.age_days }) : null],
+    [t("일령"), ageShown],
     [isClient ? t("시료 출처") : t("계사명"), house, d.house_label && d.house && d.house_label !== d.house ? t("등록 계사: {h}", { h: d.house }) : undefined],
     [t("사육두수"), d.head_count != null ? d.head_count.toLocaleString() : null],
     [t("의뢰일"), fmtD(d.requested_on)], [t("시료채취일"), fmtD(d.sampled_on)],
@@ -283,7 +306,7 @@ export default function ReportSheet({ d }: { d: LabDetail }) {
         {cells.map(([k, v, sub]) => (
           <div key={k}>
             <dt>{k}</dt>
-            <dd>
+            <dd className={typeof v === "string" && v.includes("\n") ? "lr-lines" : undefined}>
               {v === null || v === undefined || v === "" ? "—" : v}
               {sub && <small>{sub}</small>}
             </dd>

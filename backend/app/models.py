@@ -870,7 +870,11 @@ class LabSubmission(Base):
     opinion: Mapped[str | None] = mapped_column(Text)  # 검사소견
     title: Mapped[str | None] = mapped_column(String(120))  # 성적서 제목 (예: AIV qPCR, MS ELISA 검사 결과서)
     form: Mapped[str | None] = mapped_column(String(12))  # 화면 양식: elisa | gel | qpcr | sero_table | other
-    placed_on: Mapped[dt.date | None] = mapped_column(Date)  # 입추일 (성적서 표기)
+    placed_on: Mapped[dt.date | None] = mapped_column(Date)  # 입추일 (성적서 표기, 계사가 여럿이면 모두 같을 때만)
+    # 계사가 여럿인 성적서: [{"label": "4동", "house_id": 12, "placed_on": "2024-09-09", "age_days": 276}, …]
+    house_rows: Mapped[list | None] = mapped_column(JSON)
+    placed_text: Mapped[str | None] = mapped_column(String(300))  # 성적서에 적힌 입추일 원문 (여러 줄 그대로)
+    age_text: Mapped[str | None] = mapped_column(String(200))  # 일령 원문
     head_count: Mapped[int | None] = mapped_column(Integer)  # 사육두수
     status_note: Mapped[str | None] = mapped_column(String(500))  # 현황
     farm_label: Mapped[str | None] = mapped_column(String(120))  # 성적서에 적힌 농장명 그대로
@@ -978,6 +982,7 @@ class LabSample(Base):
     sp: Mapped[float | None] = mapped_column(Float)  # ELISA S/P ratio
     titer: Mapped[int | None] = mapped_column(Integer)  # ELISA Titer
     titer_group: Mapped[int | None] = mapped_column(Integer)  # ELISA G (역가군)
+    house: Mapped[str | None] = mapped_column(String(60))  # 이 시료의 계사 (여러 계사 성적서에서)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
 
 

@@ -512,7 +512,9 @@ export type LabResultValue = "positive" | "negative" | "suspect" | "na";
 export type LabSampleRow = {
   id?: number; sample: string; result: LabResultValue; value?: string | null; control: boolean;
   od?: number | null; sp?: number | null; titer?: number | null; titer_group?: number | null;
+  house?: string | null;
 };
+export type LabHouseRow = { label: string; house_id?: number | null; placed_on: string | null; age_days: number | null };
 export type LabForm = "elisa" | "gel" | "qpcr" | "sero_table" | "other";
 export type ElisaSpec = { cutoff_sp: number | null; cutoff_titer: number | null; op: ">" | ">="; ranges: (number | null)[][] };
 export type LabImageItem = { id: number; kind: "gel" | "amp" | "chart" | "photo" | "other"; caption: string | null; width: number | null; height: number | null; source: string; url: string; thumb: string };
@@ -565,6 +567,9 @@ export type LabDetail = LabBrief & {
   order?: { id: number; order_no: string | null; received_on: string | null; species: string | null; samples: { kind: string; count: number | null }[]; note: string | null } | null;
   epi?: LabEpi | null;
   placed_on: string | null;
+  house_rows?: LabHouseRow[];
+  placed_text?: string | null;
+  age_text?: string | null;
   head_count: number | null;
   status_note: string | null;
   elisa: ElisaSpec | null;
@@ -603,6 +608,9 @@ export type LabIn = {
   elisa?: ElisaSpec | null;
   samples: LabSampleRow[];
   sero: SeroRow[];
+  house_rows?: LabHouseRow[];
+  placed_text?: string | null;
+  age_text?: string | null;
 };
 export type LabPreviewItem = {
   index: number; file: string; sheet: string | null; title: string | null; form: LabForm | null; kind: LabKind; report_no: string | null;

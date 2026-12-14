@@ -491,6 +491,7 @@ function LabEdit({ session, id, caseId, farmId }: { session: Session; id: number
             report_no: d.report_no, requester: d.requester, requested_on: d.requested_on, sampled_on: d.sampled_on, age_days: d.age_days,
             method: d.method, target: d.target, disease: d.disease, opinion: d.opinion, title: d.title, issued_on: d.issued_on,
             placed_on: d.placed_on, head_count: d.head_count, status_note: d.status_note, farm_label: d.farm_label, house_label: d.house_label,
+            house_rows: d.house_rows, placed_text: d.placed_text, age_text: d.age_text,
             elisa: d.elisa ?? (fresh && firstForm === "elisa" ? { ...DEFAULT_ELISA, ranges: DEFAULT_ELISA.ranges.map((r) => [...r]) } : null),
             samples: fresh ? (firstForm === "elisa" ? Array.from({ length: 8 }, (_, i) => ({ sample: String(i + 1), result: "na" as const, control: false }))
               : firstForm === "sero_table" ? [] : PCR_DEFAULT.map((x) => ({ ...x, sample: tr(x.sample) }))) : d.samples,

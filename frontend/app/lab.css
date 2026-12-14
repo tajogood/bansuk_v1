@@ -747,3 +747,4 @@ html[data-theme="dark"] .lr-sero tr.is-back td, html[data-theme="dark"] .lr-sero
 .lb-epi-state.is-off { background: var(--st-missing-soft, #eef1f5); color: var(--st-missing, #64748b); }
 .lb-epi-state.is-none { background: var(--st-observe-soft, #fdf4d7); color: var(--st-observe, #a16207); }
 .lb-epi-state small { font-weight: 400; }
+.lr-grid dd.lr-lines { white-space: pre-line; line-height: 1.5; }

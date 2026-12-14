@@ -21,11 +21,12 @@ import re
 from typing import Any
 
 from ..lab_catalog import ANTIGEN_ALIASES, RESULTS
+from .houses import sample_house, split_houses
 
 LABELS = {
     "접수번호": "report_no", "발행일자": "issued_on", "발행일": "issued_on", "의뢰자": "requester", "농장명": "farm",
     "계사명": "house", "계사": "house", "입추일": "placed_on", "일령": "age", "의뢰일": "requested_on",
-    "시료채취일": "sampled_on", "채혈일": "sampled_on", "채취일": "sampled_on", "사육두수": "head_count", "현황": "status_note",
+    "시료채취일": "sampled_on", "채혈일": "sampled_on", "채취일": "sampled_on", "사육두수": "head_count", "사육수수": "head_count", "현황": "status_note",
     "검사방법": "method", "검사질병": "target", "검사내역": "target", "검사항목": "target", "검사소견": "opinion", "소견": "opinion",
     "검사결과": "_result",
 }
@@ -135,9 +136,12 @@ def qual(v: Any) -> tuple[str, str | None]:
 
 
 class Grid:
-    def __init__(self, cells: dict[tuple[int, int], Any], max_row: int, max_col: int):
+    edge: int | None = None
+
+    def __init__(self, cells: dict[tuple[int, int], Any], max_row: int, max_col: int, spans: dict | None = None):
         self.c = cells
         self.max_row, self.max_col = max_row, max_col
+        self.spans = spans or {}  # 병합 칸: (첫 행, 첫 열) → 마지막 행
 
     def v(self, r: int, c: int):
         return self.c.get((r, c))
@@ -163,6 +167,24 @@ def value_right(g: Grid, r: int, c: int):
     return None
 
 
+# 여러 계사를 적는 칸: 이름 칸이 여러 행으로 병합돼 있으면 그 행들의 값을 모두 모은다 (줄바꿈으로 잇는다)
+MULTI_KEYS = {"house", "placed_on", "age"}
+
+
+def _multi_value(g: Grid, r: int, c: int):
+    last = g.spans.get((r, c), r)
+    vals = []
+    for rr in range(r, last + 1):
+        v = value_right(g, rr, c)
+        if v is not None and not (isinstance(v, str) and not v.strip()):
+            if isinstance(v, dt.datetime):
+                v = v.date()
+            vals.append(v.isoformat() if isinstance(v, dt.date) else v)
+    if not vals:
+        return None
+    return vals[0] if len(vals) == 1 and not isinstance(vals[0], str) else "\n".join(str(x) for x in vals)
+
+
 def parse_sheet(g: Grid, sheet: str, images: list[dict]) -> dict | None:
     head: dict[str, Any] = {}
     label_rows: dict[str, int] = {}
@@ -170,11 +192,14 @@ def parse_sheet(g: Grid, sheet: str, images: list[dict]) -> dict | None:
         k = label_key(v)
         if not k or k in head or k == "_result":
             continue
-        head[k] = value_right(g, r, c)
+        head[k] = _multi_value(g, r, c) if k in MULTI_KEYS else value_right(g, r, c)
         label_rows[k] = r
-    if not head.get("report_no"):
-        return None
     warnings: list[str] = []
+    if not head.get("report_no"):
+        # 접수번호 칸이 없는 예전 양식(2021년 등): 머리 칸이 충분히 있으면 성적서로 본다
+        if len({"farm", "house", "method", "target", "requested_on", "sampled_on", "age", "placed_on"} & set(head)) < 4:
+            return None
+        warnings.append("no_report_no")
 
     title = None
     for r in range(1, min(4, g.max_row) + 1):
@@ -186,17 +211,40 @@ def parse_sheet(g: Grid, sheet: str, images: list[dict]) -> dict | None:
             break
 
     out: dict[str, Any] = {
-        "sheet": sheet, "title": title, "report_no": re.sub(r"\s*-\s*", "-", str(head["report_no"]).strip()),
+        "sheet": sheet, "title": title,
+        "report_no": re.sub(r"\s*-\s*", "-", str(head["report_no"]).strip()) if head.get("report_no") else None,
         "requester": tidy(head.get("requester")), "farm": tidy(head.get("farm")), "house": tidy(head.get("house")),
         "method": tidy(head.get("method")), "target": tidy(head.get("target")), "opinion": tidy(head.get("opinion")),
         "status_note": tidy(head.get("status_note")), "head_count": to_int(head.get("head_count")),
         "age_days": to_int(head.get("age")),
     }
     out["farm_label"], out["house_label"] = out["farm"], out["house"]
-    for k in DATE_KEYS:
+    for k in DATE_KEYS - {"placed_on"}:
         out[k] = to_date(head.get(k))
         if head.get(k) and not out[k]:
             warnings.append(f"{k}:{head.get(k)}")
+    # 계사별 입추일·일령 (여러 줄이어도 모두). 원문도 그대로 남긴다.
+    placed_raw, age_raw = head.get("placed_on"), head.get("age")
+    if isinstance(placed_raw, dt.datetime):
+        placed_raw = placed_raw.date()
+    if isinstance(placed_raw, dt.date):
+        placed_raw = placed_raw.isoformat()
+    out["placed_text"] = str(placed_raw).strip() if placed_raw not in (None, "") else None
+    out["age_text"] = str(age_raw).strip() if age_raw not in (None, "") else None
+    rows, ok = split_houses(head.get("house") and str(head.get("house")), out["placed_text"], out["age_text"])
+    real = [r for r in rows if r["label"] or r["placed_on"] or r["age_days"] is not None]
+    out["house_rows"] = real if len(real) > 1 or (real and not ok) else []
+    if not ok:
+        warnings.append("houses_unmatched")
+    placed_set = {r["placed_on"] for r in real if r["placed_on"]}
+    age_set = {r["age_days"] for r in real if r["age_days"] is not None}
+    # 짝이 안 맞으면 대표값을 정하지 않는다 (원문 placed_text·age_text를 그대로 보여 준다)
+    out["placed_on"] = dt.date.fromisoformat(next(iter(placed_set))) if len(placed_set) == 1 and ok else None
+    out["age_days"] = ((next(iter(age_set)) if len(age_set) == 1 else None) if real else to_int(age_raw)) if ok else None
+    if out["placed_text"] and not placed_set:
+        warnings.append(f"placed_on:{out['placed_text']}")
+    if len(real) > 1:
+        out["house"] = out["house_label"] = out["house"] or ", ".join(r["label"] for r in real if r["label"]) or None
 
     # ---------- ELISA 시료표 ----------
     samples: list[dict] = []
@@ -207,6 +255,7 @@ def parse_sheet(g: Grid, sheet: str, images: list[dict]) -> dict | None:
             elisa_hdr = r
             break
     form = None
+    table_edge = None
     if elisa_hdr:
         form = "elisa"
         cols: dict[str, int] = {}
@@ -294,14 +343,19 @@ def parse_sheet(g: Grid, sheet: str, images: list[dict]) -> dict | None:
                     if after:
                         pairs.append((sc, min(after)))
                 is_ct = any(norm(v).lower().startswith("ct") for _, v in row)
+                table_edge = max(c for c, _ in row)
                 form = "qpcr" if is_ct else "gel"
                 break
         if hdr:
+            starts = sorted(sc for sc, _ in pairs)
             for sc, rc in pairs:
+                nxt = next((x for x in starts if x > sc), (table_edge or rc) + 1)
                 r = hdr + 1
                 blank = 0
                 while r <= g.max_row and blank < 2:
                     name, res = g.v(r, sc), g.v(r, rc)
+                    if res in (None, ""):  # 병합이 어긋나 결과가 옆 칸에 들어간 줄
+                        res = next((g.v(r, cc) for cc in range(rc + 1, nxt) if g.v(r, cc) not in (None, "") and norm(g.v(r, cc)).lower() != "no."), None)
                     if any(label_key(v) for _, v in g.row(r)):
                         break
                     if name in (None, "") and res in (None, ""):
@@ -316,27 +370,109 @@ def parse_sheet(g: Grid, sheet: str, images: list[dict]) -> dict | None:
         else:
             form = "other"
             warnings.append("no_table")
+        if form == "gel" and re.search(r"real\s*-?\s*time|q\s*-?\s*pcr", f"{out.get('method') or ''} {title or ''}", re.I):
+            form = "qpcr"  # 실시간 PCR (결과 칸에 Ct 값)
         out["kind"] = "pcr" if form in ("gel", "qpcr") else "other"
         out["elisa"] = None
 
     out["form"] = form
+    if out.get("house_rows"):
+        for x in samples:
+            if not x.get("control"):
+                x["house"] = sample_house(x["sample"], out["house_rows"])
     out["samples"] = samples
     out["sero"] = sero
     out["disease"] = guess_disease(out["target"], title)
     kind_img = {"qpcr": "amp", "gel": "gel", "elisa": "chart"}.get(form or "", "other")
-    out["images"] = [{**im, "kind": kind_img} for im in images]
+    # 성적서 결과 칸('검사결과' ~ '검사소견') 안의 사진만: 아래쪽 로고·직인, 테두리 밖 작업용 사진은 뺀다
+    top = min((r for (r, c), v in g.c.items() if norm(v) == "검사결과"), default=None)
+    bottom = label_rows.get("opinion")
+    edge = getattr(g, "edge", None) or (table_edge + 1 if table_edge else None)
+    kept = []
+    for im in images:
+        r, c = im.get("row") or 0, im.get("col") or 0
+        if top and r < top:
+            continue
+        if bottom and r >= bottom:
+            continue
+        if edge and c > edge:
+            continue
+        kept.append({"data": im["data"], "row": r, "kind": kind_img})
+    if len(kept) < len(images):
+        out["images_skipped"] = len(images) - len(kept)
+    out["images"] = kept
     out["warnings"] = warnings
     return out
+
+
+def shown_number(v: Any, fmt: str | None) -> Any:
+    """숫자에 글자가 붙은 표시 형식(예: \\ "BS26 - PCR - "0000 → 'BS26 - PCR - 0049')을 엑셀 화면처럼 바꾼다."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not fmt or ('"' not in fmt and "\\" not in fmt):
+        return v
+    if isinstance(v, float) and not v.is_integer():
+        return v
+    n = int(v)
+    sec = fmt.split(";")[0]
+    out, i, used = [], 0, False
+    while i < len(sec):
+        ch = sec[i]
+        if ch == '"':
+            j = sec.find('"', i + 1)
+            j = len(sec) if j < 0 else j
+            out.append(sec[i + 1:j])
+            i = j + 1
+        elif ch == "\\" and i + 1 < len(sec):
+            out.append(sec[i + 1])
+            i += 2
+        elif ch in "0#":
+            j = i
+            while j < len(sec) and sec[j] in "0#,":
+                j += 1
+            width = sec[i:j].count("0")
+            out.append("" if used else str(n).zfill(width))
+            used = True
+            i = j
+        elif ch in "_*":  # 칸 맞춤 기호
+            i += 2
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out).strip() if used else v
 
 
 def _openpyxl_grid(ws) -> Grid:
     cells = {}
     for row in ws.iter_rows():
         for cell in row:
-            v = cell.value
+            v = shown_number(cell.value, cell.number_format)
             if v is not None and not (isinstance(v, str) and not v.strip()):
                 cells[(cell.row, cell.column)] = v
-    return Grid(cells, ws.max_row, ws.max_column)
+    spans = {}
+    merged = getattr(ws, "merged_cells", None)
+    for m in (merged.ranges if merged is not None else []):
+        if m.max_row > m.min_row:
+            spans[(m.min_row, m.min_col)] = m.max_row
+    # 인쇄 영역(성적서 테두리) 밖에 남은 글씨는 읽지 않는다 (오른쪽에 붙여 둔 작업용 사진·메모 등)
+    edge = report_edge(ws)
+    if edge:
+        cells = {k: v for k, v in cells.items() if k[1] <= edge}
+    g = Grid(cells, ws.max_row, min(ws.max_column, edge) if edge else ws.max_column, spans)
+    g.edge = edge
+    return g
+
+
+def report_edge(ws) -> int | None:
+    """성적서 오른쪽 끝 열: 인쇄 영역이 있으면 그 끝, 없으면 None."""
+    try:
+        area = ws.print_area
+    except Exception:  # noqa: BLE001
+        return None
+    if not area:
+        return None
+    from openpyxl.utils import column_index_from_string
+
+    m = re.search(r"\$?([A-Z]+)\$?\d+\s*$", str(area).split(",")[0])
+    return column_index_from_string(m.group(1)) if m else None
 
 
 def _images(ws) -> list[dict]:
@@ -347,10 +483,10 @@ def _images(ws) -> list[dict]:
         except Exception:  # noqa: BLE001
             continue
         try:
-            row = im.anchor._from.row + 1
+            row, col = im.anchor._from.row + 1, im.anchor._from.col + 1
         except AttributeError:
-            row = 0
-        out.append({"data": data, "row": row})
+            row, col = 0, 0
+        out.append({"data": data, "row": row, "col": col})
     out.sort(key=lambda x: x["row"])
     return out
 
