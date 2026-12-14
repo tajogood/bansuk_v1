@@ -967,6 +967,26 @@ class LabTurnaround(Base):
     days: Mapped[int] = mapped_column(Integer)
 
 
+class LabLetterhead(Base):
+    """성적서 아래쪽 발행 기관 정보: 로고·직인 그림과 상호·주소·연락처·안내 문구 (컨설팅사마다 하나).
+
+    예전 엑셀 성적서에서 꺼내 기본으로 넣고, 대표·운영팀장이 화면에서 바꾼다. 그림은 storage에, 여기엔 위치만.
+    """
+
+    __tablename__ = "lab_letterhead"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    consultancy_id: Mapped[int] = mapped_column(ForeignKey("consultancy.id"), unique=True)
+    name: Mapped[str | None] = mapped_column(String(120))  # 상호
+    name_en: Mapped[str | None] = mapped_column(String(160))  # 영문 이름
+    address: Mapped[str | None] = mapped_column(String(200))
+    contact: Mapped[str | None] = mapped_column(String(200))  # 전화·팩스·메일
+    note: Mapped[str | None] = mapped_column(String(300))  # 안내 문구 (* 이 결과서는 …)
+    logo_key: Mapped[str | None] = mapped_column(String(200))
+    stamp_key: Mapped[str | None] = mapped_column(String(200))
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
 class LabSample(Base):
     """정성 검사의 시료별 결과 (성적서의 sample / 결과 표)."""
 

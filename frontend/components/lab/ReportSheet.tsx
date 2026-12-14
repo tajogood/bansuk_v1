@@ -8,7 +8,7 @@ import { DISEASES, label } from "@/lib/cases";
 import { useT } from "@/lib/i18n";
 import { IMAGE_KINDS, MAX_GROUP, antigenName, countsOf, elisaStats, formName, resultName } from "@/lib/lab";
 import { GelFigure } from "./GelMarks";
-import type { LabDetail, LabHouseRow, LabImageItem, LabSampleRow, SeroRow } from "@/lib/types";
+import type { LabDetail, LabHouseRow, LabImageItem, LabLetterhead, LabSampleRow, SeroRow } from "@/lib/types";
 
 const fmtD = (d: string | null | undefined) => (d ? d.replaceAll("-", ".") + "." : "—");
 
@@ -32,6 +32,35 @@ function Lightbox({ img, onClose }: { img: LabImageItem; onClose: () => void }) 
       {img.caption && <p>{img.caption}</p>}
       <button type="button" onClick={onClose} aria-label={t("닫기")}>×</button>
     </div>
+  );
+}
+
+/** 성적서 아래쪽: 로고 · 발행 기관(상호·주소·연락처) · 직인, 안내 문구.
+    직인은 발행한 성적서에만 찍는다 (발행 전 PDF가 공식 성적서처럼 돌지 않게). */
+export function ReportFooter({ lh, issued, preview }: { lh: LabLetterhead; issued: boolean; preview?: boolean }) {
+  const t = useT();
+  return (
+    <footer className="lr-foot">
+      <div className="lr-foot-row">
+        <span className="lr-foot-logo">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {lh.logo && <img src={lh.logo} alt={t("로고")} />}
+        </span>
+        <div className="lr-foot-txt">
+          {lh.name && <b>{lh.name}</b>}
+          {lh.name_en && <span className="lr-foot-en">{lh.name_en}</span>}
+          {lh.address && <span>{lh.address}</span>}
+          {lh.contact && <span>{lh.contact}</span>}
+        </div>
+        <span className="lr-foot-stamp">
+          {lh.stamp && (issued || preview
+            /* eslint-disable-next-line @next/next/no-img-element */
+            ? <img src={lh.stamp} alt={t("직인")} />
+            : <span className="lr-foot-ghost">{t("발행하면 직인이 찍힙니다")}</span>)}
+        </span>
+      </div>
+      {lh.note && <p className="lr-foot-note">{lh.note}</p>}
+    </footer>
   );
 }
 
@@ -344,6 +373,7 @@ export default function ReportSheet({ d }: { d: LabDetail }) {
         <h3>{t("검사소견")}</h3>
         <p>{d.opinion || "—"}</p>
       </section>
+      {d.letterhead && <ReportFooter lh={d.letterhead} issued={d.status === "issued"} />}
     </article>
   );
 }

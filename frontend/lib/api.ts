@@ -1,6 +1,7 @@
 import { reportNetwork } from "./monitor";
 import type {
   LabImageMarks,
+  LabLetterhead,
   DailyRecord,
   PlanTarget,
   LabelPhoto,
@@ -515,6 +516,22 @@ export const labDeskApi = {
   targets: (t: string) => request<{ items: LabTarget[] }>("/api/lab/targets", {}, t),
   turnaround: (t: string) => request<{ items: LabTurnaroundRow[]; can_edit: boolean }>("/api/lab/turnaround", {}, t),
   saveTurnaround: (t: string, items: LabTurnaroundRow[]) => request<{ items: LabTurnaroundRow[]; can_edit: boolean }>("/api/lab/turnaround", json("PUT", { items }), t),
+  /** 성적서 아래쪽 발행 기관 정보 */
+  letterhead: (t: string) => request<LabLetterhead & { can_edit: boolean }>("/api/lab/letterhead", {}, t),
+  saveLetterhead: (t: string, b: Pick<LabLetterhead, "name" | "name_en" | "address" | "contact" | "note">) =>
+    request<LabLetterhead & { can_edit: boolean }>("/api/lab/letterhead", json("PUT", b), t),
+  letterheadImage: async (t: string, which: "logo" | "stamp", file: File) => {
+    const fd = new FormData();
+    fd.append("file", file, file.name || "image.png");
+    const res = await fetch(`${API_URL}/api/lab/letterhead/${which}`, {
+      method: "POST", body: fd, headers: { Authorization: `Bearer ${t}`, "Accept-Language": storedLang() },
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new ApiError(res.status, typeof body.detail === "string" ? body.detail : tr("그림을 올리지 못했습니다"));
+    return body as LabLetterhead & { can_edit: boolean };
+  },
+  removeLetterheadImage: (t: string, which: "logo" | "stamp") =>
+    request<LabLetterhead & { can_edit: boolean }>(`/api/lab/letterhead/${which}`, { method: "DELETE" }, t),
   clients: (t: string) => request<{ items: LabClientRow[]; can_edit: boolean }>("/api/lab/clients", {}, t),
   saveClient: (t: string, id: number | null, b: Partial<LabClientRow>) =>
     request<LabClientRow>(id ? `/api/lab/clients/${id}` : "/api/lab/clients", json(id ? "PUT" : "POST", b), t),

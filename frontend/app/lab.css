@@ -811,3 +811,33 @@ ol.gm-list li::before { counter-increment: lane; content: counter(lane); min-wid
   .gelfig-in img { max-height: 300px; }
 }
 .gm-note { margin: 6px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--bs-line-2, #eff3f0); font-size: 12.5px; color: var(--bs-ink-2, #3d4a44); }
+
+/* 성적서 아래쪽: 로고 · 발행 기관 · 직인 */
+.lr-foot { margin-top: 18px; padding-top: 14px; border-top: 2px solid var(--bs-ink, #1d2a24); color: #1d2a24; }
+.lr-foot-row { display: grid; grid-template-columns: minmax(90px, 160px) 1fr minmax(80px, 120px); gap: 14px; align-items: center; }
+.lr-foot-logo img { display: block; width: 100%; max-height: 72px; object-fit: contain; }
+.lr-foot-txt { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; font-size: 13px; line-height: 1.35; }
+.lr-foot-txt b { font-size: 19px; letter-spacing: -0.01em; }
+.lr-foot-en { font-size: 12px; font-weight: 700; letter-spacing: 0.02em; }
+.lr-foot-stamp { display: flex; justify-content: center; }
+.lr-foot-stamp img { display: block; width: 100%; max-width: 110px; max-height: 110px; object-fit: contain; }
+.lr-foot-ghost { display: flex; align-items: center; justify-content: center; width: 96px; height: 96px; border: 1.5px dashed #c9b3b3; border-radius: 6px; color: #9a7a7a; font-size: 11px; text-align: center; line-height: 1.3; padding: 6px; box-sizing: border-box; }
+.lr-foot-note { margin: 10px 0 0; text-align: center; font-size: 11.5px; color: #4a5650; }
+.lr-sheet .lr-foot { background: transparent; }
+@media (max-width: 640px) {
+  .lr-foot-row { grid-template-columns: 80px 1fr 64px; gap: 8px; }
+  .lr-foot-txt b { font-size: 15px; }
+}
+/* 설정: 발행 기관 */
+.lh-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
+.lh-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 700; }
+.lh-grid .lh-wide { grid-column: 1 / -1; }
+.lh-imgs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+.lh-img { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--bs-line, #dfe5e1); border-radius: 12px; }
+.lh-img .lh-pic { width: 120px; height: 72px; display: flex; align-items: center; justify-content: center; background: #fff; border-radius: 8px; border: 1px solid var(--bs-line, #dfe5e1); }
+.lh-img .lh-pic img { max-width: 112px; max-height: 64px; object-fit: contain; }
+.lh-img > div:last-child { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.lh-preview { margin-top: 16px; padding: 16px 18px; border-radius: 12px; background: #fff; border: 1px solid var(--bs-line, #dfe5e1); }
+.lh-preview > p { margin: 0 0 6px; font-size: 12px; color: #6b7a72; }
+.lh-preview .lr-foot { margin-top: 0; }
+@media (max-width: 720px) { .lh-grid, .lh-imgs { grid-template-columns: 1fr; } }

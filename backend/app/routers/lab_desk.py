@@ -10,7 +10,7 @@ import datetime as dt
 import re
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -23,6 +23,7 @@ from ..models import (
     Flock,
     House,
     LabClient,
+    LabLetterhead,
     LabOrder,
     LabProject,
     LabSubmission,
@@ -35,6 +36,8 @@ from ..models import (
 )
 from ..security import BANSUK_ROLES, RESEARCHER_ROLE, STAFF_ROLES, current_cid, current_user
 from ..services.flocks import age_days, flock_location_at
+from .. import lab_letterhead as letterhead
+from ..storage import storage
 from .lab import KINDS, LabIn, _apply, _detail, _has_rows
 
 router = APIRouter(prefix="/api/lab", tags=["lab-desk"])
@@ -593,6 +596,93 @@ def put_turnaround(body: TaIn, user: User = Depends(current_user), db: Session =
     audit(db, user.id, "lab_turnaround_changed", detail={"items": len(seen)})
     db.commit()
     return {"items": _ta_list(db), "can_edit": True}
+
+
+# ---------- 성적서 아래쪽 발행 기관 정보 (로고·직인·상호·주소) ----------
+
+class LetterheadIn(BaseModel):
+    name: str | None = Field(default=None, max_length=120)
+    name_en: str | None = Field(default=None, max_length=160)
+    address: str | None = Field(default=None, max_length=200)
+    contact: str | None = Field(default=None, max_length=200)
+    note: str | None = Field(default=None, max_length=300)
+
+
+def _lh(db: Session) -> LabLetterhead | None:
+    return db.query(LabLetterhead).filter(LabLetterhead.consultancy_id == current_cid()).first()
+
+
+def _lh_out(db: Session, user: User) -> dict:
+    lh = _lh(db)
+    out = letterhead.public(lh) or {f: None for f in (*letterhead.FIELDS, "logo", "stamp")}
+    if lh:  # 글이 모두 비어 있어도 고칠 수 있게
+        out.update({f: getattr(lh, f) for f in letterhead.FIELDS})
+    out["can_edit"] = user.role in BANSUK_ROLES
+    return out
+
+
+@router.get("/letterhead")
+def get_letterhead(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _staff(user)
+    return _lh_out(db, user)
+
+
+@router.put("/letterhead")
+def put_letterhead(body: LetterheadIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """성적서 아래쪽 글: 상호·영문 이름·주소·연락처·안내 문구"""
+    _boss(user)
+    lh = _lh(db) or LabLetterhead(consultancy_id=current_cid())
+    db.add(lh)
+    for f in letterhead.FIELDS:
+        setattr(lh, f, (getattr(body, f) or "").strip() or None)
+    audit(db, user.id, "lab_letterhead_changed")
+    db.commit()
+    return _lh_out(db, user)
+
+
+@router.post("/letterhead/{which}")
+async def put_letterhead_image(which: Literal["logo", "stamp"], file: UploadFile = File(...),
+                               user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """로고·직인 그림 바꾸기"""
+    _boss(user)
+    data = await file.read()
+    lh = _lh(db) or LabLetterhead(consultancy_id=current_cid())
+    db.add(lh)
+    try:
+        key = letterhead.save_image(current_cid(), which, data)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    old = getattr(lh, f"{which}_key")
+    setattr(lh, f"{which}_key", key)
+    audit(db, user.id, "lab_letterhead_image", detail={"which": which})
+    db.commit()
+    if old:
+        storage.delete(old)
+    return _lh_out(db, user)
+
+
+@router.delete("/letterhead/{which}")
+def delete_letterhead_image(which: Literal["logo", "stamp"], user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _boss(user)
+    lh = _lh(db)
+    if lh and getattr(lh, f"{which}_key"):
+        old = getattr(lh, f"{which}_key")
+        setattr(lh, f"{which}_key", None)
+        audit(db, user.id, "lab_letterhead_image", detail={"which": which, "removed": True})
+        db.commit()
+        storage.delete(old)
+    return _lh_out(db, user)
+
+
+@router.get("/letterhead/file/{cid}/{which}")
+def letterhead_file(cid: int, which: Literal["logo", "stamp"], exp: int = Query(...), sig: str = Query(...),
+                    db: Session = Depends(get_db)):
+    """성적서의 로고·직인 그림 (서명 링크: 성적서를 볼 수 있는 사람에게만 링크가 나간다)"""
+    lh = db.query(LabLetterhead).filter(LabLetterhead.consultancy_id == cid).first()
+    key = getattr(lh, f"{which}_key", None) if lh else None
+    if not key or not letterhead.check_sig(cid, which, key, exp, sig):
+        raise HTTPException(403, "그림 링크가 만료되었습니다. 화면을 새로 고쳐 주세요")
+    return Response(storage.get(key), media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
 
 
 # ---------- 의뢰처 (기관·회사·개인) ----------

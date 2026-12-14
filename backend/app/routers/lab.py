@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from ..audit import audit
 from ..db import get_db
+from .. import lab_letterhead
 from ..lab_catalog import ANTIGENS, MAX_GROUP, mean_of
 from ..lab_importers import LABELS as FORMAT_LABELS
 from ..lab_importers import get_parser
@@ -29,6 +30,7 @@ from ..models import (
     House,
     LabClient,
     LabImage,
+    LabLetterhead,
     LabOrder,
     LabProject,
     LabSample,
@@ -189,7 +191,9 @@ def _detail(db: Session, user: User, s: LabSubmission) -> dict:
     staff = _is_staff(user)
     client = db.get(LabClient, s.client_id) if s.client_id else None
     order = db.get(LabOrder, s.order_id) if s.order_id else None
+    lh = db.query(LabLetterhead).filter(LabLetterhead.consultancy_id == s.consultancy_id).first() if s.consultancy_id else None
     out.update(
+        letterhead=lab_letterhead.public(lh),
         requester=s.requester,
         requested_on=_d(s.requested_on),
         opinion=s.opinion,

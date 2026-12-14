@@ -346,6 +346,16 @@ def main(argv: list[str] | None = None) -> int:
                         n_imgs += 1
             if not a.dry_run:
                 audit(db, None, "lab_imported", detail={"orders": n_orders, "reports": n_subs, "by": "cli"})
+                # 성적서 아래쪽 발행 기관 정보(로고·직인·주소)가 아직 없으면 엑셀에서 꺼내 기본으로 넣는다
+                from . import lab_letterhead
+                from .models import LabLetterhead
+
+                if not db.query(LabLetterhead).filter(LabLetterhead.consultancy_id == c.id).first():
+                    for f in [p for p in files if p.lower().endswith((".xlsx", ".xlsm"))][:5]:
+                        msg = lab_letterhead.seed(db, c.id, f)
+                        if msg.startswith("넣었습니다"):
+                            print("▶ 성적서 발행 기관 정보", msg)
+                            break
                 db.commit()
         print(f"▶ {'(시험) ' if a.dry_run else ''}접수 {n_orders}건, 성적서 {n_subs}장, 사진 {n_imgs}장"
               f"{', 이미 있어 건너뜀 ' + str(n_skip) + '장' if n_skip else ''}")

@@ -558,6 +558,7 @@ export type LabBrief = {
 };
 export type LabEpi = { share: boolean | null; sido: string | null; sigungu: string | null; place: string | null; species: string | null; note: string | null; at: string | null; by: string | null };
 export type LabDetail = LabBrief & {
+  letterhead?: LabLetterhead | null;
   requester: string | null;
   requested_on: string | null;
   opinion: string | null;
@@ -779,6 +780,11 @@ export type LabProjectRow = {
   manager: string | null; note: string | null; active: boolean; reports: number;
 };
 export type LabTurnaroundRow = { id?: number; kind: LabKind; target: string | null; days: number };
+/** 성적서 아래쪽 발행 기관 정보 (로고·직인은 서명된 그림 주소) */
+export type LabLetterhead = {
+  name: string | null; name_en: string | null; address: string | null; contact: string | null; note: string | null;
+  logo: string | null; stamp: string | null;
+};
 export type LabTarget = { kind: LabKind; target: string; method: string | null; disease: string | null; n: number };
 export type LabOrderIn = {
   farm_id: number | null; client_id: number | null; house_id: number | null; house_label: string | null; project_id: number | null;

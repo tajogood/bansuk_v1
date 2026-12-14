@@ -7,10 +7,12 @@ import { labDeskApi, loadSession } from "@/lib/api";
 import { useLang, useT } from "@/lib/i18n";
 import { LAB_KINDS } from "@/lib/lab";
 import { CLIENT_KINDS, SIDO } from "@/lib/labdesk";
-import type { LabClientRow, LabKind, LabProjectRow, LabTurnaroundRow, Session } from "@/lib/types";
+import { ReportFooter } from "@/components/lab/ReportSheet";
+import type { LabClientRow, LabKind, LabLetterhead, LabProjectRow, LabTurnaroundRow, Session } from "@/lib/types";
 import "../desk.css";
+import "../lab.css";
 
-type Tab = "clients" | "projects" | "turnaround";
+type Tab = "clients" | "projects" | "turnaround" | "letterhead";
 
 const blankClient = (): Partial<LabClientRow> => ({ name: "", kind: "institute", contact: "", phone: "", email: "", sido: "", sigungu: "", address: "", note: "", active: true, aliases: [] });
 const blankProject = (): Partial<LabProjectRow> => ({ name: "", code: "", client_id: null, starts_on: null, ends_on: null, manager: "", note: "", active: true });
@@ -220,6 +222,109 @@ function Turnaround({ token }: { token: string }) {
   );
 }
 
+type LhText = Pick<LabLetterhead, "name" | "name_en" | "address" | "contact" | "note">;
+const LH_FIELDS: { k: keyof LhText; label: string; wide?: boolean; ph: string }[] = [
+  { k: "name", label: "상호", ph: "㈜○○/○○연구소" },
+  { k: "name_en", label: "영문 이름", ph: "ABC LAB" },
+  { k: "address", label: "주소", ph: "○○도 ○○시 …" },
+  { k: "contact", label: "연락처", ph: "TEL : 000-000-0000 / FAX : 000-000-0000" },
+  { k: "note", label: "안내 문구", wide: true, ph: "* 이 결과서는 의뢰된 시료에 대한 것으로 검사목적 이외에는 사용할 수 없음" },
+];
+
+/** 성적서 아래쪽 발행 기관 정보: 로고·직인 그림과 상호·주소·연락처·안내 문구. 예전 엑셀 성적서에서 꺼내 넣어 두었고, 여기서 바꾼다. */
+function Letterhead({ token }: { token: string }) {
+  const t = useT();
+  const [lh, setLh] = useState<(LabLetterhead & { can_edit: boolean }) | null>(null);
+  const [text, setText] = useState<LhText | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const take = (r: LabLetterhead & { can_edit: boolean }) => {
+    setLh(r);
+    setText({ name: r.name, name_en: r.name_en, address: r.address, contact: r.contact, note: r.note });
+  };
+  useEffect(() => { labDeskApi.letterhead(token).then(take).catch((e) => setErr(e.message)); }, [token]);
+  const can = !!lh?.can_edit;
+  const run = async (what: string, fn: () => Promise<LabLetterhead & { can_edit: boolean }>, done: string) => {
+    setErr(null);
+    setMsg(null);
+    setBusy(what);
+    try {
+      take(await fn());
+      setMsg(done);
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(null); }
+  };
+  const dirty = !!lh && !!text && LH_FIELDS.some((f) => (text[f.k] ?? "") !== (lh[f.k] ?? ""));
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <div>
+          <h2>{t("성적서 발행 기관")}</h2>
+          <p className="muted-s">{t("모든 성적서 아래쪽에 들어갑니다: 로고, 상호·주소·연락처, 직인, 안내 문구. 직인은 발행한 성적서에만 찍힙니다.")}</p>
+        </div>
+      </div>
+      {!lh || !text ? <div className="bh-skeleton" style={{ height: 160 }} /> : (
+        <>
+          <div className="lh-grid">
+            {LH_FIELDS.map((f) => (
+              <label key={f.k} className={f.wide ? "lh-wide" : undefined}>
+                {t(f.label)}
+                <input value={text[f.k] ?? ""} placeholder={f.ph} disabled={!can} onChange={(e) => setText({ ...text, [f.k]: e.target.value || null })} />
+              </label>
+            ))}
+          </div>
+          <div className="lh-imgs">
+            {(["logo", "stamp"] as const).map((w) => (
+              <div key={w} className="lh-img">
+                <span className="lh-pic">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  {lh[w] ? <img src={lh[w]!} alt="" /> : <small className="muted-s">{t("없음")}</small>}
+                </span>
+                <div>
+                  <b>{w === "logo" ? t("로고") : t("직인")}</b>
+                  {can && (
+                    <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                      <label className="lb-btn lb-file" style={{ minHeight: 34, fontSize: 13 }}>
+                        {busy === w ? t("올리는 중…") : lh[w] ? t("바꾸기") : t("그림 올리기")}
+                        <input type="file" accept="image/*" disabled={!!busy} onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          e.target.value = "";
+                          if (f) run(w, () => labDeskApi.letterheadImage(token, w, f), t("그림을 바꿨습니다."));
+                        }} />
+                      </label>
+                      {lh[w] && (
+                        <button type="button" className="link-btn" disabled={!!busy} onClick={() => window.confirm(t("이 그림을 뺄까요? 성적서에서도 빠집니다.")) && run(w, () => labDeskApi.removeLetterheadImage(token, w), t("그림을 뺐습니다."))}>
+                          {t("빼기")}
+                        </button>
+                      )}
+                    </span>
+                  )}
+                  {w === "stamp" && <small className="muted-s">{t("바탕이 투명한 PNG가 가장 깔끔합니다.")}</small>}
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="lh-preview">
+            <p>{t("성적서에 이렇게 들어갑니다 (발행한 성적서)")}</p>
+            <ReportFooter lh={{ ...lh, ...text }} issued preview />
+          </div>
+          {can && (
+            <div className="cs-actions" style={{ marginTop: 12, display: "flex", gap: 8, alignItems: "center" }}>
+              <span className="cs-spacer" style={{ flex: 1 }} />
+              {msg && <span className="muted-s">{msg}</span>}
+              <button type="button" className="btn-primary" disabled={!dirty || !!busy} onClick={() => run("text", () => labDeskApi.saveLetterhead(token, text), t("저장했습니다. 모든 성적서에 바로 반영됩니다."))}>
+                {t("저장")}
+              </button>
+            </div>
+          )}
+          {!can && <p className="muted-s">{t("발행 기관 정보는 대표·운영팀장이 바꿉니다.")}</p>}
+        </>
+      )}
+      {err && <p className="bh-err">{err}</p>}
+    </section>
+  );
+}
+
 export default function ClientsPage() {
   const t = useT();
   const [session, setSession] = useState<Session | null>(null);
@@ -227,7 +332,7 @@ export default function ClientsPage() {
   useEffect(() => {
     setSession(loadSession());
     const p = new URLSearchParams(window.location.search).get("tab");
-    if (p === "projects" || p === "turnaround") setTab(p);
+    if (p === "projects" || p === "turnaround" || p === "letterhead") setTab(p);
   }, []);
   if (!session) return <div className="bh"><p>{t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a></p></div>;
   const go = (x: Tab) => { setTab(x); window.history.replaceState(null, "", x === "clients" ? "/clients/" : `/clients/?tab=${x}`); };
@@ -242,11 +347,13 @@ export default function ClientsPage() {
           <button type="button" role="tab" aria-pressed={tab === "clients"} aria-selected={tab === "clients"} onClick={() => go("clients")}>{t("의뢰처")}</button>
           <button type="button" role="tab" aria-pressed={tab === "projects"} aria-selected={tab === "projects"} onClick={() => go("projects")}>{t("과제")}</button>
           <button type="button" role="tab" aria-pressed={tab === "turnaround"} aria-selected={tab === "turnaround"} onClick={() => go("turnaround")}>{t("검사 소요일")}</button>
+          <button type="button" role="tab" aria-pressed={tab === "letterhead"} aria-selected={tab === "letterhead"} onClick={() => go("letterhead")}>{t("성적서 발행 기관")}</button>
         </div>
       </header>
       {tab === "clients" && <Clients token={session.token} />}
       {tab === "projects" && <Projects token={session.token} />}
       {tab === "turnaround" && <Turnaround token={session.token} />}
+      {tab === "letterhead" && <Letterhead token={session.token} />}
     </div>
   );
 }
