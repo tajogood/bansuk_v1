@@ -14,6 +14,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..audit import audit
@@ -26,7 +27,10 @@ from ..models import (
     Farm,
     Flock,
     House,
+    LabClient,
     LabImage,
+    LabOrder,
+    LabProject,
     LabSample,
     LabSubmission,
     NecropsyCase,
@@ -35,7 +39,18 @@ from ..models import (
     User,
     UserFarm,
 )
-from ..security import BANSUK_ROLES, accessible_farm_ids, cid_eq, consultancy_farm_ids, current_cid, current_user, require_farm
+from ..security import (
+    BANSUK_ROLES,
+    STAFF_ROLES,
+    accessible_farm_ids,
+    cid_eq,
+    consultancy_farm_ids,
+    current_cid,
+    current_user,
+    now,
+    require_farm,
+    set_scope,
+)
 from ..services.flocks import age_days, flock_location_at
 from ..storage import check_lab_sig, save_lab_file, save_lab_image, signed_lab_url, storage
 
@@ -48,21 +63,38 @@ MAX_IMPORT_BYTES = 20 * 1024 * 1024
 
 
 def _is_bansuk(u: User) -> bool:
+    """접수·발행·방역 반영을 정하는 사람 (대표·운영팀장 등 컨설팅사 직원)."""
     return u.role in BANSUK_ROLES
+
+
+def _is_staff(u: User) -> bool:
+    """컨설팅사 소속 전체 (연구원 포함): 모든 성적서를 보고 결과를 입력한다."""
+    return u.role in STAFF_ROLES
 
 
 def _need_bansuk(u: User) -> None:
     if not _is_bansuk(u):
-        raise HTTPException(403, "반석 계정만 할 수 있습니다")
+        raise HTTPException(403, "대표·운영팀장 계정만 할 수 있습니다")
+
+
+def _need_staff(u: User) -> None:
+    if not _is_staff(u):
+        raise HTTPException(403, "컨설팅사 계정만 할 수 있습니다")
 
 
 def _get(db: Session, user: User, sid: int) -> LabSubmission:
     s = db.get(LabSubmission, sid)
     if not s:
         raise HTTPException(404, "검사 결과를 찾을 수 없습니다")
-    require_farm(db, user, s.farm_id)
-    if not _is_bansuk(user) and s.status != "issued":
+    if _is_staff(user):
+        if s.consultancy_id != user.consultancy_id:
+            raise HTTPException(404, "검사 결과를 찾을 수 없습니다")
+        set_scope(s.consultancy_id)
+        return s
+    # 농장 쪽: 자기 농장의 발행한 결과만
+    if s.farm_id is None or s.status != "issued":
         raise HTTPException(404, "검사 결과를 찾을 수 없습니다")
+    require_farm(db, user, s.farm_id)
     return s
 
 
@@ -79,19 +111,29 @@ def _positive(db: Session, s: LabSubmission) -> bool:
     )
 
 
-def _brief(db: Session, s: LabSubmission, farms: dict[int, str], houses: dict[int, str]) -> dict:
+def _brief(db: Session, s: LabSubmission, farms: dict[int, str], houses: dict[int, str], names: dict | None = None) -> dict:
+    names = names or {}
     out = {
         "id": s.id,
         "report_no": s.report_no,
         "kind": s.kind,
         "status": s.status,
         "farm_id": s.farm_id,
-        "farm": farms.get(s.farm_id, ""),
+        "farm": farms.get(s.farm_id, "") if s.farm_id else "",
+        "client_id": s.client_id,
+        "client": names.get(("c", s.client_id), "") if s.client_id else "",
+        "project_id": s.project_id,
+        "project": names.get(("p", s.project_id), "") if s.project_id else "",
+        "origin": names.get(("o", s.farm_id), "managed") if s.farm_id else "client",
+        "order_id": s.order_id,
+        "due_on": _d(s.due_on),
+        "epi_share": s.epi_share,
         "house_id": s.house_id,
         "house": houses.get(s.house_id, "") if s.house_id else "",
         "flock_id": s.flock_id,
         "case_id": s.case_id,
         "sampled_on": _d(s.sampled_on),
+        "requested_on": _d(s.requested_on),
         "issued_on": _d(s.issued_on),
         "age_days": s.age_days,
         "method": s.method,
@@ -118,28 +160,63 @@ def _img_dict(x: LabImage) -> dict:
 
 
 def _names(db: Session, subs: list[LabSubmission]) -> tuple[dict[int, str], dict[int, str]]:
-    fids = {s.farm_id for s in subs}
+    fids = {s.farm_id for s in subs if s.farm_id}
     hids = {s.house_id for s in subs if s.house_id}
     farms = {f.id: f.name for f in db.query(Farm).filter(Farm.id.in_(fids))} if fids else {}
     houses = {h.id: h.name for h in db.query(House).filter(House.id.in_(hids))} if hids else {}
     return farms, houses
 
 
+def _other_names(db: Session, subs: list[LabSubmission]) -> dict:
+    """의뢰처·과제 이름과 농장 계약 종류 (관리 농장 / 검사만 농장)."""
+    out: dict = {}
+    cids = {s.client_id for s in subs if s.client_id}
+    pids = {s.project_id for s in subs if s.project_id}
+    fids = {s.farm_id for s in subs if s.farm_id}
+    if cids:
+        out.update({("c", c.id): c.name for c in db.query(LabClient).filter(LabClient.id.in_(cids))})
+    if pids:
+        out.update({("p", p.id): p.name for p in db.query(LabProject).filter(LabProject.id.in_(pids))})
+    if fids:
+        out.update({("o", i): ("test_only" if t == "test_only" else "managed")
+                    for i, t in db.query(Farm.id, Farm.contract_type).filter(Farm.id.in_(fids))})
+    return out
+
+
 def _detail(db: Session, user: User, s: LabSubmission) -> dict:
     farms, houses = _names(db, [s])
-    out = _brief(db, s, farms, houses)
+    out = _brief(db, s, farms, houses, _other_names(db, [s]))
+    staff = _is_staff(user)
+    client = db.get(LabClient, s.client_id) if s.client_id else None
+    order = db.get(LabOrder, s.order_id) if s.order_id else None
     out.update(
         requester=s.requester,
         requested_on=_d(s.requested_on),
         opinion=s.opinion,
         source=s.source,
-        can_edit=_is_bansuk(user),
+        # 결과 입력: 연구원·직원 (발행한 뒤에는 대표·운영팀장만 고친다). 발행·방역 반영: 대표·운영팀장
+        can_edit=staff and (s.status != "issued" or _is_bansuk(user)),
+        can_issue=_is_bansuk(user),
+        is_staff=staff,
+        client_info=(
+            {"id": client.id, "name": client.name, "kind": client.kind, "contact": client.contact, "phone": client.phone,
+             "email": client.email, "sido": client.sido, "sigungu": client.sigungu, "address": client.address}
+            if client and staff else None
+        ),
+        order=({"id": order.id, "order_no": order.order_no, "received_on": _d(order.received_on), "species": order.species,
+                "samples": order.samples or [], "note": order.note} if order and staff else None),
+        epi=(
+            {"share": s.epi_share, "sido": s.epi_sido, "sigungu": s.epi_sigungu, "place": s.epi_place,
+             "species": s.epi_species, "note": s.epi_note, "at": s.epi_at.isoformat() if s.epi_at else None,
+             "by": (db.get(User, s.epi_by).name if s.epi_by and db.get(User, s.epi_by) else None)}
+            if staff and s.farm_id is None else None
+        ),
         placed_on=_d(s.placed_on),
         head_count=s.head_count,
         status_note=s.status_note,
         elisa=s.elisa,
-        file_name=s.file_name if _is_bansuk(user) else None,
-        has_file=bool(s.file_key) and _is_bansuk(user),
+        file_name=s.file_name if staff else None,
+        has_file=bool(s.file_key) and staff,
         sheet=s.sheet,
         samples=[
             {"id": x.id, "sample": x.sample, "result": x.result, "value": x.value, "control": x.control,
@@ -181,17 +258,30 @@ def list_lab(
     flock_id: int | None = None,
     kind: str | None = None,
     status: str | None = None,
+    client_id: int | None = None,
+    project_id: int | None = None,
+    origin: Literal["managed", "test_only", "client"] | None = None,
     limit: int = Query(200, le=500),
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
     q = db.query(LabSubmission)
-    ids = accessible_farm_ids(db, user)
-    q = q.filter(LabSubmission.farm_id.in_(ids or [-1]))
-    if not _is_bansuk(user):
-        q = q.filter(LabSubmission.status == "issued")  # 농장에는 발행한 결과만
-    elif status:
-        q = q.filter(LabSubmission.status == status)
+    if _is_staff(user):
+        q = q.filter(LabSubmission.consultancy_id == user.consultancy_id)
+        if status:
+            q = q.filter(LabSubmission.status == status)
+        if client_id:
+            q = q.filter(LabSubmission.client_id == client_id)
+        if project_id:
+            q = q.filter(LabSubmission.project_id == project_id)
+        if origin == "client":
+            q = q.filter(LabSubmission.farm_id.is_(None))
+        elif origin:
+            q = q.join(Farm, Farm.id == LabSubmission.farm_id).filter(
+                Farm.contract_type == "test_only" if origin == "test_only" else Farm.contract_type != "test_only")
+    else:
+        ids = accessible_farm_ids(db, user)
+        q = q.filter(LabSubmission.farm_id.in_(ids or [-1]), LabSubmission.status == "issued")  # 농장에는 발행한 결과만
     if farm_id:
         require_farm(db, user, farm_id)
         q = q.filter(LabSubmission.farm_id == farm_id)
@@ -201,9 +291,11 @@ def list_lab(
         q = q.filter(LabSubmission.flock_id == flock_id)
     if kind:
         q = q.filter(LabSubmission.kind == kind)
-    subs = q.order_by(LabSubmission.sampled_on.desc().nullslast(), LabSubmission.id.desc()).limit(limit).all()
+    day = func.coalesce(LabSubmission.sampled_on, LabSubmission.requested_on)
+    subs = q.order_by(day.desc().nullslast(), LabSubmission.id.desc()).limit(limit).all()
     farms, houses = _names(db, subs)
-    return {"items": [_brief(db, s, farms, houses) for s in subs], "can_edit": _is_bansuk(user)}
+    names = _other_names(db, subs)
+    return {"items": [_brief(db, s, farms, houses, names) for s in subs], "can_edit": _is_bansuk(user), "is_staff": _is_staff(user)}
 
 
 @router.get("/titers")
@@ -217,7 +309,7 @@ def titers(
     """항체가 추이: 항원별 (채혈일, 일령, 구분, 평균, 시료수) 목록."""
     require_farm(db, user, farm_id)
     q = db.query(LabSubmission).filter(LabSubmission.farm_id == farm_id, LabSubmission.kind == "serology")
-    if not _is_bansuk(user):
+    if not _is_staff(user):
         q = q.filter(LabSubmission.status == "issued")
     if flock_id:
         q = q.filter(LabSubmission.flock_id == flock_id)
@@ -272,7 +364,9 @@ class SeroIn(BaseModel):
 
 class LabIn(BaseModel):
     kind: Literal["pcr", "serology", "culture", "other"] = "pcr"
-    farm_id: int
+    farm_id: int | None = None
+    client_id: int | None = None  # 농장이 아닌 의뢰처 (farm_id 대신)
+    project_id: int | None = None
     house_id: int | None = None
     case_id: int | None = None
     report_no: str | None = Field(default=None, max_length=40)
@@ -298,22 +392,33 @@ class LabIn(BaseModel):
 
 
 def _apply(db: Session, s: LabSubmission, body: LabIn) -> None:
-    farm = db.get(Farm, body.farm_id)
-    if not farm or farm.id not in _mine_ids(db):
+    if (body.farm_id is None) == (body.client_id is None):
+        raise HTTPException(400, "의뢰처를 농장 또는 기관 중 하나로 골라 주세요")
+    farm = db.get(Farm, body.farm_id) if body.farm_id else None
+    if body.farm_id and (not farm or farm.id not in _mine_ids(db)):
         raise HTTPException(404, "농장을 찾을 수 없습니다")
+    if body.client_id:
+        c = db.get(LabClient, body.client_id)
+        if not c or c.consultancy_id != current_cid():
+            raise HTTPException(404, "의뢰처를 찾을 수 없습니다")
+    if body.project_id:
+        p = db.get(LabProject, body.project_id)
+        if not p or p.consultancy_id != current_cid():
+            raise HTTPException(404, "과제를 찾을 수 없습니다")
     house = db.get(House, body.house_id) if body.house_id else None
-    if body.house_id and (not house or house.farm_id != farm.id):
+    if body.house_id and (not house or not farm or house.farm_id != farm.id):
         raise HTTPException(400, "이 농장의 계사가 아닙니다")
     if body.case_id:
         c = db.get(NecropsyCase, body.case_id)
-        if not c or c.farm_id != farm.id:
+        if not c or not farm or c.farm_id != farm.id:
             raise HTTPException(400, "이 농장의 부검 건이 아닙니다")
+    s.consultancy_id = current_cid()
     for x in body.sero:
         if x.antigen not in ANTIGENS:
             raise HTTPException(400, "모르는 항원입니다")
         if any(v < 0 or v > 100000 for v in x.counts):
             raise HTTPException(400, "역가군 마리 수가 올바르지 않습니다")
-    for k in ("kind", "farm_id", "house_id", "case_id", "report_no", "requester", "requested_on", "sampled_on",
+    for k in ("kind", "farm_id", "client_id", "project_id", "house_id", "case_id", "report_no", "requester", "requested_on", "sampled_on",
               "method", "target", "disease", "opinion", "title", "form", "placed_on", "head_count", "status_note",
               "farm_label", "house_label"):
         v = getattr(body, k)
@@ -377,9 +482,16 @@ def get_one(sid: int, user: User = Depends(current_user), db: Session = Depends(
 
 @router.put("/{sid}")
 def update(sid: int, body: LabIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    _need_bansuk(user)
+    _need_staff(user)
     s = _get(db, user, sid)
+    if s.status == "issued" and not _is_bansuk(user):
+        raise HTTPException(403, "발행한 결과는 대표·운영팀장만 고칠 수 있습니다")
+    if not _is_bansuk(user) and (body.farm_id != s.farm_id or body.client_id != s.client_id or body.project_id != s.project_id):
+        raise HTTPException(403, "의뢰처·과제는 접수한 사람이 바꿉니다")
     _apply(db, s, body)
+    db.flush()
+    if s.status == "requested" and _has_rows(db, s):
+        s.status = "draft"
     audit(db, user.id, "lab_updated", target_farm_id=s.farm_id, detail={"lab_id": s.id})
     if s.status == "issued":
         _notify(db, s, "lab_updated", user)
@@ -387,7 +499,14 @@ def update(sid: int, body: LabIn, user: User = Depends(current_user), db: Sessio
     return _detail(db, user, s)
 
 
+def _has_rows(db: Session, s: LabSubmission) -> bool:
+    return bool(db.query(LabSample).filter(LabSample.submission_id == s.id).count()
+                + db.query(SeroResult).filter(SeroResult.submission_id == s.id).count())
+
+
 def _notify(db: Session, s: LabSubmission, kind: str, actor: User) -> None:
+    if s.farm_id is None:
+        return  # 농장이 아닌 의뢰처에는 계정이 없다 (성적서 파일을 내려받아 보낸다)
     farm = db.get(Farm, s.farm_id)
     house = db.get(House, s.house_id) if s.house_id else None
     owners = (
@@ -408,10 +527,7 @@ def issue(sid: int, user: User = Depends(current_user), db: Session = Depends(ge
     s = _get(db, user, sid)
     if s.status == "issued":
         raise HTTPException(409, "이미 발행한 결과입니다")
-    has_rows = db.query(LabSample).filter(LabSample.submission_id == s.id).count() + db.query(SeroResult).filter(
-        SeroResult.submission_id == s.id
-    ).count()
-    if not has_rows:
+    if not _has_rows(db, s):
         raise HTTPException(400, "결과를 한 줄 이상 입력해 주세요")
     s.status = "issued"
     s.issued_on = s.issued_on or dt.date.today()
@@ -425,8 +541,74 @@ def issue(sid: int, user: User = Depends(current_user), db: Session = Depends(ge
 def unissue(sid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     _need_bansuk(user)
     s = _get(db, user, sid)
-    s.status = "draft"
+    s.status = "ready"
     audit(db, user.id, "lab_unissued", target_farm_id=s.farm_id, detail={"lab_id": s.id})
+    db.commit()
+    return _detail(db, user, s)
+
+
+@router.post("/{sid}/complete")
+def complete(sid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """연구원: 결과 입력을 마쳤다 → 대표·운영팀장에게 발행 결정 알림."""
+    _need_staff(user)
+    s = _get(db, user, sid)
+    if s.status == "issued":
+        raise HTTPException(409, "이미 발행한 결과입니다")
+    if not _has_rows(db, s):
+        raise HTTPException(400, "결과를 한 줄 이상 입력해 주세요")
+    s.status = "ready"
+    from .lab_desk import notify_ready
+
+    notify_ready(db, s, user)
+    audit(db, user.id, "lab_completed", target_farm_id=s.farm_id, detail={"lab_id": s.id})
+    db.commit()
+    return _detail(db, user, s)
+
+
+@router.post("/{sid}/reopen")
+def reopen(sid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """입력 완료를 되돌려 다시 고친다 (발행 전만)."""
+    _need_staff(user)
+    s = _get(db, user, sid)
+    if s.status != "ready":
+        raise HTTPException(409, "입력 완료 상태가 아닙니다")
+    s.status = "draft"
+    audit(db, user.id, "lab_reopened", target_farm_id=s.farm_id, detail={"lab_id": s.id})
+    db.commit()
+    return _detail(db, user, s)
+
+
+class EpiIn(BaseModel):
+    share: bool
+    sido: str | None = Field(default=None, max_length=20)
+    sigungu: str | None = Field(default=None, max_length=30)
+    place: str | None = Field(default=None, max_length=100)
+    species: str | None = Field(default=None, max_length=30)
+    note: str | None = Field(default=None, max_length=300)
+
+
+@router.post("/{sid}/epi")
+def epi_decide(sid: int, body: EpiIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """농장이 아닌 의뢰처(연구기관 등)의 결과를 방역 현황·발생 공유에 넣을지 대표·운영팀장이 정한다.
+    연구기관이 자체로 키우는 동물일 수 있어 자동으로 넣지 않는다. 넣을 때는 어느 지역인지 적는다."""
+    _need_bansuk(user)
+    s = _get(db, user, sid)
+    if s.farm_id is not None:
+        raise HTTPException(400, "농장 검사 결과는 발행하면 방역 현황에 바로 들어갑니다")
+    sido = (body.sido or "").strip() or None
+    if body.share:
+        if not sido:
+            raise HTTPException(400, "어느 시도에서 나온 시료인지 적어 주세요")
+        if not s.disease:
+            raise HTTPException(400, "집계할 질병을 먼저 정해 주세요")
+    s.epi_share = body.share
+    s.epi_sido = sido
+    s.epi_sigungu = (body.sigungu or "").strip() or None
+    s.epi_place = (body.place or "").strip() or None
+    s.epi_species = (body.species or "").strip() or None
+    s.epi_note = (body.note or "").strip() or None
+    s.epi_by, s.epi_at = user.id, now()
+    audit(db, user.id, "lab_epi_decided", detail={"lab_id": s.id, "share": body.share, "sido": sido})
     db.commit()
     return _detail(db, user, s)
 
@@ -544,7 +726,7 @@ def image_file(img_id: int, size: Literal["full", "thumb"], exp: int = Query(...
 @router.post("/{sid}/images")
 async def add_images(sid: int, kind: str = Query("other"), files: list[UploadFile] = File(...),
                      user: User = Depends(current_user), db: Session = Depends(get_db)):
-    _need_bansuk(user)
+    _need_staff(user)
     s = _get(db, user, sid)
     if kind not in IMAGE_KINDS:
         raise HTTPException(400, "모르는 이미지 종류입니다")
@@ -570,7 +752,7 @@ class ImageIn(BaseModel):
 
 @router.patch("/{sid}/images/{img_id}")
 def edit_image(sid: int, img_id: int, body: ImageIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    _need_bansuk(user)
+    _need_staff(user)
     s = _get(db, user, sid)
     im = db.get(LabImage, img_id)
     if not im or im.submission_id != s.id:
@@ -587,7 +769,7 @@ def edit_image(sid: int, img_id: int, body: ImageIn, user: User = Depends(curren
 
 @router.delete("/{sid}/images/{img_id}")
 def delete_image(sid: int, img_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    _need_bansuk(user)
+    _need_staff(user)
     s = _get(db, user, sid)
     im = db.get(LabImage, img_id)
     if not im or im.submission_id != s.id:
@@ -601,7 +783,7 @@ def delete_image(sid: int, img_id: int, user: User = Depends(current_user), db: 
 
 @router.get("/{sid}/file")
 def original_file(sid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    _need_bansuk(user)
+    _need_staff(user)
     s = _get(db, user, sid)
     if not s.file_key:
         raise HTTPException(404, "원본 파일이 없습니다")

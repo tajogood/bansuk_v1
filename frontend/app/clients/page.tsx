@@ -1,0 +1,252 @@
+"use client";
+
+/* 의뢰처·과제·검사 소요일: 농장이 아닌 의뢰처(연구기관·회사·부화장·개인)와 정부과제 등은 언제든 새로 만든다.
+   검사 소요일은 완료 예정일 계산에 쓴다 (정하지 않은 검사는 예정일이 없고 '검사 대기'로 보인다). */
+import { useCallback, useEffect, useState } from "react";
+import { labDeskApi, loadSession } from "@/lib/api";
+import { useLang, useT } from "@/lib/i18n";
+import { LAB_KINDS } from "@/lib/lab";
+import { CLIENT_KINDS, SIDO } from "@/lib/labdesk";
+import type { LabClientRow, LabKind, LabProjectRow, LabTurnaroundRow, Session } from "@/lib/types";
+import "../desk.css";
+
+type Tab = "clients" | "projects" | "turnaround";
+
+const blankClient = (): Partial<LabClientRow> => ({ name: "", kind: "institute", contact: "", phone: "", email: "", sido: "", sigungu: "", address: "", note: "", active: true, aliases: [] });
+const blankProject = (): Partial<LabProjectRow> => ({ name: "", code: "", client_id: null, starts_on: null, ends_on: null, manager: "", note: "", active: true });
+
+function Clients({ token }: { token: string }) {
+  const t = useT();
+  const lang = useLang();
+  const [rows, setRows] = useState<LabClientRow[] | null>(null);
+  const [can, setCan] = useState(false);
+  const [edit, setEdit] = useState<{ id: number | null; v: Partial<LabClientRow> } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const load = useCallback(() => labDeskApi.clients(token).then((r) => { setRows(r.items); setCan(r.can_edit); }).catch((e) => setErr(e.message)), [token]);
+  useEffect(() => { load(); }, [load, lang]);
+  const save = async () => {
+    if (!edit) return;
+    setErr(null);
+    try {
+      const v = edit.v;
+      await labDeskApi.saveClient(token, edit.id, { ...v, aliases: (v.aliases ?? []).filter(Boolean) });
+      setEdit(null);
+      load();
+    } catch (e) { setErr((e as Error).message); }
+  };
+  const set = (p: Partial<LabClientRow>) => setEdit((e) => (e ? { ...e, v: { ...e.v, ...p } } : e));
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <div><h2>{t("의뢰처")}</h2><p className="muted-s">{t("농장이 아닌 의뢰처입니다. 농장은 처음 의뢰할 때 접수 화면에서 '검사만 농장'으로 등록됩니다.")}</p></div>
+        {can && !edit && <button type="button" className="btn-primary" onClick={() => setEdit({ id: null, v: blankClient() })}>+ {t("새 의뢰처")}</button>}
+      </div>
+      {edit && (
+        <div className="ct-form">
+          <label>{t("이름")}<input autoFocus value={edit.v.name ?? ""} onChange={(e) => set({ name: e.target.value })} /></label>
+          <label>{t("구분")}
+            <select value={edit.v.kind} onChange={(e) => set({ kind: e.target.value as LabClientRow["kind"] })}>
+              {CLIENT_KINDS.map((c) => <option key={c.code} value={c.code}>{t(c.label)}</option>)}
+            </select>
+          </label>
+          <label>{t("담당자")}<input value={edit.v.contact ?? ""} onChange={(e) => set({ contact: e.target.value })} /></label>
+          <label>{t("연락처")}<input value={edit.v.phone ?? ""} onChange={(e) => set({ phone: e.target.value })} /></label>
+          <label>{t("이메일 (성적서 보낼 곳)")}<input type="email" value={edit.v.email ?? ""} onChange={(e) => set({ email: e.target.value })} /></label>
+          <label>{t("시도")}
+            <select value={edit.v.sido ?? ""} onChange={(e) => set({ sido: e.target.value })}>
+              <option value="">{t("모름")}</option>
+              {SIDO.map((s) => <option key={s} value={s}>{t(s)}</option>)}
+            </select>
+          </label>
+          <label>{t("시군구")}<input value={edit.v.sigungu ?? ""} onChange={(e) => set({ sigungu: e.target.value })} /></label>
+          <label className="ct-span3">{t("다르게 적힌 이름 (쉼표로 구분)")}
+            <input value={(edit.v.aliases ?? []).join(", ")} placeholder={t("예전 성적서에 다르게 적힌 이름")} onChange={(e) => set({ aliases: e.target.value.split(/[,，]/).map((x) => x.trim()) })} />
+          </label>
+          <label className="ct-span3">{t("메모")}<input value={edit.v.note ?? ""} onChange={(e) => set({ note: e.target.value })} /></label>
+          <div className="ct-actions">
+            {err && <span className="bh-err">{err}</span>}
+            {edit.id && (
+              <label className="dk-inline"><input type="checkbox" checked={edit.v.active !== false} onChange={(e) => set({ active: e.target.checked })} />{t("사용 중")}</label>
+            )}
+            <button type="button" className="btn-ghost" onClick={() => setEdit(null)}>{t("취소")}</button>
+            <button type="button" className="btn-primary" onClick={save}>{t("저장")}</button>
+          </div>
+        </div>
+      )}
+      {rows === null ? <div className="bh-skeleton" style={{ height: 160 }} /> : rows.length === 0 ? (
+        <p className="muted-s">{t("등록된 의뢰처가 없습니다. 연구기관·회사·부화장처럼 농장이 아닌 곳에서 검사를 맡기면 등록하세요.")}</p>
+      ) : (
+        <table className="ct-table">
+          <thead><tr><th>{t("이름")}</th><th>{t("구분")}</th><th>{t("담당·연락처")}</th><th>{t("지역")}</th><th>{t("성적서")}</th><th /></tr></thead>
+          <tbody>
+            {rows.map((c) => (
+              <tr key={c.id} className={c.active === false ? "is-off" : ""}>
+                <td><b>{c.name}</b>{c.aliases && c.aliases.length > 0 && <small>{c.aliases.join(", ")}</small>}</td>
+                <td>{t(CLIENT_KINDS.find((k) => k.code === c.kind)?.label ?? c.kind)}</td>
+                <td>{[c.contact, c.phone].filter(Boolean).join(" · ")}{c.email && <small>{c.email}</small>}</td>
+                <td>{[c.sido, c.sigungu].filter(Boolean).join(" ")}</td>
+                <td><a href={`/lab/?client=${c.id}`}>{t("{n}건", { n: c.reports ?? 0 })}</a></td>
+                <td>{can && <button type="button" className="link-btn" onClick={() => setEdit({ id: c.id, v: { ...c } })}>{t("고치기")}</button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {err && !edit && <p className="bh-err">{err}</p>}
+    </section>
+  );
+}
+
+function Projects({ token }: { token: string }) {
+  const t = useT();
+  const lang = useLang();
+  const [rows, setRows] = useState<LabProjectRow[] | null>(null);
+  const [clients, setClients] = useState<LabClientRow[]>([]);
+  const [can, setCan] = useState(false);
+  const [edit, setEdit] = useState<{ id: number | null; v: Partial<LabProjectRow> } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const load = useCallback(() => labDeskApi.projects(token).then((r) => { setRows(r.items); setCan(r.can_edit); }).catch((e) => setErr(e.message)), [token]);
+  useEffect(() => { load(); labDeskApi.clients(token).then((r) => setClients(r.items)).catch(() => {}); }, [load, token, lang]);
+  const set = (p: Partial<LabProjectRow>) => setEdit((e) => (e ? { ...e, v: { ...e.v, ...p } } : e));
+  const save = async () => {
+    if (!edit) return;
+    setErr(null);
+    try { await labDeskApi.saveProject(token, edit.id, edit.v); setEdit(null); load(); } catch (e) { setErr((e as Error).message); }
+  };
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <div><h2>{t("과제")}</h2><p className="muted-s">{t("정부과제·연구 용역처럼 묶어 볼 검사입니다. 접수할 때 과제를 고르면 성적서가 과제별로 모입니다.")}</p></div>
+        {can && !edit && <button type="button" className="btn-primary" onClick={() => setEdit({ id: null, v: blankProject() })}>+ {t("새 과제")}</button>}
+      </div>
+      {edit && (
+        <div className="ct-form">
+          <label className="ct-span3">{t("과제 이름")}<input autoFocus value={edit.v.name ?? ""} onChange={(e) => set({ name: e.target.value })} /></label>
+          <label>{t("과제번호")}<input value={edit.v.code ?? ""} onChange={(e) => set({ code: e.target.value })} /></label>
+          <label>{t("발주·주관 기관")}
+            <select value={edit.v.client_id ?? ""} onChange={(e) => set({ client_id: Number(e.target.value) || null })}>
+              <option value="">{t("없음")}</option>
+              {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </label>
+          <label>{t("책임자")}<input value={edit.v.manager ?? ""} onChange={(e) => set({ manager: e.target.value })} /></label>
+          <label>{t("시작")}<input type="date" value={edit.v.starts_on ?? ""} onChange={(e) => set({ starts_on: e.target.value || null })} /></label>
+          <label>{t("끝")}<input type="date" value={edit.v.ends_on ?? ""} onChange={(e) => set({ ends_on: e.target.value || null })} /></label>
+          <label>{t("메모")}<input value={edit.v.note ?? ""} onChange={(e) => set({ note: e.target.value })} /></label>
+          <div className="ct-actions">
+            {err && <span className="bh-err">{err}</span>}
+            {edit.id && <label className="dk-inline"><input type="checkbox" checked={edit.v.active !== false} onChange={(e) => set({ active: e.target.checked })} />{t("진행 중")}</label>}
+            <button type="button" className="btn-ghost" onClick={() => setEdit(null)}>{t("취소")}</button>
+            <button type="button" className="btn-primary" onClick={save}>{t("저장")}</button>
+          </div>
+        </div>
+      )}
+      {rows === null ? <div className="bh-skeleton" style={{ height: 160 }} /> : rows.length === 0 ? (
+        <p className="muted-s">{t("등록된 과제가 없습니다.")}</p>
+      ) : (
+        <table className="ct-table">
+          <thead><tr><th>{t("과제")}</th><th>{t("기관")}</th><th>{t("기간")}</th><th>{t("책임자")}</th><th>{t("성적서")}</th><th /></tr></thead>
+          <tbody>
+            {rows.map((p) => (
+              <tr key={p.id} className={p.active ? "" : "is-off"}>
+                <td><b>{p.name}</b>{p.code && <small>{p.code}</small>}</td>
+                <td>{p.client ?? ""}</td>
+                <td>{[p.starts_on, p.ends_on].filter(Boolean).join(" ~ ")}</td>
+                <td>{p.manager ?? ""}</td>
+                <td><a href={`/lab/?project=${p.id}`}>{t("{n}건", { n: p.reports })}</a></td>
+                <td>{can && <button type="button" className="link-btn" onClick={() => setEdit({ id: p.id, v: { ...p } })}>{t("고치기")}</button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {err && !edit && <p className="bh-err">{err}</p>}
+    </section>
+  );
+}
+
+function Turnaround({ token }: { token: string }) {
+  const t = useT();
+  const [rows, setRows] = useState<LabTurnaroundRow[] | null>(null);
+  const [can, setCan] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { labDeskApi.turnaround(token).then((r) => { setRows(r.items); setCan(r.can_edit); }).catch((e) => setErr(e.message)); }, [token]);
+  const set = (i: number, p: Partial<LabTurnaroundRow>) => setRows((r) => (r ? r.map((x, j) => (j === i ? { ...x, ...p } : x)) : r));
+  const save = async () => {
+    if (!rows) return;
+    setErr(null);
+    setMsg(null);
+    try {
+      const r = await labDeskApi.saveTurnaround(token, rows.filter((x) => x.days >= 0));
+      setRows(r.items);
+      setMsg(t("저장했습니다. 끝나지 않은 접수의 예정일도 다시 계산했습니다 (직접 정한 날짜는 그대로)."));
+    } catch (e) { setErr((e as Error).message); }
+  };
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <div>
+          <h2>{t("검사 소요일")}</h2>
+          <p className="muted-s">{t("접수일에 이 일수를 더해 완료 예정일을 정합니다. 검사 항목을 적으면 그 이름이 들어간 검사에만, 비우면 그 분야 전체에 씁니다. 정하지 않은 검사는 예정일 없이 '검사 대기'로 보입니다.")}</p>
+        </div>
+      </div>
+      {rows === null ? <div className="bh-skeleton" style={{ height: 120 }} /> : (
+        <div className="ct-ta" role="table" aria-label={t("검사 소요일")}>
+          <span className="ct-ta-head">{t("분야")}</span><span className="ct-ta-head">{t("검사 항목 (비우면 분야 전체)")}</span><span className="ct-ta-head">{t("소요일")}</span><span />
+          {rows.map((r, i) => (
+            <div key={i} style={{ display: "contents" }}>
+              <select value={r.kind} disabled={!can} onChange={(e) => set(i, { kind: e.target.value as LabKind })} aria-label={t("분야")}>
+                {LAB_KINDS.map((l) => <option key={l.code} value={l.code}>{t(l.label)}</option>)}
+              </select>
+              <input value={r.target ?? ""} disabled={!can} placeholder={t("분야 전체")} onChange={(e) => set(i, { target: e.target.value || null })} aria-label={t("검사 항목")} />
+              <span className="dk-inline"><input type="number" min={0} max={365} value={r.days} disabled={!can} onChange={(e) => set(i, { days: Math.max(0, Number(e.target.value) || 0) })} aria-label={t("소요일")} />{t("일")}</span>
+              {can ? <button type="button" className="dk-x" aria-label={t("빼기")} onClick={() => setRows(rows.filter((_, j) => j !== i))}>×</button> : <span />}
+            </div>
+          ))}
+        </div>
+      )}
+      {can && rows && (
+        <div className="cs-actions" style={{ marginTop: 12, display: "flex", gap: 8, alignItems: "center" }}>
+          <button type="button" className="btn-ghost" onClick={() => setRows([...rows, { kind: "pcr", target: null, days: 2 }])}>+ {t("줄 추가")}</button>
+          <span className="cs-spacer" style={{ flex: 1 }} />
+          {msg && <span className="muted-s">{msg}</span>}
+          <button type="button" className="btn-primary" onClick={save}>{t("저장")}</button>
+        </div>
+      )}
+      {!can && <p className="muted-s">{t("소요일은 대표·운영팀장이 정합니다. 개별 접수의 예정일은 접수함에서 바꿀 수 있습니다.")}</p>}
+      {err && <p className="bh-err">{err}</p>}
+    </section>
+  );
+}
+
+export default function ClientsPage() {
+  const t = useT();
+  const [session, setSession] = useState<Session | null>(null);
+  const [tab, setTab] = useState<Tab>("clients");
+  useEffect(() => {
+    setSession(loadSession());
+    const p = new URLSearchParams(window.location.search).get("tab");
+    if (p === "projects" || p === "turnaround") setTab(p);
+  }, []);
+  if (!session) return <div className="bh"><p>{t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a></p></div>;
+  const go = (x: Tab) => { setTab(x); window.history.replaceState(null, "", x === "clients" ? "/clients/" : `/clients/?tab=${x}`); };
+  return (
+    <div className="bh dk">
+      <header className="bh-head">
+        <div>
+          <h1>{t("의뢰처·과제")}</h1>
+          <div className="ph-meta"><span>{t("관리 농장이 아닌 의뢰와 과제성 검사를 묶어 봅니다.")}</span></div>
+        </div>
+        <div className="seg" role="tablist" aria-label={t("보기")}>
+          <button type="button" role="tab" aria-pressed={tab === "clients"} aria-selected={tab === "clients"} onClick={() => go("clients")}>{t("의뢰처")}</button>
+          <button type="button" role="tab" aria-pressed={tab === "projects"} aria-selected={tab === "projects"} onClick={() => go("projects")}>{t("과제")}</button>
+          <button type="button" role="tab" aria-pressed={tab === "turnaround"} aria-selected={tab === "turnaround"} onClick={() => go("turnaround")}>{t("검사 소요일")}</button>
+        </div>
+      </header>
+      {tab === "clients" && <Clients token={session.token} />}
+      {tab === "projects" && <Projects token={session.token} />}
+      {tab === "turnaround" && <Turnaround token={session.token} />}
+    </div>
+  );
+}

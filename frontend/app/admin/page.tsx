@@ -11,9 +11,10 @@ import { k, locale, tr, useLang } from "@/lib/i18n";
 import "../analysis.css";
 import "../admin.css";
 
-const ROLE_ORDER: Role[] = ["farm_owner", "bansuk_vet", "bansuk_staff", "admin"];
+const ROLE_ORDER: Role[] = ["farm_owner", "lab_researcher", "bansuk_vet", "bansuk_staff", "admin"];
 const ROLE_HELP: Record<Role, string> = {
   farm_owner: k("고른 농장만 보고 입력합니다"),
+  lab_researcher: k("검사 접수함·결과 입력·성적서, 농장 목록(일령·특이사항). 생산 자료는 안 봄"),
   bansuk_vet: k("모든 농장, 보고서 발행, 분석기"),
   bansuk_staff: k("모든 농장, 보고서 발행, 분석기"),
   admin: k("위 권한 + 계정·농장 관리"),
@@ -488,7 +489,7 @@ export default function AdminPage() {
                 <label key={r} className="ad-radio">
                   <input type="radio" name="role" checked={userDraft.role === r} onChange={() => setUserDraft({ ...userDraft, role: r })} />
                   <span>
-                    <b>{{ farm_owner: t("농장"), bansuk_vet: t("수의사·연구원"), bansuk_staff: t("반석 직원"), admin: t("반석 관리자") }[r]}</b>
+                    <b>{{ farm_owner: t("농장"), lab_researcher: t("연구원"), bansuk_vet: t("수의사"), bansuk_staff: t("반석 직원"), admin: t("반석 관리자") }[r]}</b>
                     <small>{t(ROLE_HELP[r])}</small>
                   </span>
                 </label>

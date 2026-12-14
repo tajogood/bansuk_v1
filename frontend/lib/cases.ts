@@ -159,6 +159,7 @@ function shortDate(iso: string): string {
 /** 알림을 누르면 갈 곳 */
 export function notificationHref(n: { kind: string; case_id: number | null; data: Record<string, unknown> | null }): string {
   const d = n.data ?? {};
+  if (n.kind === "lab_order_new" || n.kind === "lab_due_changed") return `/desk/?order=${d.order_id}`;
   if (d.lab_id) return `/lab/?id=${d.lab_id}`;
   if (n.kind === "vaccination_week") return "/vaccines/";
   if (d.flock_id && n.kind.startsWith("vaccination")) return `/vaccination/?flock=${d.flock_id}`;
@@ -193,6 +194,14 @@ export function notificationText(kind: string, d: Record<string, unknown>): stri
       return tr("검사 결과가 나왔습니다 ({what})", { what: [v(d.house), v(d.target)].filter(Boolean).join(", ") || v(d.farm) });
     case "lab_updated":
       return tr("검사 결과가 수정됐습니다 ({what})", { what: [v(d.house), v(d.target)].filter(Boolean).join(", ") || v(d.farm) });
+    case "lab_order_new":
+      return tr("새 검사 접수: {farm} · {tests}", { farm: v(d.farm), tests: v(d.tests) });
+    case "lab_ready":
+      return tr("결과 입력 완료, 발행을 정해 주세요: {farm} {target}", { farm: v(d.farm), target: v(d.target) });
+    case "lab_due_changed":
+      return d.due
+        ? tr("{farm} 검사 완료 예정일이 {date}로 바뀌었습니다", { farm: v(d.farm), date: shortDate(v(d.due)) })
+        : tr("{farm} 검사 완료 예정일이 지워졌습니다", { farm: v(d.farm) });
     case "case_diagnosed":
       return tr("최종 진단이 나왔습니다 ({house})", { house: v(d.house) || v(d.farm) });
     case "vaccination_soon":

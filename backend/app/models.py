@@ -81,6 +81,8 @@ class Farm(Base):
     address: Mapped[str | None] = mapped_column(String(200))
     owner_name: Mapped[str | None] = mapped_column(String(50))
     phone: Mapped[str | None] = mapped_column(String(30))
+    # 컨설팅사가 적어 두는 농장 특이사항 (연구원도 검사할 때 본다)
+    note: Mapped[str | None] = mapped_column(Text)
 
     houses: Mapped[list[House]] = relationship(back_populates="farm", order_by="House.sort_order")
     config: Mapped[FarmInputConfig | None] = relationship(back_populates="farm", uselist=False)
@@ -836,8 +838,24 @@ class LabSubmission(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     report_no: Mapped[str | None] = mapped_column(String(40), index=True)  # 접수번호 (예: BS26-PCR-0040)
     kind: Mapped[str] = mapped_column(String(20), default="pcr")
+    # requested 접수됨(결과 없음) → draft 입력 중 → ready 입력 완료(발행 결정 대기) → issued 발행
     status: Mapped[str] = mapped_column(String(10), default="draft")
-    farm_id: Mapped[int] = mapped_column(ForeignKey("farm.id"), index=True)
+    consultancy_id: Mapped[int | None] = mapped_column(ForeignKey("consultancy.id"), index=True)
+    # 의뢰처: 농장(관리·검사만) 또는 농장이 아닌 의뢰처(기관·회사·개인) 중 하나
+    farm_id: Mapped[int | None] = mapped_column(ForeignKey("farm.id"), index=True)
+    client_id: Mapped[int | None] = mapped_column(ForeignKey("lab_client.id"), index=True)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("lab_project.id"), index=True)
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("lab_order.id"), index=True)
+    due_on: Mapped[dt.date | None] = mapped_column(Date)  # 완료 예정일
+    # 농장이 아닌 의뢰처의 결과를 방역 현황·발생 공유에 넣을지 (None: 아직 정하지 않음 → 넣지 않음)
+    epi_share: Mapped[bool | None] = mapped_column(Boolean)
+    epi_sido: Mapped[str | None] = mapped_column(String(20))
+    epi_sigungu: Mapped[str | None] = mapped_column(String(30))
+    epi_place: Mapped[str | None] = mapped_column(String(100))  # 읍면동까지
+    epi_species: Mapped[str | None] = mapped_column(String(30))
+    epi_note: Mapped[str | None] = mapped_column(String(300))
+    epi_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    epi_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
     house_id: Mapped[int | None] = mapped_column(ForeignKey("house.id"))
     flock_id: Mapped[int | None] = mapped_column(ForeignKey("flock.id"), index=True)
     case_id: Mapped[int | None] = mapped_column(ForeignKey("necropsy_case.id"), index=True)  # 부검 건에서 의뢰한 검사
@@ -865,6 +883,84 @@ class LabSubmission(Base):
     created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class LabClient(Base):
+    """농장이 아닌 의뢰처: 연구기관·회사·부화장·개인. 농장 의뢰는 Farm(관리 농장, 검사만 농장)을 쓴다."""
+
+    __tablename__ = "lab_client"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    consultancy_id: Mapped[int | None] = mapped_column(ForeignKey("consultancy.id"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(20), default="institute")  # institute 연구기관 | company 회사 | hatchery 부화장 | person 개인 | other
+    aliases: Mapped[list] = mapped_column(JSON, default=list)  # 성적서에 다르게 적힌 이름들
+    contact: Mapped[str | None] = mapped_column(String(60))  # 담당자
+    phone: Mapped[str | None] = mapped_column(String(30))
+    email: Mapped[str | None] = mapped_column(String(120))
+    sido: Mapped[str | None] = mapped_column(String(20))  # 방역 반영할 때 기본 지역
+    sigungu: Mapped[str | None] = mapped_column(String(30))
+    address: Mapped[str | None] = mapped_column(String(200))
+    note: Mapped[str | None] = mapped_column(Text)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class LabProject(Base):
+    """과제: 정부과제·연구 용역 등. 접수·성적서를 묶어 본다."""
+
+    __tablename__ = "lab_project"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    consultancy_id: Mapped[int | None] = mapped_column(ForeignKey("consultancy.id"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    code: Mapped[str | None] = mapped_column(String(60))  # 과제번호
+    client_id: Mapped[int | None] = mapped_column(ForeignKey("lab_client.id"))  # 발주·주관 기관
+    starts_on: Mapped[dt.date | None] = mapped_column(Date)
+    ends_on: Mapped[dt.date | None] = mapped_column(Date)
+    manager: Mapped[str | None] = mapped_column(String(60))  # 책임자
+    note: Mapped[str | None] = mapped_column(Text)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class LabOrder(Base):
+    """검사 접수 한 건: 한 번에 받아 온 시료와 맡긴 검사들. 검사마다 성적서(LabSubmission)가 하나씩 생긴다."""
+
+    __tablename__ = "lab_order"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    consultancy_id: Mapped[int | None] = mapped_column(ForeignKey("consultancy.id"), index=True)
+    order_no: Mapped[str | None] = mapped_column(String(30), index=True)
+    farm_id: Mapped[int | None] = mapped_column(ForeignKey("farm.id"), index=True)
+    house_id: Mapped[int | None] = mapped_column(ForeignKey("house.id"))
+    flock_id: Mapped[int | None] = mapped_column(ForeignKey("flock.id"))
+    client_id: Mapped[int | None] = mapped_column(ForeignKey("lab_client.id"), index=True)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("lab_project.id"), index=True)
+    house_label: Mapped[str | None] = mapped_column(String(120))  # 계사·시료 출처 (등록 안 된 계사, 기관 시료 등)
+    species: Mapped[str | None] = mapped_column(String(30))  # 축종 (닭이 아닐 때)
+    received_on: Mapped[dt.date] = mapped_column(Date)  # 접수일
+    sampled_on: Mapped[dt.date | None] = mapped_column(Date)
+    age_days: Mapped[int | None] = mapped_column(Integer)  # 채취일 일령
+    placed_on: Mapped[dt.date | None] = mapped_column(Date)  # 입추일 (관리 농장이 아니면 직접)
+    samples: Mapped[list] = mapped_column(JSON, default=list)  # [{"kind": "혈청", "count": 20}, …]
+    note: Mapped[str | None] = mapped_column(Text)  # 현장 상황·요청 사항
+    due_on: Mapped[dt.date | None] = mapped_column(Date)  # 완료 예정일 (검사별 예정일 중 가장 늦은 날)
+    due_manual: Mapped[bool] = mapped_column(Boolean, default=False)  # 사람이 바꾼 예정일
+    requested_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))  # 접수한 사람 (대표·운영팀장)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class LabTurnaround(Base):
+    """검사별 기본 소요일 (컨설팅사가 정한다). target이 비면 그 분야 전체 기본값."""
+
+    __tablename__ = "lab_turnaround"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    consultancy_id: Mapped[int | None] = mapped_column(ForeignKey("consultancy.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    target: Mapped[str | None] = mapped_column(String(120))
+    days: Mapped[int] = mapped_column(Integer)
 
 
 class LabSample(Base):
@@ -1224,3 +1320,13 @@ class OfficialOutbreak(Base):
     agency: Mapped[str | None] = mapped_column(String(100))
     ceased_on: Mapped[dt.date | None] = mapped_column(Date)
     fetched_at: Mapped[dt.datetime] = mapped_column(DateTime)
+
+
+# 성적서의 컨설팅사: 농장 성적서는 농장의 컨설팅사를 따른다 (가져오기·예시 자료 등 어디서 만들든)
+from sqlalchemy import event, select  # noqa: E402
+
+
+@event.listens_for(LabSubmission, "before_insert")
+def _lab_submission_cid(_mapper, conn, target: LabSubmission) -> None:
+    if target.consultancy_id is None and target.farm_id is not None:
+        target.consultancy_id = conn.execute(select(Farm.consultancy_id).where(Farm.id == target.farm_id)).scalar()

@@ -18,7 +18,7 @@ from ..audit import audit
 from ..db import get_db
 from ..models import AuditLog, Farm, FarmInputConfig, House, User, UserFarm
 from ..security import (
-    BANSUK_ROLES,
+    STAFF_ROLES,
     ROLE_LABELS,
     admin_user,
     cid_eq,
@@ -33,7 +33,7 @@ from ..importers import FORMATS, LABELS
 from ..settings import EGG_GRADES
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
-Role = Literal["admin", "bansuk_vet", "bansuk_staff", "farm_owner", "farm_manager", "farm_worker", "farm_viewer"]
+Role = Literal["admin", "bansuk_vet", "bansuk_staff", "lab_researcher", "farm_owner", "farm_manager", "farm_worker", "farm_viewer"]
 
 
 # ---------- 계정 ----------
@@ -83,7 +83,7 @@ class UserPatch(BaseModel):
 
 
 def _check_farms(db: Session, role: str, farm_ids: list[int]) -> list[int]:
-    if role in BANSUK_ROLES:
+    if role in STAFF_ROLES:
         return []  # 컨설팅사 계정은 자기 컨설팅사 농장을 모두 본다
     if not farm_ids:
         raise HTTPException(400, "농장 계정은 농장을 하나 이상 골라야 합니다")
@@ -98,13 +98,13 @@ def _mine(db: Session, u: User) -> bool:
     if u.role == "platform_admin":
         return False
     cid = current_cid()
-    if u.role in BANSUK_ROLES:
+    if u.role in STAFF_ROLES:
         return u.consultancy_id == cid
     farms = {r.farm_id for r in db.query(UserFarm).filter_by(user_id=u.id)}
     if farms:
         return bool(farms & consultancy_farm_ids(db, cid))
     maker = db.get(User, u.created_by) if u.created_by else None
-    return bool(maker and maker.role in BANSUK_ROLES and maker.consultancy_id == cid)
+    return bool(maker and maker.role in STAFF_ROLES and maker.consultancy_id == cid)
 
 
 def _user_or_404(db: Session, user_id: int) -> User:
@@ -141,7 +141,7 @@ def list_users(_: User = Depends(admin_user), db: Session = Depends(get_db)):
 def create_user(body: UserIn, admin: User = Depends(admin_user), db: Session = Depends(get_db)):
     farm_ids = _check_farms(db, body.role, body.farm_ids)
     u = User(name=body.name.strip(), role=body.role, created_by=admin.id,
-             consultancy_id=current_cid() if body.role in BANSUK_ROLES else None)
+             consultancy_id=current_cid() if body.role in STAFF_ROLES else None)
     set_contact(db, u, body.email, body.phone)
     temp = set_temp_pin(u)
     db.add(u)
@@ -171,7 +171,7 @@ def update_user(user_id: int, body: UserPatch, admin: User = Depends(admin_user)
     if body.role is not None and body.role != u.role:
         changes["role"] = [u.role, body.role]
         u.role = body.role
-        u.consultancy_id = current_cid() if body.role in BANSUK_ROLES else None
+        u.consultancy_id = current_cid() if body.role in STAFF_ROLES else None
     if body.farm_ids is not None or "role" in changes:
         ids = body.farm_ids if body.farm_ids is not None else [r.farm_id for r in db.query(UserFarm).filter_by(user_id=u.id)]
         farm_ids = _check_farms(db, role, ids)
@@ -436,6 +436,19 @@ ACTION_LABELS = {
     "lab_unissued": "검사 결과 발행 취소",
     "lab_deleted": "검사 결과 삭제",
     "lab_imported": "성적서 파일 올림",
+    "lab_completed": "검사 결과 입력 완료",
+    "lab_reopened": "검사 결과 다시 입력",
+    "lab_epi_decided": "방역 현황 반영 결정",
+    "lab_order_created": "검사 접수",
+    "lab_order_updated": "검사 접수 수정",
+    "lab_order_deleted": "검사 접수 삭제",
+    "lab_due_changed": "완료 예정일 변경",
+    "lab_turnaround_changed": "검사 소요일 설정",
+    "lab_client_created": "의뢰처 등록",
+    "lab_client_updated": "의뢰처 수정",
+    "lab_project_created": "과제 등록",
+    "lab_project_updated": "과제 수정",
+    "farm_note_changed": "농장 특이사항 수정",
     "photos_archived": "지난 부검 사진 올림",
     "labels_exported": "사진 학습 데이터 내보냄",
     "import_applied": "엑셀 업로드 반영",

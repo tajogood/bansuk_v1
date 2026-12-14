@@ -15,7 +15,7 @@ from ..consultancies import seed_consultancy
 from ..db import get_db
 from ..models import Consultancy, Farm, User
 from ..security import (
-    BANSUK_ROLES,
+    STAFF_ROLES,
     PLATFORM_ROLE,
     current_user,
     set_contact,
@@ -53,7 +53,7 @@ def _admin_dict(u: User) -> dict:
 
 def _dict(db: Session, c: Consultancy) -> dict:
     farms = db.query(func.count(Farm.id)).filter(Farm.consultancy_id == c.id, Farm.active.is_(True)).scalar() or 0
-    staff = db.query(func.count(User.id)).filter(User.consultancy_id == c.id, User.role.in_(BANSUK_ROLES), User.active.is_(True)).scalar() or 0
+    staff = db.query(func.count(User.id)).filter(User.consultancy_id == c.id, User.role.in_(STAFF_ROLES), User.active.is_(True)).scalar() or 0
     admins = db.query(User).filter(User.consultancy_id == c.id, User.role == "admin").order_by(User.name).all()
     return {"id": c.id, "name": c.name, "note": c.note, "active": c.active, "farms": farms, "staff": staff,
             "admins": [_admin_dict(u) for u in admins], "created_at": c.created_at.isoformat() if c.created_at else None}
@@ -96,7 +96,7 @@ def update_consultancy(cid: int, body: ConsultancyIn, user: User = Depends(platf
     c.name, c.note, c.active = name, (body.note or "").strip() or None, body.active
     if was_active and not body.active:
         # 끈 컨설팅사의 직원은 로그인할 수 없게 (농장 계정은 그대로: 다른 컨설팅사로 옮길 수 있게)
-        for u in db.query(User).filter(User.consultancy_id == c.id, User.role.in_(BANSUK_ROLES), User.active.is_(True)):
+        for u in db.query(User).filter(User.consultancy_id == c.id, User.role.in_(STAFF_ROLES), User.active.is_(True)):
             u.active = False
             revoke_tokens(db, u.id)
     audit(db, user.id, "consultancy_updated", detail={"consultancy_id": c.id, "active": c.active})

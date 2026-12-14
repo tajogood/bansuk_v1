@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from ..audit import audit
 from ..db import engine, get_db
 from ..models import AuditLog, Consultancy, DailyRecord, Farm, Flock, House, ReferenceSet, User, UserFarm
-from ..security import BANSUK_ROLES, PLATFORM_ROLE, ROLE_LABELS, now, revoke_tokens, set_temp_pin
+from ..security import STAFF_ROLES, PLATFORM_ROLE, ROLE_LABELS, now, revoke_tokens, set_temp_pin
 from .platform import platform_user
 
 router = APIRouter(prefix="/api/platform", tags=["platform"])
@@ -57,7 +57,7 @@ def _user_cids(db: Session) -> dict[int, int | None]:
     for u in db.query(User.id, User.role, User.consultancy_id):
         if u.role == PLATFORM_ROLE:
             out[u.id] = None
-        elif u.role in BANSUK_ROLES:
+        elif u.role in STAFF_ROLES:
             out[u.id] = u.consultancy_id
         else:
             out[u.id] = farm_cid.get(first_farm.get(u.id))
@@ -84,7 +84,7 @@ def overview(_: User = Depends(platform_user), db: Session = Depends(get_db)):
     per = defaultdict(lambda: {"staff": 0, "farm_users": 0, "last_login": None})
     for u in users:
         c = ucid.get(u.id)
-        if u.role in BANSUK_ROLES:
+        if u.role in STAFF_ROLES:
             per[c]["staff"] += 1
         elif u.role in FARM_ROLES:
             per[c]["farm_users"] += 1
@@ -107,7 +107,7 @@ def overview(_: User = Depends(platform_user), db: Session = Depends(get_db)):
             "farms": sum(1 for f in farms if f.active), "houses": db.query(func.count(House.id)).scalar() or 0,
             "flocks_active": db.query(func.count(Flock.id)).filter(Flock.status != "closed").scalar() or 0,
             "users": len(users), "users_active": sum(1 for u in users if u.active),
-            "staff": sum(1 for u in users if u.role in BANSUK_ROLES), "farm_users": sum(1 for u in users if u.role in FARM_ROLES),
+            "staff": sum(1 for u in users if u.role in STAFF_ROLES), "farm_users": sum(1 for u in users if u.role in FARM_ROLES),
             "platform": sum(1 for u in users if u.role == PLATFORM_ROLE),
             "records": total_rec, "records_7d": sum(rec7.values()),
             "logins_7d": sum(1 for u in users if u.last_login_at and u.last_login_at.date() >= week_ago),
@@ -131,7 +131,7 @@ def users(q: str = "", role: str = "", cid: int | None = None, _: User = Depends
     ql = q.strip().lower()
     for u in db.query(User).order_by(User.role, User.name):
         c = ucid.get(u.id)
-        if role == "staff" and u.role not in BANSUK_ROLES:
+        if role == "staff" and u.role not in STAFF_ROLES:
             continue
         if role == "farm" and u.role not in FARM_ROLES:
             continue

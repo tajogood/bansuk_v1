@@ -10,15 +10,29 @@ import ImageManager, { type Pending } from "@/components/lab/ImageManager";
 import ImportDialog from "@/components/lab/ImportDialog";
 import ReportSheet from "@/components/lab/ReportSheet";
 import SpreadPanel from "@/components/lab/SpreadPanel";
-import { casesApi, flocksApi, labApi, loadSession } from "@/lib/api";
+import EpiPanel from "@/components/lab/EpiPanel";
+import { downloadReport } from "@/components/lab/download";
+import { casesApi, flocksApi, labApi, labDeskApi, loadSession } from "@/lib/api";
 import { DISEASES, label } from "@/lib/cases";
 import { k, tr, useLang, useT } from "@/lib/i18n";
 import { ANTIGENS, DEFAULT_ELISA, FORMS, LAB_KINDS, MAX_GROUP, antigenName, countsOf, formName, kindName, meanOf, opinionFor } from "@/lib/lab";
+import { ORIGIN_SHORT, STATUS, md } from "@/lib/labdesk";
 import type { LabBrief, LabDetail, LabForm, LabImageItem, LabIn, LabSampleRow, SeroRow, Session, TiterSeries } from "@/lib/types";
 import "../cases.css";
 import "../lab.css";
 
 const BANSUK = new Set(["bansuk_vet", "bansuk_staff", "admin"]);
+const STAFF = new Set([...BANSUK, "lab_researcher"]);
+
+/** 접수함에서 왔으면 그 접수로 돌아간다 */
+function orderParam(): number | null {
+  if (typeof window === "undefined") return null;
+  return Number(new URLSearchParams(window.location.search).get("o")) || null;
+}
+const withO = (href: string) => {
+  const o = orderParam();
+  return o ? `${href}${href.includes("?") ? "&" : "?"}o=${o}` : href;
+};
 const GROUPS = Array.from({ length: MAX_GROUP + 1 }, (_, i) => i);
 
 function todayLocal() {
@@ -38,7 +52,7 @@ function readMode(): Mode {
 
 function Badge({ r }: { r: LabBrief }) {
   const t = useT();
-  if (r.status === "draft") return <span className="lb-badge is-draft">{t("작성 중")}</span>;
+  if (r.status !== "issued") return <span className={`lb-badge is-draft s-${r.status}`}>{t(STATUS[r.status])}</span>;
   if (r.positive === true) return <span className="lb-badge is-pos">{t("양성")}</span>;
   if (r.positive === false) return <span className="lb-badge is-neg">{t("음성")}</span>;
   return null;
@@ -46,17 +60,24 @@ function Badge({ r }: { r: LabBrief }) {
 
 function whatOf(r: LabBrief): string {
   if (r.title) return r.title;
-  if (r.kind === "serology") return r.antigens.map(antigenName).join(", ") || kindName(r.kind);
+  if (r.kind === "serology") return r.antigens.map(antigenName).join(", ") || r.target || kindName(r.kind);
   return r.target || (r.disease ? label(DISEASES, r.disease) : kindName(r.kind));
 }
 
 // ---------------------------------------------------------------- 목록
 
-function LabList({ session, isBansuk }: { session: Session; isBansuk: boolean }) {
+function LabList({ session, isBansuk, isStaff }: { session: Session; isBansuk: boolean; isStaff: boolean }) {
   const t = useT();
   const lang = useLang();
-  const [farmId, setFarmId] = useState<number | "">(session.farms.length === 1 ? session.farms[0].id : "");
+  const [farmId, setFarmId] = useState<number | "">(() => Number(new URLSearchParams(window.location.search).get("farm")) || (session.farms.length === 1 ? session.farms[0].id : ""));
   const [kind, setKind] = useState<string>("");
+  const [origin, setOrigin] = useState<string>("");
+  const [status, setStatus] = useState<string>("");
+  // 의뢰처·과제 화면에서 '성적서 n건'을 누르고 온 경우
+  const [scope] = useState(() => {
+    const q = new URLSearchParams(window.location.search);
+    return { client_id: Number(q.get("client")) || undefined, project_id: Number(q.get("project")) || undefined };
+  });
   const [items, setItems] = useState<LabBrief[] | null>(null);
   const [houses, setHouses] = useState<{ id: number; name: string }[]>([]);
   const [houseId, setHouseId] = useState<number | "">("");
@@ -67,10 +88,10 @@ function LabList({ session, isBansuk }: { session: Session; isBansuk: boolean })
 
   const load = useCallback(() => {
     labApi
-      .list(session.token, { farm_id: farmId || undefined, kind: kind || undefined })
+      .list(session.token, { farm_id: farmId || undefined, kind: kind || undefined, origin: origin || undefined, status: status || undefined, ...scope })
       .then((r) => setItems(r.items))
       .catch((e) => setError(e.message));
-  }, [session, farmId, kind]);
+  }, [session, farmId, kind, origin, status, scope]);
   useEffect(() => load(), [load, lang]);
 
   useEffect(() => {
@@ -78,26 +99,26 @@ function LabList({ session, isBansuk }: { session: Session; isBansuk: boolean })
     setHouseId("");
     setTiters(null);
     if (!farmId) return;
-    flocksApi
-      .board(session.token, farmId)
+    (isStaff ? labDeskApi.farm(session.token, farmId) : flocksApi.board(session.token, farmId))
       .then((b) => {
         setHouses(b.houses.map((h) => ({ id: h.id, name: h.name })));
       })
       .catch(() => {});
-  }, [session, farmId]);
+  }, [session, farmId, isStaff]);
   useEffect(() => {
     if (!farmId || !houseId) return setTiters(null);
     labApi.titers(session.token, farmId, houseId).then((r) => setTiters(r.series)).catch((e) => setError(e.message));
   }, [session, farmId, houseId, lang]);
 
-  const drafts = items?.filter((i) => i.status === "draft").length ?? 0;
+  const drafts = items?.filter((i) => i.status !== "issued").length ?? 0;
 
   return (
     <div className="cs-body lb-body">
       {isBansuk && (
         <div className="lb-tools">
-          <a className="cs-primary lb-btn" href={`/lab/?new=1${farmId ? `&farm=${farmId}` : ""}`}>
-            {t("결과 입력")}
+          <a className="cs-primary lb-btn" href="/desk/">{t("검사 접수함")}</a>
+          <a className="lb-btn" href={`/lab/?new=1${farmId ? `&farm=${farmId}` : ""}`}>
+            {t("접수 없이 결과 입력")}
           </a>
           <button type="button" className="lb-btn" onClick={() => setImporting(true)}>
             {t("성적서 엑셀 올리기")}
@@ -121,6 +142,11 @@ function LabList({ session, isBansuk }: { session: Session; isBansuk: boolean })
       )}
       {msg && <p className="warn">{msg}</p>}
       {error && <p className="warn warn-error">{error}</p>}
+      {(scope.client_id || scope.project_id) && (
+        <p className="warn">
+          {scope.project_id ? t("이 과제의 성적서만 보고 있습니다.") : t("이 의뢰처의 성적서만 보고 있습니다.")} <a href="/lab/">{t("전체 보기")}</a>
+        </p>
+      )}
 
       <div className="lb-filters">
         {session.farms.length > 1 && (
@@ -137,6 +163,20 @@ function LabList({ session, isBansuk }: { session: Session; isBansuk: boolean })
             <button key={k.code} type="button" aria-pressed={kind === k.code} onClick={() => setKind(k.code)}>{t(k.label)}</button>
           ))}
         </div>
+        {isStaff && (
+          <>
+            <div className="lb-chips" role="radiogroup" aria-label={t("의뢰처")}>
+              <button type="button" aria-pressed={origin === ""} onClick={() => setOrigin("")}>{t("모든 의뢰처")}</button>
+              {(["managed", "test_only", "client"] as const).map((o) => (
+                <button key={o} type="button" aria-pressed={origin === o} onClick={() => setOrigin(o)}>{t(o === "client" ? "기관·과제" : o === "managed" ? "관리 농장" : "검사만 농장")}</button>
+              ))}
+            </div>
+            <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label={t("상태")}>
+              <option value="">{t("모든 상태")}</option>
+              {(["requested", "draft", "ready", "issued"] as const).map((x) => <option key={x} value={x}>{t(STATUS[x])}</option>)}
+            </select>
+          </>
+        )}
       </div>
 
       {farmId !== "" && houses.length > 0 && (
@@ -166,22 +206,24 @@ function LabList({ session, isBansuk }: { session: Session; isBansuk: boolean })
       <section className="cs-sec">
         <div className="cs-sec-head">
           <h2>{t("검사 결과")}</h2>
-          {isBansuk && drafts > 0 && <span className="cs-muted">{t("작성 중 {n}건", { n: drafts })}</span>}
+          {isStaff && drafts > 0 && <span className="cs-muted">{t("발행 전 {n}건", { n: drafts })}</span>}
         </div>
         {items === null ? (
           <p className="cs-muted">{t("불러오는 중")}</p>
         ) : items.length === 0 ? (
-          <p className="cs-muted">{isBansuk ? t("검사 결과가 없습니다. '결과 입력'으로 시작하세요.") : t("아직 받은 검사 결과가 없습니다.")}</p>
+          <p className="cs-muted">{isStaff ? t("조건에 맞는 성적서가 없습니다. 새 검사는 '검사 접수함'에서 접수합니다.") : t("아직 받은 검사 결과가 없습니다.")}</p>
         ) : (
           <ul className="lb-list">
             {items.map((r) => (
               <li key={r.id}>
                 <a href={`/lab/?id=${r.id}`}>
-                  <span className="lb-date">{r.sampled_on ?? "—"}</span>
+                  <span className="lb-date">{r.sampled_on ?? r.requested_on ?? "—"}</span>
                   <span className="lb-main">
                     <strong>{whatOf(r)}</strong>
                     <small>
-                      {[session.farms.length > 1 ? r.farm : "", r.house_label || r.house, r.age_days !== null ? t("{d}일령", { d: r.age_days }) : "", r.form ? formName(r.form) : kindName(r.kind), r.report_no].filter(Boolean).join(" · ")}
+                      {[session.farms.length > 1 || r.client ? r.farm || r.client : "", r.house_label || r.house, r.age_days !== null ? t("{d}일령", { d: r.age_days }) : "", r.form ? formName(r.form) : kindName(r.kind), r.report_no,
+                        r.project ? `${t("과제")}: ${r.project}` : "", isStaff && r.origin && r.origin !== "managed" ? t(ORIGIN_SHORT[r.origin]) : "",
+                        isStaff && r.status !== "issued" && r.due_on ? t("{d} 예정", { d: md(r.due_on) }) : ""].filter(Boolean).join(" · ")}
                     </small>
                   </span>
                   <Badge r={r} />
@@ -217,6 +259,20 @@ function LabView({ session, id }: { session: Session; id: number }) {
       setBusy(false);
     }
   };
+  const dl = async (fmt: "pdf" | "jpg") => {
+    const el = document.getElementById("lab-report-sheet");
+    if (!el || !d) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const name = [d.report_no, d.farm || d.client, d.target].filter(Boolean).join("_").replace(/[\\/:*?"<>|\s]+/g, "_") || `report-${d.id}`;
+      await downloadReport(el, name, fmt);
+    } catch (e) {
+      setError(tr("파일을 만들지 못했습니다: {e}", { e: (e as Error).message }));
+    } finally {
+      setBusy(false);
+    }
+  };
   if (error && !d) return <div className="cs-body"><p className="warn warn-error">{error}</p></div>;
   if (!d) return <div className="cs-body"><p className="cs-muted">{t("불러오는 중")}</p></div>;
   return (
@@ -230,12 +286,22 @@ function LabView({ session, id }: { session: Session; id: number }) {
             {t("원본 엑셀 받기")}
           </button>
         )}
-        <button type="button" className="lb-btn" onClick={() => window.print()}>{t("인쇄 · PDF")}</button>
+        <button type="button" className="lb-btn" disabled={busy} onClick={() => dl("pdf")}>{t("PDF 받기")}</button>
+        <button type="button" className="lb-btn" disabled={busy} onClick={() => dl("jpg")}>{t("JPG 받기")}</button>
+        <button type="button" className="lb-btn" onClick={() => window.print()}>{t("인쇄")}</button>
       </div>
+      {d.is_staff && d.status !== "issued" && (
+        <p className="warn lr-noprint">{d.status === "ready" ? t("연구원이 입력을 마쳤습니다. 대표·운영팀장이 확인하고 발행합니다.") : t("아직 발행 전입니다. 농장·의뢰처에는 보이지 않습니다.")}</p>
+      )}
+      {d.is_staff && !d.farm_id && d.status === "issued" && (
+        <p className="cs-muted lb-note lr-noprint">{t("기관 의뢰처는 계정이 없어 직접 볼 수 없습니다. PDF나 JPG로 받아 메일로 보내세요.")}</p>
+      )}
 
-      <ReportSheet d={d} />
+      <div id="lab-report-sheet"><ReportSheet d={d} /></div>
 
-      {d.kind === "serology" && d.house_id && (
+      {d.epi && <EpiPanel token={session.token} d={d} onSaved={setD} />}
+
+      {d.kind === "serology" && d.house_id && d.farm_id && (
         <section className="cs-sec lr-spread">
           <h2>{t("이 계사의 항체가 흐름 (앞·뒤)")}</h2>
           <SpreadPanel token={session.token} farmId={d.farm_id} houseId={d.house_id} highlight={d.sampled_on} />
@@ -259,32 +325,46 @@ function LabView({ session, id }: { session: Session; id: number }) {
       )}
 
       {error && <p className="warn warn-error">{error}</p>}
-      {d.can_edit && (
+      {d.is_staff && (
         <div className="cs-actions lb-actions lr-noprint">
-          {d.status === "draft" ? (
+          {d.status !== "issued" ? (
             <>
-              <button type="button" className="cs-danger" disabled={busy} onClick={async () => {
-                if (!window.confirm(tr("이 검사 결과를 지울까요?"))) return;
-                await labApi.remove(session.token, d.id).then(() => (window.location.href = "/lab/")).catch((e) => setError(e.message));
-              }}>
-                {t("지우기")}
-              </button>
-              <a className="lb-btn" href={`/lab/?edit=${d.id}`}>{t("고치기")}</a>
-              <button type="button" className="cs-primary" disabled={busy} onClick={() => act(() => labApi.issue(session.token, d.id))}>
-                {t("발행하고 농장에 알리기")}
-              </button>
+              {d.can_issue && !d.order_id && (
+                <button type="button" className="cs-danger" disabled={busy} onClick={async () => {
+                  if (!window.confirm(tr("이 검사 결과를 지울까요?"))) return;
+                  await labApi.remove(session.token, d.id).then(() => (window.location.href = "/lab/")).catch((e) => setError(e.message));
+                }}>
+                  {t("지우기")}
+                </button>
+              )}
+              {d.can_edit && d.status !== "ready" && <a className="lb-btn" href={withO(`/lab/?edit=${d.id}`)}>{d.status === "requested" ? t("결과 입력") : t("고치기")}</a>}
+              {d.status === "draft" && (
+                <button type="button" className={d.can_issue ? "lb-btn" : "cs-primary"} disabled={busy} onClick={() => act(() => labApi.complete(session.token, d.id))}>
+                  {t("입력 완료")}
+                </button>
+              )}
+              {d.status === "ready" && (
+                <button type="button" className="lb-btn" disabled={busy} onClick={() => act(() => labApi.reopen(session.token, d.id))}>
+                  {t("다시 고치기")}
+                </button>
+              )}
+              {d.can_issue && (d.status === "draft" || d.status === "ready") && (
+                <button type="button" className="cs-primary" disabled={busy} onClick={() => act(() => labApi.issue(session.token, d.id))}>
+                  {d.farm_id ? t("발행하고 농장에 알리기") : t("발행")}
+                </button>
+              )}
             </>
-          ) : (
+          ) : d.can_issue ? (
             <>
               <button type="button" disabled={busy} onClick={() => act(() => labApi.unissue(session.token, d.id))}>
                 {t("발행 취소")}
               </button>
-              <a className="lb-btn" href={`/lab/?edit=${d.id}`}>{t("고치기")}</a>
+              <a className="lb-btn" href={withO(`/lab/?edit=${d.id}`)}>{t("고치기")}</a>
             </>
-          )}
+          ) : null}
         </div>
       )}
-      {d.can_edit && d.status === "issued" && <p className="cs-muted lb-note lr-noprint">{t("발행한 결과를 고치면 농장에 '수정됨' 알림이 갑니다.")}</p>}
+      {d.can_issue && d.status === "issued" && d.farm_id && <p className="cs-muted lb-note lr-noprint">{t("발행한 결과를 고치면 농장에 '수정됨' 알림이 갑니다.")}</p>}
     </div>
   );
 }
@@ -379,6 +459,8 @@ function SeroEditor({ rows, onChange }: { rows: SeroRow[]; onChange: (r: SeroRow
 
 function LabEdit({ session, id, caseId, farmId }: { session: Session; id: number | null; caseId: number | null; farmId: number | null }) {
   const t = useT();
+  const isBoss = BANSUK.has(session.user.role);
+  const [who, setWho] = useState<{ client: string | null; fromOrder: boolean; status: string }>({ client: null, fromOrder: false, status: "draft" });
   const [b, setB] = useState<LabIn | null>(null);
   const [images, setImages] = useState<LabImageItem[]>([]);
   const [pending, setPending] = useState<Pending[]>([]);
@@ -394,12 +476,25 @@ function LabEdit({ session, id, caseId, farmId }: { session: Session; id: number
         .then((d) => {
           setImages(d.images);
           if (d.sero[0]) setAntigen(d.sero[0].antigen);
+          else if (d.kind === "serology" && d.target) {
+            // 접수한 검사 이름(예: IB ELISA, MG ELISA)으로 항원을 맞춘다
+            const tg = d.target.toLowerCase().replace(/[^a-z]/g, " ");
+            const m = ANTIGENS.find((a) => a.code.endsWith("_elisa") && new RegExp(`\\b${a.code.split("_")[0]}\\b`).test(tg));
+            if (m) setAntigen(m.code);
+          }
+          setWho({ client: d.client || null, fromOrder: !!d.order_id, status: d.status });
+          // 접수한 검사는 분야에 맞는 양식으로 시작 (혈청 → 항원별 분포, 그 밖 → 시료별 판정)
+          const firstForm = d.form ?? (d.kind === "serology" ? (/elisa/i.test(d.target ?? "") ? "elisa" : "sero_table") : d.kind === "pcr" && /real|q-?pcr|ct/i.test(d.method ?? "") ? "qpcr" : d.kind === "pcr" ? "gel" : "other");
+          const fresh = d.status === "requested" && !d.samples.length && !d.sero.length;
           setB({
-            kind: d.kind, form: d.form ?? (d.kind === "serology" ? "sero_table" : "gel"), farm_id: d.farm_id, house_id: d.house_id, case_id: d.case_id,
+            kind: d.kind, form: firstForm, farm_id: d.farm_id, client_id: d.client_id ?? null, project_id: d.project_id ?? null, house_id: d.house_id, case_id: d.case_id,
             report_no: d.report_no, requester: d.requester, requested_on: d.requested_on, sampled_on: d.sampled_on, age_days: d.age_days,
             method: d.method, target: d.target, disease: d.disease, opinion: d.opinion, title: d.title, issued_on: d.issued_on,
             placed_on: d.placed_on, head_count: d.head_count, status_note: d.status_note, farm_label: d.farm_label, house_label: d.house_label,
-            elisa: d.elisa, samples: d.samples, sero: d.sero,
+            elisa: d.elisa ?? (fresh && firstForm === "elisa" ? { ...DEFAULT_ELISA, ranges: DEFAULT_ELISA.ranges.map((r) => [...r]) } : null),
+            samples: fresh ? (firstForm === "elisa" ? Array.from({ length: 8 }, (_, i) => ({ sample: String(i + 1), result: "na" as const, control: false }))
+              : firstForm === "sero_table" ? [] : PCR_DEFAULT.map((x) => ({ ...x, sample: tr(x.sample) }))) : d.samples,
+            sero: fresh && firstForm === "sero_table" ? [{ antigen: "nd_hi", group_label: null, counts: [] }] : d.sero,
           });
         })
         .catch((e) => setError(e.message));
@@ -414,8 +509,8 @@ function LabEdit({ session, id, caseId, farmId }: { session: Session; id: number
   }, [session, id, caseId, farmId]);
 
   useEffect(() => {
-    if (!b?.farm_id) return;
-    flocksApi.board(session.token, b.farm_id).then((r) => setHouses(r.houses.map((h) => ({ id: h.id, name: h.name })))).catch(() => setHouses([]));
+    if (!b?.farm_id) return setHouses([]);
+    labDeskApi.farm(session.token, b.farm_id).then((r) => setHouses(r.houses.map((h) => ({ id: h.id, name: h.name })))).catch(() => setHouses([]));
   }, [session, b?.farm_id]);
 
   const set = (p: Partial<LabIn>) => setB((x) => (x ? { ...x, ...p } : x));
@@ -434,7 +529,7 @@ function LabEdit({ session, id, caseId, farmId }: { session: Session; id: number
     set(p);
   };
 
-  const submit = async (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent, complete = false) => {
     e.preventDefault();
     if (!b) return;
     setBusy(true);
@@ -449,7 +544,9 @@ function LabEdit({ session, id, caseId, farmId }: { session: Session; id: number
       const byKind = new Map<string, File[]>();
       pending.forEach((p) => byKind.set(p.kind, [...(byKind.get(p.kind) ?? []), p.file]));
       for (const [kind, files] of byKind) await labApi.addImages(session.token, saved.id, files, kind);
-      window.location.href = `/lab/?id=${saved.id}`;
+      if (complete) await labApi.complete(session.token, saved.id);
+      const o = orderParam();
+      window.location.href = complete && o ? `/desk/?order=${o}` : withO(`/lab/?id=${saved.id}`);
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);
@@ -493,15 +590,22 @@ function LabEdit({ session, id, caseId, farmId }: { session: Session; id: number
             {t("의뢰자")}
             <input value={b.requester ?? ""} onChange={(e) => set({ requester: e.target.value || null })} />
           </label>
-          <label>
-            {t("농장")}
-            <select value={b.farm_id} disabled={!!b.case_id} onChange={(e) => set({ farm_id: Number(e.target.value), house_id: null })}>
-              {session.farms.map((f) => (
-                <option key={f.id} value={f.id}>{f.name}</option>
-              ))}
-            </select>
-          </label>
-          <label>
+          {b.client_id ? (
+            <label>
+              {t("의뢰처")}
+              <input value={who.client ?? ""} readOnly />
+            </label>
+          ) : (
+            <label>
+              {t("농장")}
+              <select value={b.farm_id ?? ""} disabled={!!b.case_id || (who.fromOrder && !isBoss)} onChange={(e) => set({ farm_id: Number(e.target.value), house_id: null })}>
+                {session.farms.map((f) => (
+                  <option key={f.id} value={f.id}>{f.name}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label hidden={!!b.client_id}>
             {t("계사")}
             <select value={b.house_id ?? ""} onChange={(e) => set({ house_id: Number(e.target.value) || null })}>
               <option value="">{t("선택 안 함")}</option>
@@ -511,7 +615,7 @@ function LabEdit({ session, id, caseId, farmId }: { session: Session; id: number
             </select>
           </label>
           <label>
-            {t("계사명 (성적서 표기, 선택)")}<Tip text={t("등록된 계사 이름과 다르게 적을 때 (예: 3동-1호차(봉산부화장)). 성적서에는 이 이름이 나옵니다.")} />
+            {b.client_id ? t("시료 출처") : t("계사명 (성적서 표기, 선택)")}<Tip text={t("등록된 계사 이름과 다르게 적을 때 (예: 3동-1호차(봉산부화장)). 성적서에는 이 이름이 나옵니다.")} />
             <input value={b.house_label ?? ""} placeholder={houses.find((h) => h.id === b.house_id)?.name ?? ""} onChange={(e) => set({ house_label: e.target.value || null })} />
           </label>
           <label>
@@ -612,12 +716,17 @@ function LabEdit({ session, id, caseId, farmId }: { session: Session; id: number
 
       {error && <p className="warn warn-error">{error}</p>}
       <div className="cs-actions lb-actions">
-        <a className="lb-btn" href={id ? `/lab/?id=${id}` : "/lab/"}>{t("취소")}</a>
-        <button type="submit" className="cs-primary" disabled={busy}>
-          {busy ? t("저장 중") : t("저장 (작성 중으로)")}
+        <a className="lb-btn" href={orderParam() ? `/desk/?order=${orderParam()}` : id ? `/lab/?id=${id}` : "/lab/"}>{t("취소")}</a>
+        <button type="submit" className={who.status === "issued" ? "cs-primary" : "lb-btn"} disabled={busy}>
+          {busy ? t("저장 중") : who.status === "issued" ? t("저장") : t("저장 (입력 중)")}
         </button>
+        {id && who.status !== "issued" && (
+          <button type="button" className="cs-primary" disabled={busy} onClick={(e) => submit(e as unknown as React.FormEvent, true)}>
+            {t("저장하고 입력 완료")}
+          </button>
+        )}
       </div>
-      <p className="cs-muted lb-note">{t("저장해도 농장에는 아직 안 보입니다. 결과 화면에서 '발행'하면 농장에 알림이 갑니다.")}</p>
+      <p className="cs-muted lb-note">{t("'입력 완료'를 누르면 대표·운영팀장에게 발행 결정 알림이 갑니다. 발행하기 전에는 농장·의뢰처에 보이지 않습니다.")}</p>
     </form>
   );
 }
@@ -633,29 +742,31 @@ export default function LabPage() {
     setMode(readMode());
   }, []);
   const isBansuk = useMemo(() => !!session && BANSUK.has(session.user.role), [session]);
+  const isStaff = useMemo(() => !!session && STAFF.has(session.user.role), [session]);
   if (!session || !mode)
     return session === null && mode ? (
       <main className="cs-wrap"><p className="cs-pad">{t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a></p></main>
     ) : null;
-  const back = mode.kind === "list" ? { href: "/", label: t("처음 화면") } : { href: "/lab/", label: t("검사 결과") };
-  const title = mode.kind === "edit" ? (mode.id ? t("검사 결과 고치기") : t("검사 결과 입력")) : t("질병 검사 결과");
+  const o = orderParam();
+  const back = o ? { href: `/desk/?order=${o}`, label: t("검사 접수함") } : mode.kind === "list" ? { href: "/", label: t("처음 화면") } : { href: "/lab/", label: t("검사 성적서") };
+  const title = mode.kind === "edit" ? (mode.id ? t("검사 결과 입력") : t("검사 결과 입력")) : isStaff ? t("검사 성적서") : t("질병 검사 결과");
   return (
     <main className="cs-wrap">
       <header className="cs-head">
         <a href={back.href} className="cs-back">‹ {back.label}</a>
         <h1>{title}</h1>
         <span className="cs-spacer" />
-        <a href="/epidemic/" className="lb-head-link">{t("최근 유행 질병")}</a>
+        {session.user.role !== "lab_researcher" && <a href="/epidemic/" className="lb-head-link">{t("최근 유행 질병")}</a>}
         <LangToggle />
         <NotificationBell token={session.token} />
       </header>
-      {mode.kind === "list" && <LabList session={session} isBansuk={isBansuk} />}
+      {mode.kind === "list" && <LabList session={session} isBansuk={isBansuk} isStaff={isStaff} />}
       {mode.kind === "view" && <LabView session={session} id={mode.id} />}
       {mode.kind === "edit" &&
-        (isBansuk ? (
+        (isStaff && (isBansuk || mode.id) ? (
           <LabEdit session={session} id={mode.id} caseId={mode.caseId} farmId={mode.farmId} />
         ) : (
-          <div className="cs-body"><p className="cs-muted">{t("검사 결과 입력은 반석 계정에서 할 수 있습니다.")}</p></div>
+          <div className="cs-body"><p className="cs-muted">{t("검사 결과 입력은 컨설팅사 계정에서 할 수 있습니다.")}</p></div>
         ))}
     </main>
   );

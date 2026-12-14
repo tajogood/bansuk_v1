@@ -265,6 +265,11 @@ export default function Page() {
         <PlatformConsole token={session.token} />
       </main>
     );
+  if (session.user.role === "lab_researcher") {
+    // 연구원: 첫 화면은 검사 접수함
+    if (typeof window !== "undefined") window.location.replace("/desk/");
+    return null;
+  }
   const isBansukUser = ["bansuk_vet", "bansuk_staff", "admin"].includes(session.user.role);
   const qs = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
   if (isBansukUser && !qs.get("farm"))

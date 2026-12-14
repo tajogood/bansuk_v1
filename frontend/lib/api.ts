@@ -9,6 +9,15 @@ import type {
   Epidemic,
   OutbreaksAround,
   LabBrief,
+  LabClientRow,
+  LabFarmInfo,
+  LabOrderCounts,
+  LabOrderDetail,
+  LabOrderIn,
+  LabOrderRow,
+  LabProjectRow,
+  LabTarget,
+  LabTurnaroundRow,
   LabDetail,
   LabIn,
   TiterSeries,
@@ -491,8 +500,36 @@ export const engineApi = {
 };
 export type AdviceBody = { flock_id?: number; program_id?: number; farm_id?: number; as_of?: string; accepted: string[] };
 
+export const labDeskApi = {
+  orders: (t: string, f: { view?: string; q?: string; client_id?: number; project_id?: number; farm_id?: number } = {}) => {
+    const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)]));
+    return request<{ items: LabOrderRow[]; counts: LabOrderCounts; can_order: boolean; is_researcher: boolean }>(`/api/lab/orders?${qs}`, {}, t);
+  },
+  order: (t: string, id: number) => request<LabOrderDetail>(`/api/lab/orders/${id}`, {}, t),
+  createOrder: (t: string, b: LabOrderIn) => request<LabOrderDetail>("/api/lab/orders", json("POST", b), t),
+  updateOrder: (t: string, id: number, b: LabOrderIn) => request<LabOrderDetail>(`/api/lab/orders/${id}`, json("PUT", b), t),
+  removeOrder: (t: string, id: number) => request<{ ok: boolean }>(`/api/lab/orders/${id}`, { method: "DELETE" }, t),
+  removeTest: (t: string, id: number, sid: number) => request<LabOrderDetail>(`/api/lab/orders/${id}/tests/${sid}`, { method: "DELETE" }, t),
+  setDue: (t: string, id: number, due_on: string | null, reason?: string) => request<LabOrderDetail>(`/api/lab/orders/${id}/due`, json("POST", { due_on, reason }), t),
+  targets: (t: string) => request<{ items: LabTarget[] }>("/api/lab/targets", {}, t),
+  turnaround: (t: string) => request<{ items: LabTurnaroundRow[]; can_edit: boolean }>("/api/lab/turnaround", {}, t),
+  saveTurnaround: (t: string, items: LabTurnaroundRow[]) => request<{ items: LabTurnaroundRow[]; can_edit: boolean }>("/api/lab/turnaround", json("PUT", { items }), t),
+  clients: (t: string) => request<{ items: LabClientRow[]; can_edit: boolean }>("/api/lab/clients", {}, t),
+  saveClient: (t: string, id: number | null, b: Partial<LabClientRow>) =>
+    request<LabClientRow>(id ? `/api/lab/clients/${id}` : "/api/lab/clients", json(id ? "PUT" : "POST", b), t),
+  projects: (t: string) => request<{ items: LabProjectRow[]; can_edit: boolean }>("/api/lab/projects", {}, t),
+  saveProject: (t: string, id: number | null, b: Partial<LabProjectRow>) =>
+    request<LabProjectRow>(id ? `/api/lab/projects/${id}` : "/api/lab/projects", json(id ? "PUT" : "POST", b), t),
+  farms: (t: string) => request<{ items: LabFarmInfo[]; can_edit: boolean }>("/api/lab/farms", {}, t),
+  farm: (t: string, farmId: number) => request<LabFarmInfo>(`/api/lab/houses?farm_id=${farmId}`, {}, t),
+  farmNote: (t: string, farmId: number, note: string | null) => request<LabFarmInfo>(`/api/lab/farms/${farmId}/note`, json("PUT", { note }), t),
+  createTestFarm: (t: string, b: { name: string; region?: string | null; address?: string | null; owner_name?: string | null; phone?: string | null; note?: string | null; houses?: string[] }) =>
+    request<LabFarmInfo>("/api/lab/farms", json("POST", b), t),
+  age: (t: string, houseId: number, day: string) => request<{ age_days: number | null; placed_on: string | null; flock: string | null }>(`/api/lab/age?house_id=${houseId}&day=${day}`, {}, t),
+};
+
 export const labApi = {
-  list: (t: string, f: { farm_id?: number; case_id?: number; kind?: string; status?: string } = {}) => {
+  list: (t: string, f: { farm_id?: number; case_id?: number; kind?: string; status?: string; client_id?: number; project_id?: number; origin?: string } = {}) => {
     const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)]));
     return request<{ items: LabBrief[]; can_edit: boolean }>(`/api/lab?${qs}`, {}, t);
   },
@@ -501,6 +538,10 @@ export const labApi = {
   update: (t: string, id: number, b: LabIn) => request<LabDetail>(`/api/lab/${id}`, json("PUT", b), t),
   issue: (t: string, id: number) => request<LabDetail>(`/api/lab/${id}/issue`, { method: "POST" }, t),
   unissue: (t: string, id: number) => request<LabDetail>(`/api/lab/${id}/unissue`, { method: "POST" }, t),
+  complete: (t: string, id: number) => request<LabDetail>(`/api/lab/${id}/complete`, { method: "POST" }, t),
+  reopen: (t: string, id: number) => request<LabDetail>(`/api/lab/${id}/reopen`, { method: "POST" }, t),
+  epi: (t: string, id: number, b: { share: boolean; sido?: string | null; sigungu?: string | null; place?: string | null; species?: string | null; note?: string | null }) =>
+    request<LabDetail>(`/api/lab/${id}/epi`, json("POST", b), t),
   remove: (t: string, id: number) => request<{ ok: boolean }>(`/api/lab/${id}`, { method: "DELETE" }, t),
   titers: (t: string, farmId: number, houseId?: number | null) =>
     request<{ series: TiterSeries[]; spread: SpreadAntigen[] }>(`/api/lab/titers?farm_id=${farmId}${houseId ? `&house_id=${houseId}` : ""}`, {}, t),

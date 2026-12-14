@@ -732,3 +732,18 @@ html[data-theme="dark"] .lr-sero tr.is-back td, html[data-theme="dark"] .lr-sero
 .sp-dot-all { fill: var(--bs-ink-3, #6b7a72); }
 .sp-legend > span.sp-k-all:not(.hp-tip)::before { display: none; }
 .sp-chart { max-height: 230px; }
+
+/* 성적서 파일로 받을 때: 테두리 없이 흰 바탕 */
+.lr-capturing .lr-sheet { border: 0; border-radius: 0; background: #fff; }
+.lr-capturing .lr-noprint { display: none !important; }
+
+/* 접수함에서 온 상태 표시 */
+.lb-badge.s-requested { background: var(--st-missing-soft, #eef1f5); color: var(--st-missing, #64748b); }
+.lb-badge.s-ready { background: var(--st-observe-soft, #fdf4d7); color: var(--st-observe, #a16207); }
+
+/* 기관 결과 방역 현황 반영 */
+.lb-epi-state { margin: 0 0 6px; padding: 8px 12px; border-radius: 10px; font-weight: 600; }
+.lb-epi-state.is-on { background: var(--st-ok-soft, #e7f5ec); color: var(--st-ok, #15803d); }
+.lb-epi-state.is-off { background: var(--st-missing-soft, #eef1f5); color: var(--st-missing, #64748b); }
+.lb-epi-state.is-none { background: var(--st-observe-soft, #fdf4d7); color: var(--st-observe, #a16207); }
+.lb-epi-state small { font-weight: 400; }

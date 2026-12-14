@@ -259,14 +259,15 @@ function SeroTableView({ rows }: { rows: SeroRow[] }) {
 export default function ReportSheet({ d }: { d: LabDetail }) {
   const t = useT();
   const form = d.form ?? (d.kind === "serology" ? "sero_table" : d.samples.some((s) => s.value && /^\d/.test(s.value)) ? "qpcr" : "gel");
-  const farm = d.farm_label || d.farm;
+  const farm = d.farm_label || d.farm || d.client || "";
   const house = d.house_label || d.house;
+  const isClient = !d.farm_id && !!d.client;
   const cells: [string, string | number | null | undefined, string?][] = [
     [t("접수번호"), d.report_no], [t("발행일자"), d.issued_on ? fmtD(d.issued_on) : t("발행 전")],
     [t("의뢰자"), d.requester], [t("입추일"), fmtD(d.placed_on)],
-    [t("농장명"), farm, d.farm_label && d.farm_label !== d.farm ? t("등록 농장: {f}", { f: d.farm }) : undefined],
+    [isClient ? t("의뢰처") : t("농장명"), farm, d.farm_label && d.farm && d.farm_label !== d.farm ? t("등록 농장: {f}", { f: d.farm }) : undefined],
     [t("일령"), d.age_days != null ? t("{d}일령", { d: d.age_days }) : null],
-    [t("계사명"), house, d.house_label && d.house && d.house_label !== d.house ? t("등록 계사: {h}", { h: d.house }) : undefined],
+    [isClient ? t("시료 출처") : t("계사명"), house, d.house_label && d.house && d.house_label !== d.house ? t("등록 계사: {h}", { h: d.house }) : undefined],
     [t("사육두수"), d.head_count != null ? d.head_count.toLocaleString() : null],
     [t("의뢰일"), fmtD(d.requested_on)], [t("시료채취일"), fmtD(d.sampled_on)],
     [t("검사방법"), d.method], [t("검사질병"), d.target],

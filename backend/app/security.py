@@ -28,6 +28,10 @@ from .models import AuthToken, User, UserFarm
 
 # 컨설팅사 직원 역할 (이름은 처음 쓴 회사 이름을 따랐다). 자기 컨설팅사 농장 전체를 본다.
 BANSUK_ROLES = {"bansuk_vet", "bansuk_staff", "admin"}
+# 연구원: 같은 컨설팅사 소속이지만 검사 업무(접수함·결과 입력·성적서)와 농장 기본 정보만 본다. 생산 자료는 보지 않는다.
+RESEARCHER_ROLE = "lab_researcher"
+STAFF_ROLES = BANSUK_ROLES | {RESEARCHER_ROLE}  # 컨설팅사 소속 계정 전체
+RESEARCHER_OK = ("/api/auth/", "/api/me", "/api/lab", "/api/notifications")
 # 플랫폼 관리자: 컨설팅사를 등록하고 첫 관리자 계정을 만든다. 농장 자료는 보지 않는다.
 PLATFORM_ROLE = "platform_admin"
 # 농장 쪽 역할: 농장주(전부) · 관리인(단가·수익·직원 관리 빼고 전부) · 동 담당(맡은 동 입력) · 열람(보기만)
@@ -36,7 +40,8 @@ FARM_STAFF_ROLES = {"farm_manager", "farm_worker", "farm_viewer"}
 ROLE_LABELS = {
     "platform_admin": "플랫폼 관리자",
     "admin": "컨설팅사 관리자",
-    "bansuk_vet": "수의사·연구원",
+    "bansuk_vet": "수의사",
+    "lab_researcher": "연구원",
     "bansuk_staff": "컨설팅사 직원",
     "farm_owner": "농장주",
     "farm_manager": "관리인",
@@ -96,14 +101,14 @@ def _too_simple_digits(p: str) -> bool:
 
 
 def pin_rule(role: str) -> dict:
-    if role in BANSUK_ROLES or role == PLATFORM_ROLE:
+    if role in STAFF_ROLES or role == PLATFORM_ROLE:
         return {"kind": "password", "rule": "영문과 숫자를 섞어 8자 이상"}
     return {"kind": "digits6", "rule": "숫자 6자리"}
 
 
 def check_new_pin(user: User, new: str) -> str | None:
     """새 비밀번호가 규칙에 맞지 않으면 이유를 돌려준다."""
-    if user.role in BANSUK_ROLES or user.role == PLATFORM_ROLE:
+    if user.role in STAFF_ROLES or user.role == PLATFORM_ROLE:
         if len(new) < 8 or not re.search(r"[A-Za-z]", new) or not re.search(r"\d", new):
             return "영문과 숫자를 섞어 8자 이상으로 정해 주세요"
         if user.phone and user.phone[-4:] in new:
@@ -269,6 +274,8 @@ def current_user(request: Request, user: User = Depends(session_user)) -> User:
         raise HTTPException(403, detail={"code": "email_required", "message": "로그인에 쓸 아이디를 먼저 정해 주세요"})
     if user.role == PLATFORM_ROLE and not request.url.path.startswith(PLATFORM_OK):
         raise HTTPException(403, "플랫폼 관리자는 컨설팅사 관리 화면만 쓸 수 있습니다")
+    if user.role == RESEARCHER_ROLE and not request.url.path.startswith(RESEARCHER_OK):
+        raise HTTPException(403, "연구원 계정은 검사 업무 화면만 쓸 수 있습니다")
     if (user.role == "farm_viewer" and request.method not in ("GET", "HEAD", "OPTIONS")
             and not request.url.path.startswith(VIEWER_WRITE_OK)):
         raise HTTPException(403, "열람 계정은 볼 수만 있습니다")
@@ -294,7 +301,7 @@ _cid: contextvars.ContextVar[int | None] = contextvars.ContextVar("consultancy",
 def user_cid(db: Session, user: User) -> int | None:
     if user.role == PLATFORM_ROLE:
         return NO_CID
-    if user.role in BANSUK_ROLES:
+    if user.role in STAFF_ROLES:
         return user.consultancy_id
     from .models import Farm
 
@@ -367,7 +374,7 @@ def accessible_farm_ids(db: Session, user: User) -> set[int]:
     """볼 수 있는 농장 id. 컨설팅사 직원은 자기 컨설팅사 농장 전체, 농장 쪽 계정은 연결된 농장."""
     if user.role == PLATFORM_ROLE:
         return set()
-    if user.role in BANSUK_ROLES:
+    if user.role in STAFF_ROLES:
         return consultancy_farm_ids(db, user.consultancy_id)
     return {r.farm_id for r in db.query(UserFarm).filter(UserFarm.user_id == user.id)}
 

@@ -18,7 +18,7 @@ import sys
 from .audit import audit
 from .db import SessionLocal
 from .models import Consultancy, Farm, User, UserFarm
-from .security import (BANSUK_ROLES, PLATFORM_ROLE, ROLE_LABELS, find_user_by_email, hash_pin,
+from .security import (STAFF_ROLES, PLATFORM_ROLE, ROLE_LABELS, find_user_by_email, hash_pin,
                        set_contact, set_temp_pin, valid_email)
 
 FARM_ROLES = ("farm_owner", "farm_manager", "farm_worker", "farm_viewer")
@@ -56,7 +56,7 @@ def main(argv: list[str]) -> int:
             print(f"이미 있는 계정이라 그대로 둡니다: {a.login_id}")
             return 0
         cid = None
-        if a.role in BANSUK_ROLES:
+        if a.role in STAFF_ROLES:
             if not a.consultancy:
                 raise SystemExit("컨설팅사 직원 계정은 --consultancy 가 필요합니다")
             rows = db.query(Consultancy).filter(Consultancy.name.contains(a.consultancy)).all()
@@ -85,7 +85,7 @@ def main(argv: list[str]) -> int:
         if a.name:
             u.name = a.name
         u.role, u.active = a.role, True
-        u.consultancy_id = cid if a.role in BANSUK_ROLES else None
+        u.consultancy_id = cid if a.role in STAFF_ROLES else None
         set_contact(db, u, a.login_id, a.phone, email_required=False)
         temp = None
         if a.password:

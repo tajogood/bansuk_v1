@@ -17,8 +17,8 @@ import "../app/theme.css";
 import "../app/palettes.css";
 import ThemePicker, { PALETTES, type Mode, type Palette } from "./ThemePicker";
 
-const BANSUK = new Set(["bansuk_vet", "bansuk_staff", "admin"]);
-const ROLE: Record<string, string> = { admin: "반석 관리자", bansuk_vet: "수의사", bansuk_staff: "반석 연구원", platform_admin: "플랫폼 관리자" };
+const BANSUK = new Set(["bansuk_vet", "bansuk_staff", "admin", "lab_researcher"]);
+const ROLE: Record<string, string> = { admin: "반석 관리자", bansuk_vet: "수의사", bansuk_staff: "반석 연구원", lab_researcher: "연구원", platform_admin: "플랫폼 관리자" };
 
 type Item = { href: string; label: string; group: string; icon: string; hide?: boolean };
 
@@ -40,6 +40,7 @@ const ICONS: Record<string, string> = {
   upload: "M12 16V4M7 9l5-5 5 5M4 20h16",
   shield: "M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3zM9 12l2 2 4-4",
   phone: "M8 2h8a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM11 18h2",
+  inbox: "M4 13h4l2 3h4l2-3h4M4 13l2-8h12l2 8v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z",
 };
 
 function Icon({ name }: { name: string }) {
@@ -233,10 +234,16 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
     { href: `/settings/?farm=${fid}`, label: t("농장 설정"), group: t("설정"), icon: "gear" },
   ] as Item[];
 
+  const researcherItems: Item[] = [
+    { href: "/desk/", label: t("검사 접수함"), group: t("검사 업무"), icon: "inbox" },
+    { href: "/lab/", label: t("검사 성적서"), group: t("검사 업무"), icon: "lab" },
+    { href: "/clients/", label: t("의뢰처·과제"), group: t("검사 업무"), icon: "users" },
+    { href: "/lab-farms/", label: t("농장 목록"), group: t("농장"), icon: "farm" },
+  ];
   const items: Item[] = isPlatform ? [
     { href: "/", label: t("플랫폼 관리"), group: t("설정"), icon: "users" },
     { href: "/references/", label: t("공용 비교 기준"), group: t("설정"), icon: "chart" },
-  ] : !isBansuk ? farmItems : [
+  ] : role === "lab_researcher" ? researcherItems : !isBansuk ? farmItems : [
     { href: "/", label: t("전체 농장 현황"), group: t("대시보드"), icon: "home" },
     { href: "/benchmark/", label: t("농장 성적 비교"), group: t("대시보드"), icon: "chart" },
     { href: "/group/", label: t("그룹 현황"), group: t("대시보드"), icon: "farm" },
@@ -244,7 +251,9 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
     { href: "/cases/", label: t("폐사·부검"), group: t("현황"), icon: "case" },
     { href: "/epidemic/", label: t("최근 유행 질병"), group: t("현황"), icon: "map" },
     { href: "/vaccines/", label: t("백신 프로그램·접종"), group: t("관리"), icon: "vaccine" },
-    { href: "/lab/", label: t("질병 검사 결과"), group: t("관리"), icon: "lab" },
+    { href: "/desk/", label: t("검사 접수함"), group: t("관리"), icon: "inbox" },
+    { href: "/lab/", label: t("검사 성적서"), group: t("관리"), icon: "lab" },
+    { href: "/clients/", label: t("의뢰처·과제"), group: t("관리"), icon: "users" },
     { href: "/photos/", label: t("부검 사진 태깅"), group: t("관리"), icon: "photo" },
     { href: "/stats/", label: t("생산 통계"), group: t("분석"), icon: "chart" },
     { href: "/analysis/", label: t("데이터 분석기"), group: t("분석"), icon: "chart" },
@@ -284,7 +293,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
           </span>
           <span>
             <strong>{isPlatform ? t("플랫폼 관리") : brand("반석LTC")}</strong>
-            <small>{isPlatform ? t("플랫폼 운영") : isBansuk ? t("농장 관리") : myGroup?.name ?? myFarm?.name}</small>
+            <small>{isPlatform ? t("플랫폼 운영") : role === "lab_researcher" ? t("검사 업무") : isBansuk ? t("농장 관리") : myGroup?.name ?? myFarm?.name}</small>
           </span>
         </a>
         {!isBansuk && s.farms.length > 1 && (

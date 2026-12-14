@@ -158,7 +158,7 @@ export type Session = {
 };
 
 // ---------- 반석 관리자 ----------
-export type Role = "admin" | "bansuk_vet" | "bansuk_staff" | "farm_owner";
+export type Role = "admin" | "bansuk_vet" | "bansuk_staff" | "lab_researcher" | "farm_owner";
 export type AccountStatus = "active" | "temp" | "expired" | "locked" | "inactive";
 
 export type AdminUser = {
@@ -517,18 +517,29 @@ export type LabForm = "elisa" | "gel" | "qpcr" | "sero_table" | "other";
 export type ElisaSpec = { cutoff_sp: number | null; cutoff_titer: number | null; op: ">" | ">="; ranges: (number | null)[][] };
 export type LabImageItem = { id: number; kind: "gel" | "amp" | "chart" | "photo" | "other"; caption: string | null; width: number | null; height: number | null; source: string; url: string; thumb: string };
 export type SeroRow = { id?: number; antigen: string; group_label: string | null; layer?: string | null; position?: "front" | "back" | null; counts: number[]; n?: number; mean?: number | null };
+export type LabStatus = "requested" | "draft" | "ready" | "issued";
+export type LabOrigin = "managed" | "test_only" | "client";
 export type LabBrief = {
   id: number;
   report_no: string | null;
   kind: LabKind;
-  status: "draft" | "issued";
-  farm_id: number;
+  status: LabStatus;
+  farm_id: number | null;
   farm: string;
+  client_id?: number | null;
+  client?: string;
+  project_id?: number | null;
+  project?: string;
+  origin?: LabOrigin;
+  order_id?: number | null;
+  due_on?: string | null;
+  epi_share?: boolean | null;
   house_id: number | null;
   house: string;
   flock_id: number | null;
   case_id: number | null;
   sampled_on: string | null;
+  requested_on?: string | null;
   issued_on: string | null;
   age_days: number | null;
   method: string | null;
@@ -541,12 +552,18 @@ export type LabBrief = {
   farm_label: string | null;
   house_label: string | null;
 };
+export type LabEpi = { share: boolean | null; sido: string | null; sigungu: string | null; place: string | null; species: string | null; note: string | null; at: string | null; by: string | null };
 export type LabDetail = LabBrief & {
   requester: string | null;
   requested_on: string | null;
   opinion: string | null;
   source: string;
   can_edit: boolean;
+  can_issue?: boolean;
+  is_staff?: boolean;
+  client_info?: LabClientRow | null;
+  order?: { id: number; order_no: string | null; received_on: string | null; species: string | null; samples: { kind: string; count: number | null }[]; note: string | null } | null;
+  epi?: LabEpi | null;
   placed_on: string | null;
   head_count: number | null;
   status_note: string | null;
@@ -561,7 +578,9 @@ export type LabDetail = LabBrief & {
 };
 export type LabIn = {
   kind: LabKind;
-  farm_id: number;
+  farm_id: number | null;
+  client_id?: number | null;
+  project_id?: number | null;
   house_id: number | null;
   case_id: number | null;
   report_no: string | null;
@@ -628,9 +647,10 @@ export type Epidemic = {
   recent: { date: string; disease: string; region: string; source: "necropsy" | "lab" | "both"; confirmed: boolean; other?: boolean; farm?: string; farm_id?: number; case_id?: number | null; lab_id?: number | null }[];
   all_regions: string[];
   map: {
-    farm_id?: number;
+    farm_id?: number | null;
     farm?: string;
     other?: boolean;
+    client?: string;
     region: string;
     lat: number;
     lng: number;
@@ -713,4 +733,46 @@ export type LabelSummary = {
   diseases: { disease: string; count: number }[];
   normal: number;
   model: { enabled: boolean; version: string | null; classes: string[] };
+};
+
+// ---------- 검사 접수함 ----------
+export type DueState = "late" | "today" | "upcoming" | "none" | "ready" | "done";
+export type LabOrderTest = { id: number; kind: LabKind; target: string | null; report_no: string | null; status: LabStatus; due_on: string | null; has_rows: boolean };
+export type LabFarmHouse = {
+  id: number; name: string; kind: string; focus: boolean;
+  flock: { id: number; name: string | null; placed_on: string; age_days: number; breed: string | null; placed_count: number; status: string;
+    last_vaccination: { name: string; date: string; age_days: number } | null } | null;
+};
+export type LabFarmInfo = {
+  id: number; name: string; region: string | null; address: string | null; owner_name: string | null; phone: string | null;
+  contract_type: string; note: string | null; houses: LabFarmHouse[];
+  last_sero: { id: number; sampled_on: string | null; age_days: number | null; means: { antigen: string; label: string; mean: number }[] } | null;
+  last_tested?: string | null; open_tests?: number;
+};
+export type LabOrderRow = {
+  id: number; order_no: string | null; origin: LabOrigin; farm_id: number | null; farm: string | null; house_id: number | null; house: string | null;
+  client_id: number | null; client: string | null; project_id: number | null; project: string | null; species: string | null;
+  received_on: string; sampled_on: string | null; age_days: number | null; samples: { kind: string; count: number | null }[]; samples_text: string;
+  note: string | null; requested_by: string | null; due_on: string | null; due_manual: boolean;
+  stage: "requested" | "entering" | "ready" | "issued"; due: { state: DueState; days: number | null };
+  tests: LabOrderTest[]; done: number;
+};
+export type LabOrderDetail = LabOrderRow & { placed_on: string | null; can_order: boolean; farm_info: LabFarmInfo | null; client_info: LabClientRow | null };
+export type LabOrderCounts = { late: number; today: number; week: number; none: number; open: number; ready: number; issued_month: number };
+export type LabClientKind = "institute" | "company" | "hatchery" | "person" | "other";
+export type LabClientRow = {
+  id: number; name: string; kind: LabClientKind; aliases?: string[]; contact: string | null; phone: string | null; email: string | null;
+  sido: string | null; sigungu: string | null; address: string | null; note?: string | null; active?: boolean; reports?: number;
+};
+export type LabProjectRow = {
+  id: number; name: string; code: string | null; client_id: number | null; client: string | null; starts_on: string | null; ends_on: string | null;
+  manager: string | null; note: string | null; active: boolean; reports: number;
+};
+export type LabTurnaroundRow = { id?: number; kind: LabKind; target: string | null; days: number };
+export type LabTarget = { kind: LabKind; target: string; method: string | null; disease: string | null; n: number };
+export type LabOrderIn = {
+  farm_id: number | null; client_id: number | null; house_id: number | null; house_label: string | null; project_id: number | null;
+  species: string | null; received_on: string | null; sampled_on: string | null; age_days: number | null; placed_on: string | null;
+  samples: { kind: string; count: number | null }[]; note: string | null; due_on: string | null;
+  tests: { kind: LabKind; target: string; method?: string | null; disease?: string | null }[];
 };

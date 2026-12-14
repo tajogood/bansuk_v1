@@ -38,7 +38,7 @@ def biosec_dashboard(db: Session, today: dt.date, farm_ids: set[int]) -> dict:
     prev = [e for e in events if today - dt.timedelta(days=180) < e["date"] <= today - dt.timedelta(days=90)]
     rc, pc = Counter(e["disease"] for e in recent), Counter(e["disease"] for e in prev)
     diseases = [{"code": k, "label": DISEASE_LABELS.get(k, k), "count": v, "prev": pc.get(k, 0),
-                 "farms": len({e["farm_id"] for e in recent if e["disease"] == k}),
+                 "farms": len({e["key"] for e in recent if e["disease"] == k}),
                  "confirmed": sum(1 for e in recent if e["disease"] == k and e["confirmed"])}
                 for k, v in rc.most_common(8)]
     top = [x["code"] for x in diseases[:5]]
@@ -108,7 +108,7 @@ def biosec_dashboard(db: Session, today: dt.date, farm_ids: set[int]) -> dict:
     return {
         "as_of": today.isoformat(), "months": months,
         "kpi": {
-            "events_90": len(recent), "events_prev": len(prev), "farms_affected": len({e["farm_id"] for e in recent}),
+            "events_90": len(recent), "events_prev": len(prev), "farms_affected": len({e["key"] for e in recent}),
             "notifiable": len(notifiable), "waiting": len(waiting), "open_cases": len(open_cases),
             "resp_hours": round(sorted(resp)[len(resp) // 2]) if resp else None,
             "tests_90": len(tests90), "positive_90": sum(1 for s in tests90 if s.id in pos_ids),

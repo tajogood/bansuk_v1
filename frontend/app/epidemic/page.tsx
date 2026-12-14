@@ -129,7 +129,7 @@ export default function EpidemicPage() {
             </dl>
             {allMap.length > 0 && (() => {
               const max = Math.max(1, ...allMap.map((p) => p.count));
-              const pid = (p: Epidemic["map"][number]) => p.farm_id ?? (p.other ? `o:${p.region}` : p.region);
+              const pid = (p: Epidemic["map"][number]) => p.farm_id ?? (p.client ? `c:${p.client}` : p.other ? `o:${p.region}` : p.region);
               const color = (n: number) => (!n ? "#9aa8a0" : n / max > 0.66 ? "#9f1f14" : n / max > 0.33 ? "#d0492f" : "#ee8a63");
               const pts = allMap.map((p) => ({
                 id: pid(p),
