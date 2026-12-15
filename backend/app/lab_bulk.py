@@ -18,6 +18,7 @@ import datetime as dt
 import os
 import re
 import sys
+import unicodedata
 from collections import OrderedDict
 
 from .audit import audit
@@ -421,7 +422,7 @@ def main(argv: list[str] | None = None) -> int:
                         **house_fields(db, x, farm.id if farm else None),
                     )
                     s = LabSubmission(created_by=admin.id if admin else None, source="import", order_id=o.id,
-                                      file_key=file_keys[fpath], file_name=os.path.basename(fpath), sheet=x.get("sheet"))
+                                      file_key=file_keys[fpath], file_name=unicodedata.normalize("NFC", os.path.basename(fpath)), sheet=x.get("sheet"))
                     db.add(s)
                     _apply(db, s, body)
                     s.status = status

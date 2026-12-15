@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import os
+import unicodedata
 
 from sqlalchemy.orm import Session
 
@@ -25,7 +26,7 @@ def add_case(db: Session, cid: int | None, *, kind: str, opinion: str, source: s
     if db.query(LabOpinionCase.id).filter(LabOpinionCase.consultancy_id == cid, LabOpinionCase.key == key).first():
         return None
     c = LabOpinionCase(consultancy_id=cid, kind=kind, source=source, submission_id=submission_id, key=key,
-                       file_name=(os.path.basename(file_name) if file_name else None), sheet=sheet,
+                       file_name=(unicodedata.normalize("NFC", os.path.basename(file_name)) if file_name else None), sheet=sheet,
                        farm_label=farm_label, house_label=house_label, sampled_on=sampled_on, age_days=age_days,
                        target=(target or None) and str(target)[:120], disease=disease, positive=positive,
                        opinion=op, segments=segments(op) if kind == "serology" else [{"ags": [], "label": "", "text": norm(op)}],

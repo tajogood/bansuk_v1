@@ -13,6 +13,7 @@ import argparse
 import json
 import os
 import sys
+import unicodedata
 
 from ..db import SessionLocal
 from ..models import Consultancy, LabOpinionCase, LabSubmission
@@ -41,8 +42,11 @@ def _parse(path: str, kind: str) -> list[dict]:
 
 def build(db, cid: int, paths: list[str]) -> None:
     # 예전에 '기타'로 들어간 세균 검사 소견을 세균으로
-    fixed = db.query(LabOpinionCase).filter(LabOpinionCase.consultancy_id == cid, LabOpinionCase.kind == "other",
-                                            LabOpinionCase.file_name.ilike("%세균%")).update({"kind": "culture"}, synchronize_session=False)
+    fixed = 0
+    for c in db.query(LabOpinionCase).filter(LabOpinionCase.consultancy_id == cid, LabOpinionCase.kind == "other"):
+        if "세균" in unicodedata.normalize("NFC", c.file_name or ""):
+            c.kind = "culture"
+            fixed += 1
     if fixed:
         print(f"▶ 세균 검사 소견 {fixed}건을 '세균'으로 고침")
     n_rep = 0

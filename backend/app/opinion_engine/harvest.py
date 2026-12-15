@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 
 from .text import TOKENS, norm
 
@@ -122,7 +123,7 @@ def harvest(path: str) -> list[dict]:
 
 
 def kind_of(path: str) -> str:
-    p = path.replace("\\", "/")
+    p = unicodedata.normalize("NFC", path).replace("\\", "/")
     if "세균" in p or "배양" in p:
         return "culture"
     if "혈청" in p or "ELISA" in p.upper():

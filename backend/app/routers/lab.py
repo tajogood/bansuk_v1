@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime as dt
 import os
 import tempfile
+import unicodedata
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
@@ -1161,7 +1162,7 @@ def import_commit(body: CommitIn, user: User = Depends(current_user), db: Sessio
             sero=[SeroIn(**x) for x in it.get("sero", []) if x.get("antigen") in ANTIGENS],
             **house_fields(db, it, ci.farm_id),
         )
-        s = LabSubmission(created_by=user.id, source="import", file_key=file_keys[fi], file_name=it.get("file_name"),
+        s = LabSubmission(created_by=user.id, source="import", file_key=file_keys[fi], file_name=unicodedata.normalize("NFC", it.get("file_name") or "") or None,
                           sheet=it.get("sheet"))
         db.add(s)
         _apply(db, s, lab_in)
