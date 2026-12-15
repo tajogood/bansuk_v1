@@ -43,3 +43,16 @@ def test_expect_negative():
     assert g.grade("se_elisa", c(0, 0, 0, 0, 0, 0), {})["grade"] == "good"
     r = g.grade("se_elisa", c(0, 0, 0, 0, 3, 0), {})
     assert r["grade"] == "bad" and r["positive"] == 1
+
+
+def test_row_cuts_need_enough_rows(monkeypatch):
+    class Q:
+        def __init__(self, rows): self.rows = rows
+        def join(self, *a, **k): return self
+        def filter(self, *a, **k): return self
+        def __iter__(self): return iter(self.rows)
+    rows = [("ib_elisa", c(5, 5, 6, 6 + (i % 5))) for i in range(40)] + [("nd_hi", c(5, 5, 6, 6))] * 3
+    db = type("DB", (), {"query": lambda self, *a: Q(rows)})()
+    cuts = g.row_cuts(db, 1, ["ib_elisa", "nd_hi", "se_elisa"])
+    assert set(cuts) == {"ib_elisa"}
+    assert cuts["ib_elisa"]["lo"] <= cuts["ib_elisa"]["hi"] and cuts["ib_elisa"]["rows"] == 40

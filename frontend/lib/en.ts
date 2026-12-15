@@ -3384,4 +3384,8 @@ export const EN: Record<string, string> = {
   "차이 큼": "big gap",
   "차이 작음": "small gap",
   "분포 그림": "Distribution plot",
+  "{a} 줄 {n}개 기준: {lo} 이하면 고른 편, {hi} 넘으면 넓게 퍼진 편": "Based on {n} {a} rows: {lo} or less is tight, above {hi} is widely spread",
+  "초록": "Green",
+  "빨강": "Red",
+  "흩어짐: 우리 데이터의 같은 항원 줄 중 고른 쪽 40% / 넓게 퍼진 쪽 20%": "spread: tightest 40% / widest 20% of rows for the same antigen in our data",
 };

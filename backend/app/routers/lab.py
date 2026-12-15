@@ -238,6 +238,7 @@ def _detail(db: Session, user: User, s: LabSubmission) -> dict:
             for x in sero_rows
         ],
         sero_grades=sero_grade.grades_for(db, s, sero_rows),
+        sero_cuts=sero_grade.row_cuts(db, s.consultancy_id, {r.antigen for r in sero_rows}) if sero_rows else {},
     )
     case = db.get(NecropsyCase, s.case_id) if s.case_id else None
     out["case"] = (

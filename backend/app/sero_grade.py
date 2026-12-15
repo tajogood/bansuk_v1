@@ -158,5 +158,34 @@ def grades_for(db: Session, s: LabSubmission, rows: list[SeroResult]) -> list[di
     return [grade(ag, pool(rs), ref) for ag, rs in by.items()]
 
 
+MIN_ROW_N = 4      # 줄 하나(층·앞뒤)의 시료가 이만큼은 있어야 줄 흩어짐을 기준에 넣는다
+MIN_ROW_REF = 30   # 같은 항원 줄이 이만큼 쌓여야 줄 색 기준을 낸다
+
+
+def row_cuts(db: Session, cid: int | None, antigens: Iterable[str]) -> dict[str, dict]:
+    """성적서 표 한 줄(층·앞뒤)의 흩어짐 기준: 같은 항원의 모든 줄 가운데 GOOD_PCT·BAD_PCT 지점.
+
+    줄은 4~5마리라 검사 전체(8~20마리)보다 흩어짐이 작게 나오므로 줄끼리 따로 견준다."""
+    ags = [a for a in set(antigens) if a not in EXPECT_NEG]
+    if not ags:
+        return {}
+    acc: dict[str, list[float]] = {}
+    q = db.query(SeroResult.antigen, SeroResult.counts).join(
+        LabSubmission, LabSubmission.id == SeroResult.submission_id).filter(
+        LabSubmission.consultancy_id == cid, SeroResult.antigen.in_(ags))
+    for ag, counts in q:
+        c = [int(x or 0) for x in (counts or [])]
+        if sum(c) >= MIN_ROW_N:
+            acc.setdefault(ag, []).append(spread(c))
+    out: dict[str, dict] = {}
+    for ag, v in acc.items():
+        if len(v) < MIN_ROW_REF:
+            continue
+        v.sort()
+        at = lambda p: round(v[min(len(v) - 1, int(len(v) * p / 100))], 2)  # noqa: E731
+        out[ag] = {"lo": at(GOOD_PCT), "hi": at(BAD_PCT), "rows": len(v)}
+    return out
+
+
 RULES = {"min_n": MIN_N, "min_ref": MIN_REF, "good_pct": GOOD_PCT, "bad_pct": BAD_PCT,
          "core_w": CORE_W, "split_gap": SPLIT_GAP, "split_share": SPLIT_SHARE}

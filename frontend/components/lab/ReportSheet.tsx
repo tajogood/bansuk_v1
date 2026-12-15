@@ -253,7 +253,7 @@ function RangeCell({ counts, pos, maxG }: { counts: number[]; pos: "front" | "ba
   );
 }
 
-function SeroTableView({ rows, grades = [] }: { rows: SeroRow[]; grades?: SeroGrade[] }) {
+function SeroTableView({ rows, grades = [], cuts = {} }: { rows: SeroRow[]; grades?: SeroGrade[]; cuts?: NonNullable<LabDetail["sero_cuts"]> }) {
   const t = useT();
   const max = Math.max(8, ...rows.map((r) => r.counts.length - 1));
   const cols = Array.from({ length: max + 1 }, (_, i) => i);
@@ -307,7 +307,14 @@ function SeroTableView({ rows, grades = [] }: { rows: SeroRow[]; grades?: SeroGr
                     return <td key={g} className={`num${c ? " lr-heat" : ""}`} style={c && r.n ? ({ "--h": Math.min(1, c / r.n) } as React.CSSProperties) : undefined}>{c || ""}</td>;
                   })}
                   <td className="num lb-mean">{r.mean != null ? r.mean.toFixed(1) : "—"}</td>
-                  <td className="num lr-sd">{(() => { const st = rowStats(r.counts); return st ? st.sd.toFixed(1) : "—"; })()}</td>
+                  {(() => {
+                    const st = rowStats(r.counts);
+                    const cu = cuts[r.antigen];
+                    if (!st) return <td className="num lr-sd">—</td>;
+                    const lvl = !cu || st.n < 4 ? "" : st.sd <= cu.lo ? " is-lo" : st.sd > cu.hi ? " is-hi" : "";
+                    const tip = cu ? t("{a} 줄 {n}개 기준: {lo} 이하면 고른 편, {hi} 넘으면 넓게 퍼진 편", { a: antigenName(r.antigen), n: cu.rows, lo: cu.lo.toFixed(1), hi: cu.hi.toFixed(1) }) : undefined;
+                    return <td className={`num lr-sd${lvl}`} title={tip}><span>{st.sd.toFixed(1)}</span></td>;
+                  })()}
                   <td className="lr-rng-td"><RangeCell counts={r.counts} pos={r.position} maxG={max} /></td>
                 </tr>
               );
@@ -320,6 +327,9 @@ function SeroTableView({ rows, grades = [] }: { rows: SeroRow[]; grades?: SeroGr
         <li><i className="k-box" />{t("굵은 막대: 가운데 50% 시료")}</li>
         <li><i className="k-dot" />{t("점: 평균")}</li>
         <li>{t("막대가 짧고 줄들이 한 자리에 모일수록 고릅니다")}</li>
+        {Object.keys(cuts).length > 0 && (
+          <li className="lr-sd-key"><span className="is-lo">{t("초록")}</span>/<span className="is-hi">{t("빨강")}</span> {t("흩어짐: 우리 데이터의 같은 항원 줄 중 고른 쪽 40% / 넓게 퍼진 쪽 20%")}</li>
+        )}
       </ul>
       <SeroDist rows={rows} grades={grades} maxG={max} />
       {rows.some((r) => r.position) && (
@@ -423,7 +433,7 @@ export default function ReportSheet({ d }: { d: LabDetail }) {
         {form === "elisa" ? (
           <ElisaResult d={d} />
         ) : form === "sero_table" ? (
-          d.sero.length ? <SeroTableView rows={d.sero} grades={d.sero_grades} /> : <p className="cs-muted">{t("입력한 결과가 없습니다.")}</p>
+          d.sero.length ? <SeroTableView rows={d.sero} grades={d.sero_grades} cuts={d.sero_cuts} /> : <p className="cs-muted">{t("입력한 결과가 없습니다.")}</p>
         ) : d.samples.length ? (
           <SampleResult rows={d.samples} ct={form === "qpcr"} />
         ) : (

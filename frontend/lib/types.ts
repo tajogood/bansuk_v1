@@ -593,6 +593,8 @@ export type LabDetail = LabBrief & {
   samples: LabSampleRow[];
   sero: SeroRow[];
   sero_grades?: SeroGrade[];
+  /** 줄 흩어짐 색 기준 (항원별, 우리 데이터의 같은 항원 줄 가운데 40%·80% 지점) */
+  sero_cuts?: Record<string, { lo: number; hi: number; rows: number }>;
   case: { id: number; status: string; final_diagnosis: string | null; suspected: string[]; final_diseases?: string[] } | null;
 };
 export type LabIn = {
