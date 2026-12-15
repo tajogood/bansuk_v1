@@ -222,6 +222,37 @@ function posName(p: string | null | undefined, t: (s: string) => string) {
   return p === "front" ? t("앞") : p === "back" ? t("뒤") : "";
 }
 
+/** 역가군 분포 한 줄의 요약: 평균·흩어짐(표준편차)·최저~최고·가운데 50% */
+function rowStats(counts: number[]) {
+  const vals: number[] = [];
+  counts.forEach((c, g) => { for (let k = 0; k < (c || 0); k++) vals.push(g); });
+  const n = vals.length;
+  if (!n) return null;
+  const mean = vals.reduce((a, b) => a + b, 0) / n;
+  const sd = Math.sqrt(vals.reduce((a, v) => a + (v - mean) ** 2, 0) / n);
+  const q = (p: number) => { const i = (n - 1) * p, lo = Math.floor(i); return vals[lo] + (vals[Math.min(lo + 1, n - 1)] - vals[lo]) * (i - lo); };
+  return { n, mean, sd, min: vals[0], max: vals[n - 1], q1: q(0.25), q3: q(0.75) };
+}
+
+/** 표 오른쪽 '분포 그림' 칸: 모든 줄을 같은 0~max 축에 — 가는 선 최저~최고, 굵은 막대 가운데 50%, 점 평균 */
+function RangeCell({ counts, pos, maxG }: { counts: number[]; pos: "front" | "back" | null | undefined; maxG: number }) {
+  const st = rowStats(counts);
+  const x = (g: number) => `${((g + 0.5) / (maxG + 1)) * 100}%`;
+  const w = (a: number, b: number) => `${((b - a) / (maxG + 1)) * 100}%`;
+  return (
+    <div className={`lr-rng p-${pos ?? "none"}`}>
+      {Array.from({ length: Math.floor(maxG / 2) + 1 }, (_, k) => <b key={k} className="lr-rng-grid" style={{ left: x(k * 2) }} />)}
+      {st && (
+        <>
+          <span className="lr-rng-line" style={{ left: x(st.min), width: w(st.min, st.max) }} />
+          <span className="lr-rng-box" style={{ left: x(st.q1), width: `max(6px, ${w(st.q1, st.q3)})` }} />
+          <span className="lr-rng-dot" style={{ left: x(st.mean) }} />
+        </>
+      )}
+    </div>
+  );
+}
+
 function SeroTableView({ rows, grades = [] }: { rows: SeroRow[]; grades?: SeroGrade[] }) {
   const t = useT();
   const max = Math.max(8, ...rows.map((r) => r.counts.length - 1));
@@ -244,7 +275,13 @@ function SeroTableView({ rows, grades = [] }: { rows: SeroRow[]; grades?: SeroGr
               {hasGroup && <th>{t("층·위치")}</th>}
               <th className="num">{t("시료수")}</th>
               {cols.map((g) => <th key={g} className="num">{g}</th>)}
-              <th className="num">{t("평균")}</th>
+              <th className="num">{t("평균")}<Tip text={t("평균 역가군: 시료들의 역가군을 평균한 값입니다.")} /></th>
+              <th className="num lr-sd-h">{t("흩어짐")}<Tip text={t("역가군의 표준편차(군)입니다. 시료들이 평균에서 평균적으로 몇 군 떨어져 있는지로, 작을수록 한 덩어리로 모여 있습니다.")} /></th>
+              <th className="lr-rng-h">
+                <span className="lr-rng-axis">
+                  {cols.filter((g) => g % 2 === 0).map((g) => <i key={g} style={{ left: `${((g + 0.5) / (max + 1)) * 100}%` }}>{g}</i>)}
+                </span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -266,19 +303,25 @@ function SeroTableView({ rows, grades = [] }: { rows: SeroRow[]; grades?: SeroGr
                     return <td key={g} className={`num${c ? " lr-heat" : ""}`} style={c && r.n ? ({ "--h": Math.min(1, c / r.n) } as React.CSSProperties) : undefined}>{c || ""}</td>;
                   })}
                   <td className="num lb-mean">{r.mean != null ? r.mean.toFixed(1) : "—"}</td>
+                  <td className="num lr-sd">{(() => { const st = rowStats(r.counts); return st ? st.sd.toFixed(1) : "—"; })()}</td>
+                  <td className="lr-rng-td"><RangeCell counts={r.counts} pos={r.position} maxG={max} /></td>
                 </tr>
               );
             })}
           </tbody>
         </table>
       </div>
+      <ul className="lr-rng-key" aria-label={t("분포 그림 읽는 법")}>
+        <li><i className="k-line" />{t("가는 선: 최저~최고 역가군")}</li>
+        <li><i className="k-box" />{t("굵은 막대: 가운데 50% 시료")}</li>
+        <li><i className="k-dot" />{t("점: 평균")}</li>
+        <li>{t("막대가 짧고 줄들이 한 자리에 모일수록 고릅니다")}</li>
+      </ul>
       <SeroDist rows={rows} grades={grades} maxG={max} />
       {rows.some((r) => r.position) && (
         <div className="lr-fb">
-          <p className="lr-fb-head">
-            {t("앞·뒤 비교")}
-            <Tip text={t("분홍 줄(계사 뒤쪽)과 흰 줄(앞쪽)을 합쳐 평균 역가군을 비교합니다. 뒤가 1 이상 낮으면 앞에서 들어온 감염이 아직 뒤로 덜 퍼졌을 수 있습니다.")} />
-          </p>
+          <p className="lr-fb-head">{t("앞·뒤 비교")}</p>
+          <p className="lr-fb-sub">{t("숫자는 계사 앞쪽(흰 줄)과 뒤쪽(분홍 줄) 시료를 각각 모아 낸 평균 역가군입니다. 1군 이상 차이 나면 한쪽만 접종이 덜 됐거나 감염이 한쪽에서 시작됐을 수 있습니다.")}</p>
           <div className="lr-fb-grid">
             {antigens.map((a) => {
               const rs = rows.filter((r) => r.antigen === a);
@@ -286,13 +329,21 @@ function SeroTableView({ rows, grades = [] }: { rows: SeroRow[]; grades?: SeroGr
               const bk = pool(rs.filter((r) => r.position === "back"));
               if (fr == null && bk == null) return null;
               const gap = fr != null && bk != null ? Math.round((bk - fr) * 10) / 10 : null;
-              const top = Math.max(fr ?? 0, bk ?? 0, 4);
+              const big = gap != null && Math.abs(gap) >= 1;
+              const pct = (v: number | null) => `${((v ?? 0) / max) * 100}%`;
               return (
-                <div key={a} className="lr-fb-item">
+                <div key={a} className={`lr-fb-item${big ? " is-big" : ""}`}>
                   <b>{antigenName(a)}</b>
-                  <div className="lr-fb-bar"><span>{t("앞")}</span><i style={{ width: `${((fr ?? 0) / top) * 100}%` }} /><em>{fr ?? "—"}</em></div>
-                  <div className="lr-fb-bar is-back"><span>{t("뒤")}</span><i style={{ width: `${((bk ?? 0) / top) * 100}%` }} /><em>{bk ?? "—"}</em></div>
-                  {gap != null && <small className={Math.abs(gap) >= 1 ? (gap < 0 ? "sp-neg" : "sp-pos") : ""}>{t("뒤−앞 {g}", { g: (gap > 0 ? "+" : "") + gap.toFixed(1) })}</small>}
+                  <div className="lr-fb-bar"><span>{t("앞")}</span><i style={{ width: pct(fr) }} /><em>{fr != null ? t("{v}군", { v: fr.toFixed(1) }) : "—"}</em></div>
+                  <div className="lr-fb-bar is-back"><span>{t("뒤")}</span><i style={{ width: pct(bk) }} /><em>{bk != null ? t("{v}군", { v: bk.toFixed(1) }) : "—"}</em></div>
+                  {gap != null && (
+                    <small className={big ? (gap < 0 ? "sp-neg" : "sp-pos") : ""}>
+                      {gap === 0 ? t("앞뒤 같음") : gap > 0
+                        ? t("뒤쪽이 {g}군 높음", { g: gap.toFixed(1) })
+                        : t("뒤쪽이 {g}군 낮음", { g: Math.abs(gap).toFixed(1) })}
+                      {" · "}{big ? t("차이 큼") : t("차이 작음")}
+                    </small>
+                  )}
                 </div>
               );
             })}
