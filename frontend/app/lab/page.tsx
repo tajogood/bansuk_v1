@@ -66,6 +66,73 @@ function whatOf(r: LabBrief): string {
 
 // ---------------------------------------------------------------- 목록
 
+type Search = { q: string; field: string; dateField: string; from: string; to: string };
+const NO_SEARCH: Search = { q: "", field: "all", dateField: "sampled", from: "", to: "" };
+const HIT_WHERE: Record<string, string> = {
+  opinion: k("소견"), status_note: k("현황"), requester: k("의뢰자"), file: k("원본 파일"), sheet: k("시트"), order_note: k("접수 메모"), sample: k("시료"),
+};
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** 검색어를 <mark>로 */
+function Hl({ text, words }: { text: string; words: string[] }) {
+  if (!words.length || !text) return <>{text}</>;
+  const re = new RegExp(`(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "gi");
+  return <>{text.split(re).map((p, i) => (i % 2 ? <mark key={i}>{p}</mark> : p))}</>;
+}
+
+function SearchBar({ value, onChange }: { value: Search; onChange: (s: Search) => void }) {
+  const t = useT();
+  const [text, setText] = useState(value.q);
+  useEffect(() => setText(value.q), [value.q]);
+  // 글자를 칠 때마다 부르지 않고 잠깐 멈추면 찾는다
+  useEffect(() => {
+    if (text === value.q) return;
+    const h = setTimeout(() => onChange({ ...value, q: text }), 350);
+    return () => clearTimeout(h);
+  }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
+  const today = new Date();
+  const preset = (months: number | "year") => {
+    const from = months === "year" ? new Date(today.getFullYear(), 0, 1) : new Date(today.getFullYear(), today.getMonth() - months, today.getDate());
+    onChange({ ...value, from: iso(from), to: iso(today) });
+  };
+  const active = value.q || value.from || value.to;
+  return (
+    <div className="lb-search" role="search">
+      <div className="lb-search-q">
+        <select value={value.field} onChange={(e) => onChange({ ...value, field: e.target.value })} aria-label={t("찾을 곳")}>
+          <option value="all">{t("전체")}</option>
+          <option value="title">{t("제목·검사명")}</option>
+          <option value="content">{t("내용·소견")}</option>
+          <option value="farm">{t("농장·계사·의뢰처")}</option>
+          <option value="no">{t("접수번호")}</option>
+        </select>
+        <span className="lb-search-in">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+          <input type="search" value={text} onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && onChange({ ...value, q: text })}
+            placeholder={t("농장, 계사, 검사명, 접수번호, 소견… (띄어 쓰면 모두 포함)")} aria-label={t("검색어")} />
+        </span>
+      </div>
+      <div className="lb-search-d">
+        <select value={value.dateField} onChange={(e) => onChange({ ...value, dateField: e.target.value })} aria-label={t("기간 기준")}>
+          <option value="sampled">{t("채취일")}</option>
+          <option value="requested">{t("의뢰일")}</option>
+          <option value="issued">{t("발행일")}</option>
+        </select>
+        <input type="date" value={value.from} max={value.to || undefined} onChange={(e) => onChange({ ...value, from: e.target.value })} aria-label={t("시작일")} />
+        <span aria-hidden="true">~</span>
+        <input type="date" value={value.to} min={value.from || undefined} onChange={(e) => onChange({ ...value, to: e.target.value })} aria-label={t("끝일")} />
+        <span className="lb-search-pre">
+          <button type="button" onClick={() => preset(1)}>{t("1개월")}</button>
+          <button type="button" onClick={() => preset(3)}>{t("3개월")}</button>
+          <button type="button" onClick={() => preset("year")}>{t("올해")}</button>
+        </span>
+        {active && <button type="button" className="link-btn" onClick={() => { setText(""); onChange(NO_SEARCH); }}>{t("검색 지우기")}</button>}
+      </div>
+    </div>
+  );
+}
+
 function LabList({ session, isBansuk, isStaff }: { session: Session; isBansuk: boolean; isStaff: boolean }) {
   const t = useT();
   const lang = useLang();
@@ -73,6 +140,11 @@ function LabList({ session, isBansuk, isStaff }: { session: Session; isBansuk: b
   const [kind, setKind] = useState<string>("");
   const [origin, setOrigin] = useState<string>("");
   const [status, setStatus] = useState<string>("");
+  const [search, setSearch] = useState<Search>(() => {
+    const q = new URLSearchParams(window.location.search);
+    return { q: q.get("q") ?? "", field: q.get("field") ?? "all", dateField: q.get("by") ?? "sampled", from: q.get("from") ?? "", to: q.get("to") ?? "" };
+  });
+  const [total, setTotal] = useState<{ n: number | null; limit: number }>({ n: null, limit: 200 });
   // 의뢰처·과제 화면에서 '성적서 n건'을 누르고 온 경우
   const [scope] = useState(() => {
     const q = new URLSearchParams(window.location.search);
@@ -88,10 +160,21 @@ function LabList({ session, isBansuk, isStaff }: { session: Session; isBansuk: b
 
   const load = useCallback(() => {
     labApi
-      .list(session.token, { farm_id: farmId || undefined, kind: kind || undefined, origin: origin || undefined, status: status || undefined, ...scope })
-      .then((r) => setItems(r.items))
+      .list(session.token, { farm_id: farmId || undefined, kind: kind || undefined, origin: origin || undefined, status: status || undefined, ...scope,
+        q: search.q.trim() || undefined, field: search.q.trim() ? search.field : undefined,
+        date_field: search.from || search.to ? search.dateField : undefined, date_from: search.from || undefined, date_to: search.to || undefined })
+      .then((r) => { setItems(r.items); setTotal({ n: r.total, limit: r.limit }); })
       .catch((e) => setError(e.message));
-  }, [session, farmId, kind, origin, status, scope]);
+  }, [session, farmId, kind, origin, status, scope, search]);
+  // 검색 조건을 주소에 남겨 두면 성적서를 열었다가 돌아와도 그대로
+  useEffect(() => {
+    const u = new URL(window.location.href);
+    const set = (k: string, v: string, dflt = "") => (v && v !== dflt ? u.searchParams.set(k, v) : u.searchParams.delete(k));
+    set("q", search.q.trim()); set("field", search.field, "all"); set("by", search.dateField, "sampled"); set("from", search.from); set("to", search.to);
+    window.history.replaceState(null, "", u.toString());
+  }, [search]);
+  const words = useMemo(() => search.q.trim().split(/\s+/).filter(Boolean), [search.q]);
+  const searching = !!(search.q.trim() || search.from || search.to);
   useEffect(() => load(), [load, lang]);
 
   useEffect(() => {
@@ -128,11 +211,6 @@ function LabList({ session, isBansuk, isStaff }: { session: Session; isBansuk: b
           </button>
         </div>
       )}
-      {isBansuk && (
-        <p className="cs-muted lb-note">
-          {t("ELISA 결과서, PCR(겔 사진), 실시간 PCR(Ct) 성적서 엑셀을 그대로 올리면 종류를 알아서 구분하고, 붙여 넣은 이미지까지 가져옵니다.")}
-        </p>
-      )}
       {importing && (
         <ImportDialog
           token={session.token}
@@ -147,6 +225,8 @@ function LabList({ session, isBansuk, isStaff }: { session: Session; isBansuk: b
           {scope.project_id ? t("이 과제의 성적서만 보고 있습니다.") : t("이 의뢰처의 성적서만 보고 있습니다.")} <a href="/lab/">{t("전체 보기")}</a>
         </p>
       )}
+
+      <SearchBar value={search} onChange={setSearch} />
 
       <div className="lb-filters">
         {session.farms.length > 1 && (
@@ -205,13 +285,20 @@ function LabList({ session, isBansuk, isStaff }: { session: Session; isBansuk: b
 
       <section className="cs-sec">
         <div className="cs-sec-head">
-          <h2>{t("검사 결과")}</h2>
+          <h2>{searching ? t("검색 결과") : t("검사 결과")}</h2>
+          {searching && total.n != null && (
+            <span className="lb-found">
+              {t("{n}건 찾음", { n: total.n })}
+              {total.n > total.limit && <small>{t(" · 최근 {m}건만 보여 줍니다", { m: total.limit })}</small>}
+            </span>
+          )}
           {isStaff && drafts > 0 && <span className="cs-muted">{t("발행 전 {n}건", { n: drafts })}</span>}
         </div>
         {items === null ? (
           <p className="cs-muted">{t("불러오는 중")}</p>
         ) : items.length === 0 ? (
-          <p className="cs-muted">{isStaff ? t("조건에 맞는 성적서가 없습니다. 새 검사는 '검사 접수함'에서 접수합니다.") : t("아직 받은 검사 결과가 없습니다.")}</p>
+          <p className="cs-muted">{searching ? t("찾는 성적서가 없습니다. 검색어를 줄이거나 '찾을 곳'을 '전체'로 바꿔 보세요.")
+            : isStaff ? t("조건에 맞는 성적서가 없습니다. 새 검사는 '검사 접수함'에서 접수합니다.") : t("아직 받은 검사 결과가 없습니다.")}</p>
         ) : (
           <ul className="lb-list">
             {items.map((r) => (
@@ -219,12 +306,13 @@ function LabList({ session, isBansuk, isStaff }: { session: Session; isBansuk: b
                 <a href={`/lab/?id=${r.id}`}>
                   <span className="lb-date">{r.sampled_on ?? r.requested_on ?? "—"}</span>
                   <span className="lb-main">
-                    <strong>{whatOf(r)}</strong>
+                    <strong><Hl text={whatOf(r)} words={words} /></strong>
                     <small>
-                      {[session.farms.length > 1 || r.client ? r.farm || r.client : "", r.house_label || r.house, r.age_days !== null ? t("{d}일령", { d: r.age_days }) : "", r.form ? formName(r.form) : kindName(r.kind), r.report_no,
+                      <Hl words={words} text={[session.farms.length > 1 || r.client || words.length ? r.farm || r.farm_label || r.client : "", r.house_label || r.house, r.age_days !== null ? t("{d}일령", { d: r.age_days }) : "", r.form ? formName(r.form) : kindName(r.kind), r.report_no,
                         r.project ? `${t("과제")}: ${r.project}` : "", isStaff && r.origin && r.origin !== "managed" ? t(ORIGIN_SHORT[r.origin]) : "",
-                        isStaff && r.status !== "issued" && r.due_on ? t("{d} 예정", { d: md(r.due_on) }) : ""].filter(Boolean).join(" · ")}
+                        isStaff && r.status !== "issued" && r.due_on ? t("{d} 예정", { d: md(r.due_on) }) : ""].filter(Boolean).join(" · ")} />
                     </small>
+                    {r.hit && <small className="lb-hit"><b>{t(HIT_WHERE[r.hit.where] ?? r.hit.where)}</b> <Hl text={r.hit.text} words={words} /></small>}
                   </span>
                   <Badge r={r} />
                 </a>

@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from ..audit import audit
 from ..db import get_db
-from .. import lab_letterhead, sero_grade
+from .. import lab_letterhead, lab_search, sero_grade
 from ..lab_catalog import ANTIGENS, MAX_GROUP, mean_of
 from ..lab_importers import LABELS as FORMAT_LABELS
 from ..lab_importers import get_parser
@@ -270,10 +270,16 @@ def list_lab(
     client_id: int | None = None,
     project_id: int | None = None,
     origin: Literal["managed", "test_only", "client"] | None = None,
+    q: str | None = Query(None, max_length=100, description="검색어 (띄어 쓰면 모두 들어간 것)"),
+    field: Literal["all", "title", "content", "farm", "no"] = "all",
+    date_field: Literal["sampled", "requested", "issued"] = "sampled",
+    date_from: dt.date | None = None,
+    date_to: dt.date | None = None,
     limit: int = Query(200, le=500),
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
+    words = [w for w in (q or "").split() if w][:6]
     q = db.query(LabSubmission)
     if _is_staff(user):
         q = q.filter(LabSubmission.consultancy_id == user.consultancy_id)
@@ -301,10 +307,27 @@ def list_lab(
     if kind:
         q = q.filter(LabSubmission.kind == kind)
     day = func.coalesce(LabSubmission.sampled_on, LabSubmission.requested_on)
+    col = {"sampled": day, "requested": LabSubmission.requested_on, "issued": LabSubmission.issued_on}[date_field]
+    if date_from:
+        q = q.filter(col >= date_from)
+    if date_to:
+        q = q.filter(col <= date_to)
+    for w in words:
+        q = q.filter(lab_search.word_filter(db, w, field))
+    total = q.count() if (words or date_from or date_to) else None
     subs = q.order_by(day.desc().nullslast(), LabSubmission.id.desc()).limit(limit).all()
     farms, houses = _names(db, subs)
     names = _other_names(db, subs)
-    return {"items": [_brief(db, s, farms, houses, names) for s in subs], "can_edit": _is_bansuk(user), "is_staff": _is_staff(user)}
+    items = []
+    for s in subs:
+        b = _brief(db, s, farms, houses, names)
+        if words and field in ("all", "content"):
+            shown = " ".join(str(b.get(k) or "") for k in ("farm", "client", "project", "house", "farm_label", "house_label",
+                                                            "title", "target", "method", "report_no"))
+            shown += " " + " ".join(ANTIGENS.get(a, (a,))[0] for a in b.get("antigens") or [])
+            b["hit"] = lab_search.snippet(db, s, words, shown)
+        items.append(b)
+    return {"items": items, "total": total, "limit": limit, "can_edit": _is_bansuk(user), "is_staff": _is_staff(user)}
 
 
 @router.get("/titers")

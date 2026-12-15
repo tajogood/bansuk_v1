@@ -571,6 +571,8 @@ export type LabBrief = {
   form: LabForm | null;
   farm_label: string | null;
   house_label: string | null;
+  /** 검색어가 내용에서 찾아진 곳 (목록에 한 줄) */
+  hit?: { where: string; text: string; word: string } | null;
 };
 export type LabEpi = { share: boolean | null; sido: string | null; sigungu: string | null; place: string | null; species: string | null; note: string | null; at: string | null; by: string | null };
 export type LabDetail = LabBrief & {

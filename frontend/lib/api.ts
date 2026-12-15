@@ -549,9 +549,10 @@ export const labDeskApi = {
 };
 
 export const labApi = {
-  list: (t: string, f: { farm_id?: number; case_id?: number; kind?: string; status?: string; client_id?: number; project_id?: number; origin?: string } = {}) => {
+  list: (t: string, f: { farm_id?: number; case_id?: number; kind?: string; status?: string; client_id?: number; project_id?: number; origin?: string;
+    q?: string; field?: string; date_field?: string; date_from?: string; date_to?: string } = {}) => {
     const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)]));
-    return request<{ items: LabBrief[]; can_edit: boolean }>(`/api/lab?${qs}`, {}, t);
+    return request<{ items: LabBrief[]; can_edit: boolean; total: number | null; limit: number }>(`/api/lab?${qs}`, {}, t);
   },
   get: (t: string, id: number) => request<LabDetail>(`/api/lab/${id}`, {}, t),
   create: (t: string, b: LabIn) => request<LabDetail>("/api/lab", json("POST", b), t),
