@@ -10,7 +10,7 @@ import { Tip } from "@/components/help/Help";
 import { loadSession, opinionEngineApi } from "@/lib/api";
 import { useLang, useT } from "@/lib/i18n";
 import { antigenName } from "@/lib/lab";
-import type { OeCase, OePhrase, OeSummary, Session } from "@/lib/types";
+import type { OeCase, OePhrase, OePhraseFam, OeSummary, Session } from "@/lib/types";
 import "../sero.css";
 import "./oe.css";
 
@@ -75,6 +75,70 @@ function PhraseRow({ p, kind, onToggle }: { p: OePhrase; kind: string; onToggle:
         </ul>
       )}
     </li>
+  );
+}
+
+/** 구절 사전: 지난 혈청 소견을 구절로 나눠 묶은 것, 그 구절을 잘 쓴 조건 */
+function PhraseLib({ session, ants }: { session: Session; ants: [string, number][] }) {
+  const t = useT();
+  const [ag, setAg] = useState("");
+  const [q, setQ] = useState("");
+  const [data, setData] = useState<{ items: OePhraseFam[]; units: number } | null>(null);
+  const [more, setMore] = useState(30);
+  const load = useCallback(() => {
+    const h = setTimeout(() => opinionEngineApi.phraseLib(session.token, ag || undefined, q.trim() || undefined).then((r) => { setData(r); setMore(30); }).catch(() => setData({ items: [], units: 0 })), 250);
+    return () => clearTimeout(h);
+  }, [session, ag, q]);
+  useEffect(() => load(), [load]);
+  const toggle = async (f: OePhraseFam) => {
+    const body = { kind: "phrase", antigen: null, text: f.text };
+    await (f.excluded ? opinionEngineApi.include(session.token, body) : opinionEngineApi.exclude(session.token, body)).catch(() => {});
+    setData((d) => d && { ...d, items: d.items.map((x) => (x.id === f.id ? { ...x, excluded: !x.excluded } : x)) });
+  };
+  return (
+    <section className="panel">
+      <header className="sx-h"><div>
+        <h2>{t("구절 사전")}<Tip text={t("지난 혈청 소견을 구절(쉼표·마침표·'~하나/~으며' 단위)로 나눠 비슷한 것끼리 묶었습니다. 구절마다 어떤 조건에서 평소보다 자주 썼는지 배워, 성적서의 '조합' 문장을 만들 때 씁니다. 세 번 넘게 쓴 구절만 조합에 씁니다.")} /></h2>
+        <p>{t("숫자는 쓴 횟수, 아래는 이 구절을 평소보다 자주 쓴 조건(그 조건일 때 쓴 비율 · 평소 대비 몇 배)입니다.")}</p>
+      </div></header>
+      <div className="oe-tools">
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("구절에서 찾기")} aria-label={t("구절에서 찾기")} />
+        {data && <span className="muted-s">{t("구절 묶음 {n}개 · 항원 문장 {u}개에서", { n: data.items.length, u: data.units })}</span>}
+      </div>
+      {ants.length > 0 && (
+        <div className="sx-ants" role="radiogroup" aria-label={t("항원")}>
+          <button type="button" aria-pressed={ag === ""} onClick={() => setAg("")}>{t("전체")}</button>
+          {ants.map(([a]) => <button key={a} type="button" aria-pressed={ag === a} onClick={() => setAg(a)}>{antigenName(a)}</button>)}
+        </div>
+      )}
+      {!data ? <div className="bh-skeleton" style={{ height: 120 }} /> : (
+        <>
+          <ul className="oe-ph">
+            {data.items.slice(0, more).map((f) => (
+              <li key={f.id} className={f.excluded ? "is-off" : ""}>
+                <div className="oe-ph-main">
+                  <span className="oe-ph-n" title={t("쓴 횟수")}>{f.count}</span>
+                  <span className="oe-ph-text">
+                    <em>{t(f.topic_name)}</em>{f.text}
+                    <small>
+                      {f.conditions.length
+                        ? f.conditions.map((c) => t("{l}: {s}% · {x}배", { l: c.label, s: Math.round(c.share * 100), x: c.lift })).join("   ")
+                        : t("특별히 자주 쓴 조건 없음")}
+                      {f.antigens.length > 0 && ` — ${f.antigens.map(antigenName).join(", ")}`}
+                      {f.count < 3 && ` — ${t("조합에는 아직 안 씀 (3번 미만)")}`}
+                    </small>
+                  </span>
+                  <span className="oe-ph-act">
+                    <button type="button" className={f.excluded ? "oe-on" : "oe-off"} onClick={() => toggle(f)}>{f.excluded ? t("다시 쓰기") : t("쓰지 않기")}</button>
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+          {data.items.length > more && <button type="button" className="lb-btn oe-more" onClick={() => setMore((m) => m + 60)}>{t("더 보기 ({n}개 남음)", { n: data.items.length - more })}</button>}
+        </>
+      )}
+    </section>
   );
 }
 
@@ -167,6 +231,10 @@ export default function OpinionEnginePage() {
                   ))}
                 </ul>
               )}
+              {ev?.compose && (<>
+                <h3 className="oe-h3">{t("혈청 구절 조합 — 실제 소견 구절과 겹침 ({n}개 문장)", { n: ev.compose.units })}<Tip text={t("한 건씩 빼고, 그 검사의 조건만 보고 구절을 골라 조합했을 때 실제로 쓴 구절 묶음과 얼마나 겹치는지(F1)입니다. 기준선은 조건을 보지 않고 그 항원에서 자주 쓴 구절을 같은 규칙으로 고른 것입니다.")} /></h3>
+                <Meter value={ev.compose.f1} base={ev.compose.baseline_f1} label={t("겹침")} />
+              </>)}
               <h3 className="oe-h3">{t("PCR — {n}건, 첫 제안", { n: ev?.pcr.units ?? 0 })}</h3>
               <Meter value={ev?.pcr.hit1} label={t("적중")} />
               {(ev?.culture.units ?? 0) > 0 && (<>
@@ -186,6 +254,8 @@ export default function OpinionEnginePage() {
           </div>
         </>
       )}
+
+      <PhraseLib session={session} ants={ants} />
 
       <section className="panel">
         <header className="sx-h"><div>

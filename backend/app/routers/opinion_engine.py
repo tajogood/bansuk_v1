@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from ..audit import audit
 from ..db import get_db
 from ..models import LabOpinionCase, OpinionExclude, User
-from ..opinion_engine import evaluate, library
+from ..opinion_engine import evaluate, library, phrases as phrase_lib
 from ..security import BANSUK_ROLES, current_cid, current_user
 
 router = APIRouter(prefix="/api/opinion-engine", tags=["opinion-engine"])
@@ -31,7 +31,9 @@ def summary(user: User = Depends(current_user), db: Session = Depends(get_db)):
     key = (cid, out["total"], out["excluded"])
     hit = _EVAL.get(key)
     if not hit or time.time() - hit[0] > 3600:
-        hit = (time.time(), evaluate.run(db, cid))
+        r = evaluate.run(db, cid)
+        r["compose"] = phrase_lib.evaluate(phrase_lib.model(db, cid))
+        hit = (time.time(), r)
         _EVAL.clear()
         _EVAL[key] = hit
     out["eval"] = hit[1]
@@ -43,6 +45,16 @@ def phrases(kind: str = Query("serology"), antigen: str | None = None, q: str | 
             user: User = Depends(current_user), db: Session = Depends(get_db)):
     _need(user)
     return {"items": library.phrases(db, current_cid(), kind, antigen, (q or "").strip() or None)}
+
+
+@router.get("/phrase-library")
+def phrase_library(antigen: str | None = None, q: str | None = Query(None, max_length=60),
+                   user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """구절 사전: 지난 혈청 소견을 구절로 나눠 묶은 것, 잘 쓰인 조건."""
+    _need(user)
+    m = phrase_lib.model(db, current_cid())
+    return {"items": phrase_lib.library(m, antigen, (q or "").strip() or None), "units": m.N,
+            "topics": phrase_lib.TOPIC_NAMES, "rules": {"min_p": phrase_lib.MIN_P, "min_uses": phrase_lib.MIN_USES}}
 
 
 class ExcludeIn(BaseModel):

@@ -49,6 +49,16 @@ def build(db, cid: int, paths: list[str]) -> None:
             fixed += 1
     if fixed:
         print(f"▶ 세균 검사 소견 {fixed}건을 '세균'으로 고침")
+    # 문장 나누기 규칙이 나아지면 이미 모은 소견도 다시 나눈다
+    from .text import segments as _segments
+    re_n = 0
+    for c in db.query(LabOpinionCase).filter(LabOpinionCase.consultancy_id == cid, LabOpinionCase.kind == "serology"):
+        seg = _segments(c.opinion)
+        if seg != (c.segments or []):
+            c.segments = seg
+            re_n += 1
+    if re_n:
+        print(f"▶ 혈청 소견 {re_n}건을 새 규칙으로 다시 나눔")
     n_rep = 0
     for s in db.query(LabSubmission).filter(LabSubmission.consultancy_id == cid, LabSubmission.opinion.isnot(None)):
         if (s.opinion or "").strip() and not db.query(LabOpinionCase.id).filter(LabOpinionCase.submission_id == s.id).first():

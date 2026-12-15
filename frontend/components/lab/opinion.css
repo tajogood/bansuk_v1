@@ -30,3 +30,5 @@
 .od-sugs li.is-used .od-text { color: var(--bs-ink-2, #475569); }
 html[data-theme="dark"] .od-card.g-bad { border-color: rgb(240 120 100 / 0.45); }
 @media (max-width: 640px) { .od-grid { grid-template-columns: 1fr; } .od-sugs li { grid-template-columns: 1fr auto; } .od-tag { grid-column: 1 / -1; justify-self: start; } }
+.od-tag.is-comp { background: color-mix(in srgb, #7c5cd6 16%, transparent); color: #5b3fb5; }
+html[data-theme="dark"] .od-tag.is-comp { color: #c4b2ff; }

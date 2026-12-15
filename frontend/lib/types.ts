@@ -539,6 +539,9 @@ export type OpinionAntigen = {
   features: { n: number; mean: number; sd: number; low_k: number; pos: number; gap: number | null; split: { lo: [number, number]; hi: [number, number] } | null; band: string | null };
   typical: { q1: number; med: number; q3: number; n: number; band: string | null } | null;
   prev: { date: string | null; mean: number; id: number } | null;
+  /** 지난 소견 구절을 조건으로 골라 만든 문장 */
+  compose?: { text: string; p: number; tags: string[]; clauses: { text: string; topic: string; p: number; uses: number; why: { tag: string; label: string; share: number }[] }[] } | null;
+  draft_from?: "past" | "compose" | "stat";
 };
 export type OpinionGuide = {
   kind: string; draft: string; bank: number; past_ok?: number;
@@ -842,6 +845,11 @@ export type OeEval = {
   pcr: { units: number; hit1?: number | null; hit3?: number | null };
   culture: { units: number; hit1?: number | null; hit3?: number | null };
   rule: { hit: number };
+  compose?: { units: number; f1: number | null; baseline_f1: number | null; families: number; clauses: number };
+};
+export type OePhraseFam = {
+  id: number; text: string; topic: string; topic_name: string; count: number; forms: string[]; antigens: string[]; excluded: boolean;
+  conditions: { tag: string; label: string; share: number; lift: number }[];
 };
 export type OeSummary = { kinds: Record<string, OeKind>; total: number; excluded: number; eval: OeEval };
 export type OePhrase = {

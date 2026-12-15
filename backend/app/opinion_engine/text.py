@@ -39,16 +39,42 @@ def _ags(label: str) -> list[str]:
                 out.append(a)
     return out
 
+# 'CAV - 12수 중 …', 'IBV - 항체역가 …' 처럼 줄표로 쓴 항원 줄
+_DASH = re.compile(r"^\s*[*•·]?\s*([A-Za-z][A-Za-z0-9/,·\s]{0,20}?)\s*[-–—]\s+(.*)$")
+# 'SG(가금티푸스) 항체역가 …', 'MS항체역가가 …' 처럼 항원 이름으로 바로 시작하는 문장
+_LEAD = re.compile(r"^\s*[*•·]?\s*([A-Za-z][A-Za-z0-9/-]{1,10})(\([^)]{0,20}\))?\s*(?=항체|전수|모든|역가|양성|음성)(.*)$")
+
+
+def _lines(opinion: str) -> list[str]:
+    """줄 나누기 + 한 줄 안에 '*'로 이어 쓴 항목도 나눈다."""
+    out: list[str] = []
+    for raw in (opinion or "").replace("\r", "").split("\n"):
+        parts = re.split(r"\s\*(?=\s*\S)", raw)
+        out.append(parts[0])
+        out += ["*" + p for p in parts[1:]]
+    return out
+
+
 def segments(opinion: str) -> list[dict]:
     """소견 → [{ags, label, text}]."""
     segs: list[dict] = []
-    for raw in (opinion or "").replace("\r", "").split("\n"):
+    for raw in _lines(opinion):
         if not raw.strip():
             continue
         m = _LINE.match(raw)
         ags = _ags(m.group(1)) if m else []
         if m and ags:
             segs.append({"ags": ags, "label": norm(m.group(1)), "text": norm(m.group(2))})
+            continue
+        m = _DASH.match(raw)
+        ags = _ags(m.group(1)) if m else []
+        if m and ags:
+            segs.append({"ags": ags, "label": norm(m.group(1)), "text": norm(m.group(2))})
+            continue
+        m = _LEAD.match(raw)
+        ags = _ags(m.group(1)) if m else []
+        if m and ags:
+            segs.append({"ags": ags, "label": norm(m.group(1)), "text": norm(raw.lstrip("*•· "))})
             continue
         line = norm(raw.lstrip("*•·- "))
         cont = segs and (raw[:1].isspace() or line.startswith(("(", "→", "-", "※")) or segs[-1]["text"].endswith((",", "며", "고", "나", "는")))

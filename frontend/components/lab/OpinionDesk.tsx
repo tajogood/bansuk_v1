@@ -43,7 +43,7 @@ function Suggest({ kind, text, meta, onPut, inUse }: { kind: string; text: strin
   const t = useT();
   return (
     <li className={inUse ? "is-used" : ""}>
-      <span className={`od-tag ${kind.startsWith(t("통계")) ? "is-stat" : ""}`}>{kind}</span>
+      <span className={`od-tag ${kind === t("통계") ? "is-stat" : kind === t("조합") ? "is-comp" : ""}`}>{kind}</span>
       <span className="od-text">
         {text}
         {meta && <small>{meta}</small>}
@@ -82,6 +82,10 @@ function AntigenCard({ a, text, onPut }: { a: OpinionAntigen; text: string; onPu
       </header>
       <p className="od-facts">{facts.join(" · ")}</p>
       <ul className="od-sugs">
+        {a.compose && (
+          <Suggest kind={t("조합")} text={a.compose.text} onPut={() => onPut(a.compose!.text)} inUse={has(a.compose.text)}
+            meta={a.compose.clauses.map((c) => c.why.length ? t("'{c}' — {w}", { c: c.text.length > 18 ? c.text.slice(0, 18) + "…" : c.text, w: c.why.map((w) => t("{l}: {s}%", { l: w.label, s: Math.round(w.share * 100) })).join(", ") }) : "").filter(Boolean).join(" · ")} />
+        )}
         <Suggest kind={t("통계")} text={a.stat} onPut={() => onPut(a.stat)} inUse={has(a.stat)} />
         {a.past.map((p) => (
           <Suggest key={p.case_id + p.text} kind={t("비슷함 {p}%", { p: p.sim })} text={p.text} meta={pastMeta(p, t)} onPut={() => onPut(p.text)} inUse={has(p.text)} />
@@ -182,7 +186,7 @@ export default function OpinionDesk({ token, d, onSaved, bindSave }: {
       <div className="od-guide">
         <div className="od-guide-head">
           <b>{t("소견 가이드")}</b>
-          <Tip text={t("항원마다 두 가지를 보여 줍니다. '통계'는 이 검사의 평균·흩어짐·분포 등급·낮은 개체·앞뒤 차이·지난 검사와의 비교로 만든 문장이고, '비슷함 %'는 평균·흩어짐·낮은 개체 비율·두 무리 여부가 가장 가까웠던 지난 성적서의 소견입니다. 초안은 비슷함이 {p}% 이상이면 지난 소견을, 아니면 통계 문장을 씁니다. 발행한 소견은 다음 가이드에 더해집니다.", { p: guide?.past_ok ?? 60 })} />
+          <Tip text={t("항원마다 세 가지를 보여 줍니다. '조합'은 지난 소견을 구절로 나눠 어떤 조건(수준·균일도·낮은 개체·두 무리·앞뒤 차이·일령대)에서 썼는지 배운 뒤, 이번 검사 조건에 맞는 구절을 골라 이은 문장입니다(구절마다 그 조건일 때 쓴 비율). '통계'는 수치로 만든 문장, '비슷함 %'는 수치가 가장 가까웠던 지난 성적서의 소견 그대로입니다. 초안은 비슷함 {p}% 이상인 지난 소견 → 조합 → 통계 순으로 고릅니다. 발행한 소견은 다음 가이드에 더해집니다.", { p: guide?.past_ok ?? 60 })} />
           {guide && <span className="od-bank">{t("지난 소견 {n}건에서 찾음", { n: guide.bank.toLocaleString() })}</span>}
         </div>
         {gErr ? <p className="warn-error">{gErr}</p> : !guide ? <div className="bh-skeleton" style={{ height: 140 }} /> : guide.antigens ? (

@@ -60,3 +60,42 @@ def test_harvest_fallback_by_sentence_shape():
     from app.opinion_engine.harvest import sheet_opinions
     g = {(5, 2): "의뢰하신 가검물에서 APV가 음성으로 확인되었습니다.", (6, 2): "M 양성대조 음성대조"}
     assert sheet_opinions(g) == [(0, "의뢰하신 가검물에서 APV가 음성으로 확인되었습니다.")]
+
+
+# ── 구절 조합 ──
+from types import SimpleNamespace
+
+from app.opinion_engine import phrases as P
+
+
+def test_clauses_split_and_close():
+    cs = P.clauses("항체역가가 양호하게 형성되어 있으나, 균일도가 낮아 접종 누락 가능성 확인 요망.")
+    assert cs[0].endswith("있음")
+    assert any("확인 요망" in c for c in cs)
+    assert P._close("양호하나") == "양호함"
+    assert P._close("계군이며") == "계군임"
+
+
+def test_shape_ignores_numbers_and_softeners():
+    assert P.shape("1수의 항체역가가 매우 낮음") == P.shape("3수의 항체역가가 낮음")
+
+
+def _case(i, mean, sd, low, text):
+    f = {"n": 20, "mean": mean, "sd": sd, "low_k": low, "low_share": low / 20, "split": False, "gap": 0, "band": "w17"}
+    return SimpleNamespace(id=i, farm_label=f"f{i % 3}", sampled_on=None, features={"nd_hi": f},
+                           segments=[{"ags": ["nd_hi"], "text": text}])
+
+
+def test_compose_picks_clause_by_condition():
+    cases = []
+    for i in range(12):  # 균일도 나쁠 때만 '접종균일도 체크 필요'
+        bad = i % 2 == 0
+        cases.append(_case(i, 7.0, 2.4 if bad else 0.6, 3 if bad else 0,
+                           "항체역가가 양호하게 형성되어 있음, 접종균일도 체크 필요" if bad else "항체역가가 양호하게 형성되어 있음"))
+    m = P.Model(cases)
+    bad = m.compose("nd_hi", cases[0].features["nd_hi"])
+    good = m.compose("nd_hi", cases[1].features["nd_hi"])
+    assert "균일도" in bad["text"] and "균일도" not in good["text"]
+    assert all(c["why"] is not None for c in bad["clauses"])
+    lib = P.library(m, "nd_hi")
+    assert lib and lib[0]["count"] >= 6

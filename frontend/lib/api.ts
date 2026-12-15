@@ -3,6 +3,7 @@ import type {
   OpinionGuide,
   OeCase,
   OePhrase,
+  OePhraseFam,
   OeSummary,
   SeroBaselineRow,
   SeroTest,
@@ -1106,6 +1107,10 @@ export const opinionEngineApi = {
   },
   exclude: (t: string, b: { kind: string; antigen: string | null; text: string }) => request<{ ok: boolean }>("/api/opinion-engine/exclude", json("POST", b), t),
   include: (t: string, b: { kind: string; antigen: string | null; text: string }) => request<{ ok: boolean }>("/api/opinion-engine/include", json("POST", b), t),
+  phraseLib: (t: string, antigen?: string, q?: string) => {
+    const qs = new URLSearchParams({ ...(antigen ? { antigen } : {}), ...(q ? { q } : {}) });
+    return request<{ items: OePhraseFam[]; units: number; rules: { min_p: number; min_uses: number } }>(`/api/opinion-engine/phrase-library?${qs}`, {}, t);
+  },
   cases: (t: string, kind?: string, q?: string) => {
     const qs = new URLSearchParams({ ...(kind ? { kind } : {}), ...(q ? { q } : {}) });
     return request<{ total: number; items: OeCase[] }>(`/api/opinion-engine/cases?${qs}`, {}, t);

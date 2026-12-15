@@ -153,6 +153,9 @@ def guide(db: Session, s: LabSubmission) -> dict:
     if s.kind == "serology":
         rows = db.query(SeroResult).filter(SeroResult.submission_id == s.id).order_by(SeroResult.sort_order, SeroResult.id).all()
         feats = features(rows, s.age_days)
+        from .phrases import model as phrase_model
+
+        pm = phrase_model(db, cid)  # 지난 소견 구절을 조건과 함께 배운 것
         ev = sero_grade.for_detail(db, s, rows) if rows else {"grades": []}
         grades = {g["antigen"]: g for g in ev.get("grades", [])}
         me = norm(s.farm_label or "")
@@ -176,12 +179,21 @@ def guide(db: Session, s: LabSubmission) -> dict:
                                       "house": c.house_label, "date": c.sampled_on.isoformat() if c.sampled_on else None,
                                       "file": c.file_name, "mean": g.get("mean"), "sd": g.get("sd"), "label": seg.get("label")})
             past = _dedupe(cands)
-            best = past[0]["text"] if past and past[0]["sim"] >= PAST_OK else stat
+            comp = pm.compose(ag, f)
+            # 초안: 아주 비슷한 지난 문장 → 조건으로 고른 구절 조합 → 통계 문장
+            if past and past[0]["sim"] >= PAST_OK:
+                best, src = past[0]["text"], "past"
+            elif comp["text"]:
+                best, src = comp["text"], "compose"
+            else:
+                best, src = stat, "stat"
             draft.append((SHORT.get(ag, ag), best))
             fx = {k: v for k, v in f.items() if k != "counts"}
             out.append({"antigen": ag, "label": SHORT.get(ag, ag), "features": fx, "grade": grades.get(ag, {}).get("grade"),
-                        "typical": typ, "prev": prev, "stat": stat, "past": past, "expect_neg": neg})
-        return {"kind": "serology", "antigens": out, "draft": _compose(draft), "bank": len(cases), "past_ok": PAST_OK}
+                        "typical": typ, "prev": prev, "stat": stat, "past": past, "expect_neg": neg,
+                        "compose": comp if comp["text"] else None, "draft_from": src})
+        return {"kind": "serology", "antigens": out, "draft": _compose(draft), "bank": len(cases), "past_ok": PAST_OK,
+                "phrases": len(pm.fams)}
 
     # PCR·기타
     samples = db.query(LabSample).filter(LabSample.submission_id == s.id).order_by(LabSample.sort_order, LabSample.id).all()
