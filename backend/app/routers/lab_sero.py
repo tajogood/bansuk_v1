@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from ..db import get_db
+from .. import sero_grade
 from ..lab_catalog import ANTIGENS, mean_of
 from ..models import Farm, House, LabClient, LabSubmission, SeroResult, User
 from ..security import STAFF_ROLES, current_cid, current_user
@@ -58,7 +59,7 @@ def patterns(
             raise HTTPException(400, "since는 YYYY-MM-DD") from e
     subs = {s.id: s for s in q}
     if not subs:
-        return {"antigens": [], "tests": []}
+        return {"antigens": [], "tests": [], "rules": sero_grade.RULES}
     farms = {f.id: f for f in db.query(Farm).filter(Farm.id.in_({s.farm_id for s in subs.values() if s.farm_id}))}
     clients = {c.id: c.name for c in db.query(LabClient).filter(LabClient.id.in_({s.client_id for s in subs.values() if s.client_id}))}
     houses = {h.id: h.name for h in db.query(House).filter(House.id.in_({s.house_id for s in subs.values() if s.house_id}))}
@@ -68,6 +69,7 @@ def patterns(
     grouped: dict[tuple[int, str], list[SeroResult]] = {}
     for r in rq.order_by(SeroResult.sort_order, SeroResult.id):
         grouped.setdefault((r.submission_id, r.antigen), []).append(r)
+    ref = sero_grade.reference(db, cid)
     tests = []
     count: dict[str, int] = {}
     for (sid, ag), rows in grouped.items():
@@ -93,9 +95,9 @@ def patterns(
             "sid": sid, "antigen": ag, "farm": s.farm_label or (f.name if f else clients.get(s.client_id, "")),
             "house": s.house_label or houses.get(s.house_id), "origin": origin,
             "sampled_on": s.sampled_on.isoformat() if s.sampled_on else None, "age_days": s.age_days, "status": s.status,
-            "counts": counts, **st, "front": fb.get("front"), "back": fb.get("back"), "layers": layers,
+            "counts": counts, **st, "grade": sero_grade.grade(ag, counts, ref), "front": fb.get("front"), "back": fb.get("back"), "layers": layers,
         })
     order = list(ANTIGENS)
     ants = [{"code": a, "tests": count[a]} for a in sorted(count, key=lambda a: (-count[a], order.index(a) if a in order else 99))]
     tests.sort(key=lambda t: (t["sampled_on"] or "", t["sid"]))
-    return {"antigens": ants, "tests": tests}
+    return {"antigens": ants, "tests": tests, "rules": sero_grade.RULES}

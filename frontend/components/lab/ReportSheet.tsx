@@ -8,7 +8,8 @@ import { DISEASES, label } from "@/lib/cases";
 import { useT } from "@/lib/i18n";
 import { IMAGE_KINDS, MAX_GROUP, antigenName, countsOf, elisaStats, formName, resultName } from "@/lib/lab";
 import { GelFigure } from "./GelMarks";
-import type { LabDetail, LabHouseRow, LabImageItem, LabLetterhead, LabSampleRow, SeroRow } from "@/lib/types";
+import SeroDist, { GradePill } from "./SeroDist";
+import type { LabDetail, LabHouseRow, LabImageItem, LabLetterhead, LabSampleRow, SeroGrade, SeroRow } from "@/lib/types";
 
 const fmtD = (d: string | null | undefined) => (d ? d.replaceAll("-", ".") + "." : "—");
 
@@ -221,7 +222,7 @@ function posName(p: string | null | undefined, t: (s: string) => string) {
   return p === "front" ? t("앞") : p === "back" ? t("뒤") : "";
 }
 
-function SeroTableView({ rows }: { rows: SeroRow[] }) {
+function SeroTableView({ rows, grades = [] }: { rows: SeroRow[]; grades?: SeroGrade[] }) {
   const t = useT();
   const max = Math.max(8, ...rows.map((r) => r.counts.length - 1));
   const cols = Array.from({ length: max + 1 }, (_, i) => i);
@@ -251,7 +252,7 @@ function SeroTableView({ rows }: { rows: SeroRow[] }) {
               const first = i === 0 || rows[i - 1].antigen !== r.antigen;
               return (
                 <tr key={r.id ?? i} className={`${first ? "is-first" : ""} ${r.position === "back" ? "is-back" : ""}`}>
-                  <th scope="row">{first ? antigenName(r.antigen) : ""}</th>
+                  <th scope="row">{first && (<>{antigenName(r.antigen)}<GradePill g={grades.find((g) => g.antigen === r.antigen)} small /></>)}</th>
                   {hasGroup && (
                     <td className="lr-grp">
                       {r.layer ?? (r.position ? "" : r.group_label ?? "")}
@@ -271,6 +272,7 @@ function SeroTableView({ rows }: { rows: SeroRow[] }) {
           </tbody>
         </table>
       </div>
+      <SeroDist rows={rows} grades={grades} maxG={max} />
       {rows.some((r) => r.position) && (
         <div className="lr-fb">
           <p className="lr-fb-head">
@@ -366,7 +368,7 @@ export default function ReportSheet({ d }: { d: LabDetail }) {
         {form === "elisa" ? (
           <ElisaResult d={d} />
         ) : form === "sero_table" ? (
-          d.sero.length ? <SeroTableView rows={d.sero} /> : <p className="cs-muted">{t("입력한 결과가 없습니다.")}</p>
+          d.sero.length ? <SeroTableView rows={d.sero} grades={d.sero_grades} /> : <p className="cs-muted">{t("입력한 결과가 없습니다.")}</p>
         ) : d.samples.length ? (
           <SampleResult rows={d.samples} ct={form === "qpcr"} />
         ) : (

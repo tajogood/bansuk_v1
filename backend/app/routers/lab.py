@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from ..audit import audit
 from ..db import get_db
-from .. import lab_letterhead
+from .. import lab_letterhead, sero_grade
 from ..lab_catalog import ANTIGENS, MAX_GROUP, mean_of
 from ..lab_importers import LABELS as FORMAT_LABELS
 from ..lab_importers import get_parser
@@ -191,6 +191,7 @@ def _detail(db: Session, user: User, s: LabSubmission) -> dict:
     staff = _is_staff(user)
     client = db.get(LabClient, s.client_id) if s.client_id else None
     order = db.get(LabOrder, s.order_id) if s.order_id else None
+    sero_rows = db.query(SeroResult).filter(SeroResult.submission_id == s.id).order_by(SeroResult.sort_order, SeroResult.id).all()
     lh = db.query(LabLetterhead).filter(LabLetterhead.consultancy_id == s.consultancy_id).first() if s.consultancy_id else None
     out.update(
         letterhead=lab_letterhead.public(lh),
@@ -234,8 +235,9 @@ def _detail(db: Session, user: User, s: LabSubmission) -> dict:
         sero=[
             {"id": x.id, "antigen": x.antigen, "group_label": x.group_label, "layer": x.layer, "position": x.position,
              "counts": x.counts or [], "n": x.n, "mean": x.mean}
-            for x in db.query(SeroResult).filter(SeroResult.submission_id == s.id).order_by(SeroResult.sort_order, SeroResult.id)
+            for x in sero_rows
         ],
+        sero_grades=sero_grade.grades_for(db, s, sero_rows),
     )
     case = db.get(NecropsyCase, s.case_id) if s.case_id else None
     out["case"] = (

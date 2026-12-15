@@ -520,6 +520,16 @@ export type ElisaSpec = { cutoff_sp: number | null; cutoff_titer: number | null;
 /** 겔 사진 위 레인 이름·밴드 크기 표시 (사진 크기에 대한 비율 0~1) */
 export type LabImageMarks = { lanes: { label: string; x: number }[]; bands: { label: string; y: number }[] };
 export type LabImageItem = { id: number; kind: "gel" | "amp" | "chart" | "photo" | "other"; caption: string | null; width: number | null; height: number | null; source: string; marks?: LabImageMarks | null; url: string; thumb: string };
+/** 혈청 분포 등급 (backend sero_grade): 얼마나 모여 있나를 같은 항원 검사들과 견준 순위로 */
+export type SeroGrade = {
+  antigen: string; n: number; grade: "good" | "normal" | "bad" | null;
+  why: "split" | "spread" | "positive" | "few_samples" | "few_ref" | null;
+  sd: number | null; pct: number | null; ref_n: number;
+  core: { lo: number; hi: number; k: number; n: number; share: number } | null;
+  split: { lo: [number, number]; hi: [number, number] } | null;
+  expect_neg: boolean; positive?: number;
+  cut: [number, number]; // [좋음 상한 %, 나쁨 하한 %]
+};
 export type SeroRow = { id?: number; antigen: string; group_label: string | null; layer?: string | null; position?: "front" | "back" | null; counts: number[]; n?: number; mean?: number | null };
 export type LabStatus = "requested" | "draft" | "ready" | "issued";
 export type LabOrigin = "managed" | "test_only" | "client";
@@ -582,6 +592,7 @@ export type LabDetail = LabBrief & {
   images: LabImageItem[];
   samples: LabSampleRow[];
   sero: SeroRow[];
+  sero_grades?: SeroGrade[];
   case: { id: number; status: string; final_diagnosis: string | null; suspected: string[]; final_diseases?: string[] } | null;
 };
 export type LabIn = {
@@ -634,6 +645,7 @@ export type SeroTest = {
   sid: number; antigen: string; farm: string; house: string | null; origin: "managed" | "test_only" | "client";
   sampled_on: string | null; age_days: number | null; status: string;
   counts: number[]; n: number; mean: number | null; sd: number | null; cv: number | null; neg: number | null;
+  grade: SeroGrade;
   front: { mean: number | null; n: number } | null; back: { mean: number | null; n: number } | null;
   layers: { layer: string; mean: number | null; n: number }[];
 };

@@ -848,3 +848,4 @@ ol.gm-list li::before { counter-increment: lane; content: counter(lane); min-wid
 .lr-sero td.lr-heat::before { z-index: -1; }
 html[data-theme="dark"] .lr-sero td.lr-heat { color: #e6f4ec; }
 html[data-theme="dark"] .lr-sero td.lr-heat::before { background: #5fc596; opacity: calc(0.08 + var(--h, 0) * 0.45); }
+

@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { labApi, loadSession } from "@/lib/api";
 import { useLang, useT } from "@/lib/i18n";
 import { antigenName } from "@/lib/lab";
+import { GradePill, gradeName } from "@/components/lab/SeroDist";
 import type { SeroTest, Session } from "@/lib/types";
 import "../sero.css";
 
@@ -16,7 +17,7 @@ const BIN = 4; // 주
 const EXPECT_NEG = new Set(["sg_agg", "alv_elisa", "rev_elisa", "se_elisa"]);
 
 type Origin = "" | "managed" | "test_only" | "client";
-type Bin = { lo: number; hi: number; tests: SeroTest[]; q1: number; med: number; q3: number; cvMed: number | null };
+type Bin = { lo: number; hi: number; tests: SeroTest[]; q1: number; med: number; q3: number };
 type Flag = { t: SeroTest; reasons: { code: string; text: string }[] };
 
 const wk = (t: SeroTest) => (t.age_days == null ? null : t.age_days / 7);
@@ -30,21 +31,6 @@ function quant(xs: number[], p: number): number {
 const f1 = (v: number | null | undefined) => (v == null || Number.isNaN(v) ? "—" : v.toFixed(1));
 const md = (d: string | null) => (d ? d.slice(2).replace(/-/g, ".") : "—");
 
-/** 두 무리로 갈린 분포: 비율 20% 이상인 봉우리 둘이 3군 이상 떨어져 있고 사이가 비었다 */
-function bimodal(c: number[]): boolean {
-  const n = c.reduce((a, b) => a + b, 0);
-  if (n < 8) return false;
-  const p = c.map((x) => x / n);
-  const peaks = p.map((v, i) => ({ v, i })).filter(({ v, i }) => v >= 0.25 && (p[i - 1] ?? 0) <= v && (p[i + 1] ?? 0) <= v);
-  for (let a = 0; a < peaks.length; a++) for (let b = a + 1; b < peaks.length; b++) {
-    const [x, y] = [peaks[a].i, peaks[b].i];
-    if (y - x >= 3) {
-      const valley = Math.min(...p.slice(x + 1, y));
-      if (valley <= Math.min(peaks[a].v, peaks[b].v) / 4) return true;
-    }
-  }
-  return false;
-}
 
 function useTip() {
   const box = useRef<HTMLDivElement>(null);
@@ -69,7 +55,7 @@ function TestTip({ t }: { t: SeroTest }) {
     <>
       <b>{t.farm}{t.house ? ` · ${t.house}` : ""}</b>
       <span>{md(t.sampled_on)} · {t.age_days != null ? tt("{d}일령", { d: t.age_days }) : tt("일령 모름")}</span>
-      <span>{tt("평균 {m} · CV {c}% · {n}수", { m: f1(t.mean), c: t.cv ?? "—", n: t.n })}</span>
+      <span>{tt("평균 {m} · {n}수", { m: f1(t.mean), n: t.n })} · {tt("분포")} <GradePill g={t.grade} small /></span>
       {t.front?.mean != null && t.back?.mean != null && <span>{tt("앞 {a} · 뒤 {b}", { a: f1(t.front.mean), b: f1(t.back.mean) })}</span>}
     </>
   );
@@ -190,22 +176,32 @@ function FrontBack({ tests, top }: { tests: SeroTest[]; top: number }) {
   );
 }
 
-/* ── 균일도 ────────────────────────────────────────────────────── */
-function Uniformity({ bins }: { bins: Bin[] }) {
+/* ── 분포 등급 ──────────────────────────────────────────────────── */
+const GRADES = ["good", "normal", "bad"] as const;
+function GradeMix({ bins }: { bins: Bin[] }) {
   const t = useT();
-  const cols = bins.filter((b) => b.cvMed != null);
-  if (!cols.length) return <p className="muted-s">{t("CV를 낼 수 있는 검사가 없습니다.")}</p>;
-  const max = Math.max(60, ...cols.map((b) => b.cvMed!));
+  const cols = bins.map((b) => {
+    const g = b.tests.map((x) => x.grade.grade).filter(Boolean);
+    return { b, n: g.length, c: GRADES.map((k) => g.filter((v) => v === k).length) };
+  }).filter((x) => x.n);
+  if (!cols.length) return <p className="muted-s">{t("등급을 매길 수 있는 검사가 없습니다.")}</p>;
   return (
-    <ul className="sx-bars" aria-label={t("일령 구간별 CV 중앙값")}>
-      {cols.map((b) => (
-        <li key={b.lo}>
-          <span className="sx-bars-k">{t("{a}~{b}주", { a: b.lo, b: b.hi - 1 })}</span>
-          <span className="sx-bars-track"><span className={`sx-bars-fill${b.cvMed! >= 40 ? " is-high" : ""}`} style={{ width: `${(b.cvMed! / max) * 100}%` }} /></span>
-          <b>{Math.round(b.cvMed!)}%</b>
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="sx-mix" aria-label={t("일령 구간별 분포 등급 비율")}>
+        {cols.map(({ b, n, c }) => (
+          <li key={b.lo}>
+            <span className="sx-bars-k">{t("{a}~{b}주", { a: b.lo, b: b.hi - 1 })}</span>
+            <span className="sx-mix-track">
+              {GRADES.map((k, i) => c[i] ? <span key={k} className={`g-${k}`} style={{ flex: c[i] }} title={`${gradeName(k, t)} ${c[i]}`} /> : null)}
+            </span>
+            <b className={c[2] / n >= 0.3 ? "is-bad" : ""}>{t("{n}건 중 나쁨 {b}", { n, b: c[2] })}</b>
+          </li>
+        ))}
+      </ul>
+      <ul className="sx-legend sx-mix-key" aria-hidden>
+        {GRADES.map((k) => <li key={k}><i className={`g-${k}`} />{gradeName(k, t)}</li>)}
+      </ul>
+    </>
   );
 }
 
@@ -235,8 +231,7 @@ export default function SeroPatternsPage() {
     tests.forEach((x) => { const w = wk(x); if (w != null) { const k = Math.floor(w / BIN) * BIN; m.set(k, [...(m.get(k) ?? []), x]); } });
     return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([lo, ts]) => {
       const ms = ts.map((x) => x.mean).filter((v): v is number => v != null);
-      const cvs = ts.map((x) => x.cv).filter((v): v is number => v != null);
-      return { lo, hi: lo + BIN, tests: ts, q1: quant(ms, 0.25), med: quant(ms, 0.5), q3: quant(ms, 0.75), cvMed: cvs.length ? quant(cvs, 0.5) : null };
+      return { lo, hi: lo + BIN, tests: ts, q1: quant(ms, 0.25), med: quant(ms, 0.5), q3: quant(ms, 0.75) };
     });
   }, [tests]);
   const flags = useMemo<Flag[]>(() => {
@@ -253,8 +248,9 @@ export default function SeroPatternsPage() {
         if (x.mean < b.q1 - lim) r.push({ code: "low", text: t("같은 일령대보다 낮음 (보통 {a}~{b})", { a: f1(b.q1), b: f1(b.q3) }) });
       }
       if (negOK && x.neg != null && x.neg < 1) r.push({ code: "pos", text: t("음성이어야 할 항원에서 항체 {p}%", { p: Math.round((1 - x.neg) * 100) }) });
-      if (!negOK && bimodal(x.counts)) r.push({ code: "split", text: t("두 무리로 갈림") });
-      if (!negOK && x.cv != null && x.cv >= 50 && (x.mean ?? 0) >= 2 && (x.age_days ?? 99) > 7) r.push({ code: "cv", text: t("고르지 않음 (CV {c}%)", { c: x.cv }) });
+      const g = x.grade;
+      if (!negOK && g.split) r.push({ code: "split", text: t("두 무리로 갈림 ({a}~{b}군 / {c}~{d}군)", { a: g.split.lo[0], b: g.split.lo[1], c: g.split.hi[0], d: g.split.hi[1] }) });
+      else if (!negOK && g.why === "spread") r.push({ code: "cv", text: t("넓게 퍼짐 (흩어짐 큰 쪽 {p}%)", { p: Math.max(1, 100 - (g.pct ?? 100)) }) });
       if (x.front?.mean != null && x.back?.mean != null && Math.abs(x.front.mean - x.back.mean) >= 1.5)
         r.push({ code: "fb", text: t("앞·뒤 차이 {d}군", { d: f1(Math.abs(x.front.mean - x.back.mean)) }) });
       if (r.length) out.push({ t: x, reasons: r });
@@ -264,6 +260,7 @@ export default function SeroPatternsPage() {
   const flagged = useMemo(() => new Set(flags.map((f) => f.t.sid)), [flags]);
   const farmsN = useMemo(() => new Set(tests.map((x) => x.farm)).size, [tests]);
   const samples = useMemo(() => tests.reduce((a, x) => a + x.n, 0), [tests]);
+  const gradeN = useMemo(() => GRADES.map((k) => tests.filter((x) => x.grade.grade === k).length), [tests]);
 
   if (!session) return <div className="bh"><p>{t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a></p></div>;
   return (
@@ -297,6 +294,9 @@ export default function SeroPatternsPage() {
               ))}
             </div>
             <span className="sx-sum">{t("검사 {a}건 · 농장 {b}곳 · 시료 {c}수", { a: tests.length, b: farmsN, c: samples.toLocaleString() })}</span>
+            {gradeN.some(Boolean) && (
+              <span className="sx-gsum">{GRADES.map((k, i) => <span key={k}><GradePill g={{ grade: k } as SeroTest["grade"]} small /> {gradeN[i]}</span>)}</span>
+            )}
           </div>
 
           <section className="panel sx-main">
@@ -321,8 +321,8 @@ export default function SeroPatternsPage() {
           </section>
           <div className="sx-two">
               <section className="panel">
-                <header className="sx-h"><div><h2>{t("균일도 (CV 중앙값)")}</h2><p>{t("낮을수록 계군 항체가가 고릅니다. 40%를 넘으면 진하게 표시합니다.")}</p></div></header>
-                <Uniformity bins={bins} />
+                <header className="sx-h"><div><h2>{t("분포 등급")}</h2><p>{t("4주 구간마다 좋음·보통·나쁨 비율. 시료가 얼마나 모여 있는지를 같은 항원의 다른 검사들과 견준 순위입니다.")}</p></div></header>
+                <GradeMix bins={bins} />
               </section>
               <section className="panel">
                 <header className="sx-h"><div><h2>{t("앞·뒤 차이")}</h2><p>{t("계사 앞쪽과 뒤쪽 시료의 평균을 나란히.")}</p></div></header>
@@ -334,7 +334,7 @@ export default function SeroPatternsPage() {
             <header className="sx-h">
               <div>
                 <h2>{t("눈여겨볼 검사")} <span className="sx-count">{flags.length}</span></h2>
-                <p>{EXPECT_NEG.has(ag) ? t("이 항원은 음성이 정상이라 항체가 나온 검사를 고릅니다.") : t("같은 일령대(4주 구간)의 다른 검사와 비교해 많이 높거나 낮은 것, 두 무리로 갈린 것, 고르지 않은 것, 앞·뒤가 크게 다른 것.")}</p>
+                <p>{EXPECT_NEG.has(ag) ? t("이 항원은 음성이 정상이라 항체가 나온 검사를 고릅니다.") : t("같은 일령대(4주 구간)의 다른 검사와 비교해 많이 높거나 낮은 것, 두 무리로 갈리거나 넓게 퍼진 것(분포 등급 나쁨), 앞·뒤가 크게 다른 것.")}</p>
               </div>
             </header>
             {flags.length === 0 ? <p className="muted-s">{t("눈에 띄는 검사가 없습니다.")}</p> : (
@@ -346,6 +346,7 @@ export default function SeroPatternsPage() {
                       <span className="sx-f-when">{md(f.t.sampled_on)}<small>{f.t.age_days != null ? t("{d}일령", { d: f.t.age_days }) : ""}</small></span>
                       <Mini counts={f.t.counts} top={top} />
                       <span className="sx-f-mean">{f1(f.t.mean)}<small>{t("평균")}</small></span>
+                      <GradePill g={f.t.grade} small />
                       <span className="sx-f-why">{f.reasons.map((r) => <em key={r.code} className={`is-${r.code}`}>{r.text}</em>)}</span>
                     </a>
                   </li>
@@ -358,13 +359,13 @@ export default function SeroPatternsPage() {
             <summary>{t("모든 검사 표로 보기 ({n}건)", { n: tests.length })}</summary>
             {showAll && (
               <table>
-                <thead><tr><th>{t("채혈일")}</th><th>{t("농장")}</th><th>{t("계사")}</th><th>{t("일령")}</th><th>{t("시료수")}</th><th>{t("분포")}</th><th>{t("평균")}</th><th>CV</th><th>{t("앞")}</th><th>{t("뒤")}</th></tr></thead>
+                <thead><tr><th>{t("채혈일")}</th><th>{t("농장")}</th><th>{t("계사")}</th><th>{t("일령")}</th><th>{t("시료수")}</th><th>{t("분포")}</th><th>{t("평균")}</th><th>{t("분포 등급")}</th><th>{t("앞")}</th><th>{t("뒤")}</th></tr></thead>
                 <tbody>
                   {[...tests].reverse().map((x) => (
                     <tr key={x.sid} className={flagged.has(x.sid) ? "is-flag" : ""}>
                       <td><a href={`/lab/?id=${x.sid}`}>{md(x.sampled_on)}</a></td><td>{x.farm}</td><td>{x.house ?? "—"}</td>
                       <td>{x.age_days ?? "—"}</td><td>{x.n}</td><td><Mini counts={x.counts} top={top} /></td><td><b>{f1(x.mean)}</b></td>
-                      <td>{x.cv != null ? `${x.cv}%` : "—"}</td><td>{f1(x.front?.mean)}</td><td>{f1(x.back?.mean)}</td>
+                      <td><GradePill g={x.grade} small /></td><td>{f1(x.front?.mean)}</td><td>{f1(x.back?.mean)}</td>
                     </tr>
                   ))}
                 </tbody>
