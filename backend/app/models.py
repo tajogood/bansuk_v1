@@ -1013,6 +1013,34 @@ class SeroBaseline(Base):
     data_mark: Mapped[str | None] = mapped_column(String(80))  # 계산에 쓴 데이터 표식 (바뀌면 다시 계산)
 
 
+class LabOpinionCase(Base):
+    """소견 사례: 지난 성적서의 소견을 항원별 문장으로 나눠 그때의 검사 특징과 함께 둔다 (자동 소견 가이드용).
+
+    source: report (이 시스템의 성적서, 발행할 때 자동 추가) | file (예전 엑셀에서 소견만 모은 것)."""
+
+    __tablename__ = "lab_opinion_case"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    consultancy_id: Mapped[int | None] = mapped_column(ForeignKey("consultancy.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))  # serology | pcr | other
+    source: Mapped[str] = mapped_column(String(10), default="report")
+    submission_id: Mapped[int | None] = mapped_column(ForeignKey("lab_submission.id"), index=True)
+    key: Mapped[str] = mapped_column(String(64), index=True)  # 같은 사례를 두 번 넣지 않게
+    file_name: Mapped[str | None] = mapped_column(String(200))
+    sheet: Mapped[str | None] = mapped_column(String(80))
+    farm_label: Mapped[str | None] = mapped_column(String(120))
+    house_label: Mapped[str | None] = mapped_column(String(120))
+    sampled_on: Mapped[dt.date | None] = mapped_column(Date)
+    age_days: Mapped[int | None] = mapped_column(Integer)
+    target: Mapped[str | None] = mapped_column(String(120))  # PCR: 검사질병
+    disease: Mapped[str | None] = mapped_column(String(40))
+    positive: Mapped[bool | None] = mapped_column(Boolean)  # PCR: 시료 중 양성이 있었나
+    opinion: Mapped[str] = mapped_column(Text)
+    segments: Mapped[list] = mapped_column(JSON, default=list)  # [{ags: [nd_hi, …], label, text}]
+    features: Mapped[dict] = mapped_column(JSON, default=dict)  # 항원별 {n, mean, sd, low, zero, split, gap, pos}
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
+
+
 class LabSample(Base):
     """정성 검사의 시료별 결과 (성적서의 sample / 결과 표)."""
 

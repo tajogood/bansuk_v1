@@ -385,7 +385,7 @@ function byHouse(rows: LabHouseRow[], field: "placed_on" | "age_days", fmt: (v: 
   return groups.map((g) => (g.labels.filter(Boolean).length ? `${g.labels.join(", ")} : ${fmt(g.v)}` : fmt(g.v))).join("\n");
 }
 
-export default function ReportSheet({ d }: { d: LabDetail }) {
+export default function ReportSheet({ d, opinionEditor }: { d: LabDetail; opinionEditor?: React.ReactNode }) {
   const t = useT();
   const rows = d.house_rows ?? [];
   const multi = rows.length > 1;
@@ -442,7 +442,9 @@ export default function ReportSheet({ d }: { d: LabDetail }) {
           <p className="cs-muted">{t("입력한 결과가 없습니다.")}</p>
         )}
       </section>
-      <section className="lr-opinion">
+      {opinionEditor && <div className="lr-noprint">{opinionEditor}</div>}
+      {/* 소견 쓰는 화면에서도 인쇄·PDF에는 성적서 모양 그대로 */}
+      <section className={`lr-opinion${opinionEditor ? " lr-print-only" : ""}`}>
         <h3>{t("검사소견")}</h3>
         <p>{d.opinion || "—"}</p>
       </section>

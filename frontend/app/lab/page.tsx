@@ -1,7 +1,7 @@
 "use client";
 
 import { Tip } from "@/components/help/Help";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LangToggle from "@/components/LangToggle";
 import NotificationBell from "@/components/NotificationBell";
 import TiterChart from "@/components/TiterChart";
@@ -11,6 +11,7 @@ import ImportDialog from "@/components/lab/ImportDialog";
 import ReportSheet from "@/components/lab/ReportSheet";
 import SpreadPanel from "@/components/lab/SpreadPanel";
 import EpiPanel from "@/components/lab/EpiPanel";
+import OpinionDesk from "@/components/lab/OpinionDesk";
 import { downloadReport } from "@/components/lab/download";
 import { casesApi, flocksApi, labApi, labDeskApi, loadSession } from "@/lib/api";
 import { DISEASES, label } from "@/lib/cases";
@@ -327,12 +328,49 @@ function LabList({ session, isBansuk, isStaff }: { session: Session; isBansuk: b
 
 // ---------------------------------------------------------------- 결과 보기
 
+/** 성적서 진행: 연구원 결과 입력 → 입력 완료 → 소견 작성(대표·운영부장·수의사) → 발행 */
+function Flow({ d }: { d: LabDetail }) {
+  const t = useT();
+  const hasOpinion = !!(d.opinion || "").trim();
+  const at = d.status === "issued" ? 4 : d.status === "ready" ? (hasOpinion ? 3 : 2) : d.status === "draft" ? 1 : 0;
+  const steps = [
+    { k: t("결과 입력"), who: t("연구원") },
+    { k: t("입력 완료"), who: t("연구원") },
+    { k: t("소견 작성"), who: t("운영부장·수의사") },
+    { k: t("발행"), who: t("대표·운영부장") },
+  ];
+  const next = d.status === "issued" ? null
+    : at <= 1 ? (d.can_issue ? t("연구원이 결과를 넣고 '입력 완료'를 누르면 소견을 씁니다. 지금 써도 됩니다.") : t("결과를 넣고 '입력 완료'를 누르면 운영부장·수의사가 소견을 쓰고 발행합니다."))
+    : at === 2 ? (d.can_issue ? t("결과가 들어왔습니다. 아래 '검사소견'에서 가이드를 보고 소견을 쓰세요.") : t("입력을 마쳤습니다. 운영부장·수의사가 소견을 쓰고 발행합니다."))
+    : (d.can_issue ? t("소견이 있습니다. 확인하고 발행하세요.") : t("소견까지 쓰였습니다. 발행을 기다립니다."));
+  return (
+    <div className="lf lr-noprint">
+      <ol className="lf-steps">
+        {steps.map((s, i) => (
+          <li key={i} className={i < at ? "is-done" : i === at ? "is-now" : ""}>
+            <span className="lf-dot" aria-hidden="true">{i < at ? <svg viewBox="0 0 16 16" width="13" height="13"><path d="M3.5 8.5 6.5 11.5 12.5 4.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg> : i + 1}</span>
+            <span className="lf-k">{s.k}<small>{s.who}</small></span>
+          </li>
+        ))}
+      </ol>
+      {next && (
+        <p className="lf-next">
+          {next}
+          {d.can_issue && at >= 1 && d.status !== "issued" && <a href="#opinion">{t("소견 쓰러 가기")}</a>}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function LabView({ session, id }: { session: Session; id: number }) {
   const t = useT();
   const lang = useLang();
   const [d, setD] = useState<LabDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const saveOpinion = useRef<(() => Promise<void>) | null>(null);
+  const bindSave = useCallback((fn: (() => Promise<void>) | null) => { saveOpinion.current = fn; }, []);
   useEffect(() => {
     labApi.get(session.token, id).then(setD).catch((e) => setError(e.message));
   }, [session, id, lang]);
@@ -363,6 +401,7 @@ function LabView({ session, id }: { session: Session; id: number }) {
   };
   if (error && !d) return <div className="cs-body"><p className="warn warn-error">{error}</p></div>;
   if (!d) return <div className="cs-body"><p className="cs-muted">{t("불러오는 중")}</p></div>;
+  const writer = d.can_issue && d.status !== "requested"; // 소견은 발행하는 사람이 성적서 화면에서 바로 쓴다
   return (
     <div className="cs-body lb-body lr-body">
       <div className="lr-topbar">
@@ -378,14 +417,14 @@ function LabView({ session, id }: { session: Session; id: number }) {
         <button type="button" className="lb-btn" disabled={busy} onClick={() => dl("jpg")}>{t("JPG 받기")}</button>
         <button type="button" className="lb-btn" onClick={() => window.print()}>{t("인쇄")}</button>
       </div>
-      {d.is_staff && d.status !== "issued" && (
-        <p className="warn lr-noprint">{d.status === "ready" ? t("연구원이 입력을 마쳤습니다. 대표·운영팀장이 확인하고 발행합니다.") : t("아직 발행 전입니다. 농장·의뢰처에는 보이지 않습니다.")}</p>
-      )}
+      {d.is_staff && <Flow d={d} />}
       {d.is_staff && !d.farm_id && d.status === "issued" && (
         <p className="cs-muted lb-note lr-noprint">{t("기관 의뢰처는 계정이 없어 직접 볼 수 없습니다. PDF나 JPG로 받아 메일로 보내세요.")}</p>
       )}
 
-      <div id="lab-report-sheet"><ReportSheet d={d} /></div>
+      <div id="lab-report-sheet">
+        <ReportSheet d={d} opinionEditor={writer ? <OpinionDesk token={session.token} d={d} onSaved={setD} bindSave={bindSave} /> : undefined} />
+      </div>
 
       {d.epi && <EpiPanel token={session.token} d={d} onSaved={setD} />}
 
@@ -437,7 +476,10 @@ function LabView({ session, id }: { session: Session; id: number }) {
                 </button>
               )}
               {d.can_issue && (d.status === "draft" || d.status === "ready") && (
-                <button type="button" className="cs-primary" disabled={busy} onClick={() => act(() => labApi.issue(session.token, d.id))}>
+                <button type="button" className="cs-primary" disabled={busy} onClick={() => act(async () => {
+                  if (saveOpinion.current) await saveOpinion.current(); // 쓰던 소견을 먼저 저장
+                  return labApi.issue(session.token, d.id);
+                })}>
                   {d.farm_id ? t("발행하고 농장에 알리기") : t("발행")}
                 </button>
               )}
@@ -808,6 +850,11 @@ function LabEdit({ session, id, caseId, farmId }: { session: Session; id: number
         )}
       </section>
 
+      {!isBoss ? (
+        <section className="cs-sec">
+          <p className="cs-muted">{t("검사소견은 결과를 넣은 뒤 운영부장·수의사가 성적서 화면에서 씁니다.")}{b.opinion ? ` ${t("지금 소견: {o}", { o: b.opinion.slice(0, 60) + (b.opinion.length > 60 ? "…" : "") })}` : ""}</p>
+        </section>
+      ) : (
       <section className="cs-sec">
         <label className="lb-block">
           <span className="lr-op-head">
@@ -821,6 +868,7 @@ function LabEdit({ session, id, caseId, farmId }: { session: Session; id: number
           <textarea rows={3} value={b.opinion ?? ""} onChange={(e) => set({ opinion: e.target.value || null })} />
         </label>
       </section>
+      )}
 
       {error && <p className="warn warn-error">{error}</p>}
       <div className="cs-actions lb-actions">

@@ -1,5 +1,6 @@
 import { reportNetwork } from "./monitor";
 import type {
+  OpinionGuide,
   SeroBaselineRow,
   SeroTest,
   LabImageMarks,
@@ -558,6 +559,8 @@ export const labApi = {
   create: (t: string, b: LabIn) => request<LabDetail>("/api/lab", json("POST", b), t),
   update: (t: string, id: number, b: LabIn) => request<LabDetail>(`/api/lab/${id}`, json("PUT", b), t),
   issue: (t: string, id: number) => request<LabDetail>(`/api/lab/${id}/issue`, { method: "POST" }, t),
+  saveOpinion: (t: string, id: number, opinion: string) => request<LabDetail>(`/api/lab/${id}/opinion`, json("PUT", { opinion }), t),
+  opinionGuide: (t: string, id: number) => request<OpinionGuide>(`/api/lab/${id}/opinion-guide`, {}, t),
   unissue: (t: string, id: number) => request<LabDetail>(`/api/lab/${id}/unissue`, { method: "POST" }, t),
   complete: (t: string, id: number) => request<LabDetail>(`/api/lab/${id}/complete`, { method: "POST" }, t),
   reopen: (t: string, id: number) => request<LabDetail>(`/api/lab/${id}/reopen`, { method: "POST" }, t),

@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from ..audit import audit
 from ..db import get_db
-from .. import lab_letterhead, lab_search, sero_grade
+from .. import lab_letterhead, lab_opinion, lab_search, sero_grade
 from ..lab_catalog import ANTIGENS, MAX_GROUP, mean_of
 from ..lab_importers import LABELS as FORMAT_LABELS
 from ..lab_importers import get_parser
@@ -549,6 +549,8 @@ def update(sid: int, body: LabIn, user: User = Depends(current_user), db: Sessio
         raise HTTPException(403, "발행한 결과는 대표·운영팀장만 고칠 수 있습니다")
     if not _is_bansuk(user) and (body.farm_id != s.farm_id or body.client_id != s.client_id or body.project_id != s.project_id):
         raise HTTPException(403, "의뢰처·과제는 접수한 사람이 바꿉니다")
+    if not _is_bansuk(user):
+        body.opinion = s.opinion  # 소견은 운영부장·수의사가 쓴다 (연구원 화면에서 보낸 값은 쓰지 않음)
     _apply(db, s, body)
     db.flush()
     if s.status == "requested" and _has_rows(db, s):
@@ -594,10 +596,39 @@ def issue(sid: int, user: User = Depends(current_user), db: Session = Depends(ge
     s.status = "issued"
     s.issued_on = s.issued_on or dt.date.today()
     sero_grade.freeze(db, s)  # 혈청 분포 등급은 발행 시점 기준으로 고정
+    lab_opinion.add_report(db, s)  # 소견을 소견 사례에 더한다 (다음 가이드에 쓰임)
     _notify(db, s, "lab_issued", user)
     audit(db, user.id, "lab_issued", target_farm_id=s.farm_id, detail={"lab_id": s.id})
     db.commit()
     return _detail(db, user, s)
+
+
+class OpinionIn(BaseModel):
+    opinion: str | None = Field(default=None, max_length=4000)
+
+
+@router.put("/{sid}/opinion")
+def save_opinion(sid: int, body: OpinionIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """검사소견만 고치기 (대표·운영부장·수의사). 결과 표는 연구원이 넣고, 소견은 발행하는 사람이 쓴다."""
+    _need_bansuk(user)
+    s = _get(db, user, sid)
+    s.opinion = (body.opinion or "").strip() or None
+    if s.status == "issued":
+        lab_opinion.add_report(db, s)  # 발행본 소견을 고치면 사례도 바꾼다
+        _notify(db, s, "lab_updated", user)
+    audit(db, user.id, "lab_opinion_saved", target_farm_id=s.farm_id, detail={"lab_id": s.id})
+    db.commit()
+    return _detail(db, user, s)
+
+
+@router.get("/{sid}/opinion-guide")
+def opinion_guide(sid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """자동 소견 가이드: 통계 문장 + 비슷한 지난 소견 + 초안."""
+    _need_staff(user)
+    s = _get(db, user, sid)
+    out = lab_opinion.guide(db, s)
+    db.commit()  # 혈청 비교 기준을 새로 계산했으면 저장
+    return out
 
 
 @router.post("/{sid}/unissue")

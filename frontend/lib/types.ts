@@ -532,6 +532,19 @@ export type SeroGrade = {
   basis?: SeroBasis | null;
 };
 /** 비교 기준: 일령대(all 전체 · w0_4 · w5_16 · w17), 건수, 기간, 계산 시각 */
+/** 자동 소견 가이드 */
+export type OpinionPast = { text: string; sim: number; support?: number; count?: number; farm: string | null; house?: string | null; date: string | null; file: string | null; mean?: number | null; sd?: number | null; case_id: number };
+export type OpinionAntigen = {
+  antigen: string; label: string; grade: "good" | "normal" | "bad" | null; expect_neg: boolean; stat: string; past: OpinionPast[];
+  features: { n: number; mean: number; sd: number; low_k: number; pos: number; gap: number | null; split: { lo: [number, number]; hi: [number, number] } | null; band: string | null };
+  typical: { q1: number; med: number; q3: number; n: number; band: string | null } | null;
+  prev: { date: string | null; mean: number; id: number } | null;
+};
+export type OpinionGuide = {
+  kind: string; draft: string; bank: number; past_ok?: number;
+  antigens?: OpinionAntigen[];
+  target?: string; positive?: boolean | null; k?: number; n?: number; stat?: string; past?: OpinionPast[];
+};
 export type SeroBasis = { band: string; n: number; from: string | null; to: string | null; computed_at: string | null };
 export type SeroCut = { lo: number; hi: number; rows: number; basis?: SeroBasis | null };
 export type SeroEval = { grades: SeroGrade[]; cuts: Record<string, SeroCut>; frozen: boolean; frozen_on?: string };
