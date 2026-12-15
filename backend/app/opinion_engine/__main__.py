@@ -40,6 +40,11 @@ def _parse(path: str, kind: str) -> list[dict]:
 
 
 def build(db, cid: int, paths: list[str]) -> None:
+    # 예전에 '기타'로 들어간 세균 검사 소견을 세균으로
+    fixed = db.query(LabOpinionCase).filter(LabOpinionCase.consultancy_id == cid, LabOpinionCase.kind == "other",
+                                            LabOpinionCase.file_name.ilike("%세균%")).update({"kind": "culture"}, synchronize_session=False)
+    if fixed:
+        print(f"▶ 세균 검사 소견 {fixed}건을 '세균'으로 고침")
     n_rep = 0
     for s in db.query(LabSubmission).filter(LabSubmission.consultancy_id == cid, LabSubmission.opinion.isnot(None)):
         if (s.opinion or "").strip() and not db.query(LabOpinionCase.id).filter(LabOpinionCase.submission_id == s.id).first():
@@ -58,7 +63,7 @@ def build(db, cid: int, paths: list[str]) -> None:
         items = _parse(f, kind) if not f.lower().endswith(".xls") else []
         for it in items:
             it["_file"] = f
-        k1 = add_items(db, cid, items, kind if kind == "serology" else (items[0].get("kind") if items else kind)) if items else 0
+        k1 = add_items(db, cid, items, kind) if items else 0
         for it in items:
             if (it.get("opinion") or "").strip():
                 seen.add(norm(it["opinion"]))

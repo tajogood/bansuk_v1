@@ -66,7 +66,7 @@ def add_items(db: Session, cid: int | None, items: list[dict], kind: str) -> int
                          sampled_on=_day(it.get("sampled_on")), age_days=it.get("age_days"), sero_rows=it.get("sero") or [])
         else:
             pos = _positive(it.get("samples") or [])[0]
-            c = add_case(db, cid, kind=it.get("kind") or "pcr", opinion=it["opinion"], source="file", file_name=it.get("_file"),
+            c = add_case(db, cid, kind="culture" if kind == "culture" else (it.get("kind") or "pcr"), opinion=it["opinion"], source="file", file_name=it.get("_file"),
                          sheet=it.get("sheet"), farm_label=it.get("farm"), house_label=it.get("house"),
                          sampled_on=_day(it.get("sampled_on") or it.get("requested_on") or it.get("issued_on")),
                          age_days=it.get("age_days"), target=it.get("title") or it.get("target"), disease=it.get("disease"), positive=pos)
