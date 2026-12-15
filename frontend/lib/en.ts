@@ -3383,4 +3383,5 @@ export const EN: Record<string, string> = {
   "뒤쪽이 {g}군 낮음": "Back {g} groups lower",
   "차이 큼": "big gap",
   "차이 작음": "small gap",
+  "분포 그림": "Distribution plot",
 };

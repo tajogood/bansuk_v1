@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { labApi, loadSession } from "@/lib/api";
 import { useLang, useT } from "@/lib/i18n";
 import { antigenName } from "@/lib/lab";
+import { Tip } from "@/components/help/Help";
 import { GradePill, gradeName } from "@/components/lab/SeroDist";
 import type { SeroTest, Session } from "@/lib/types";
 import "../sero.css";
@@ -44,7 +45,7 @@ function useTip() {
   return { box, tip, show, hide: () => setTip(null) };
 }
 
-function Tip({ tip }: { tip: { x: number; y: number; body: React.ReactNode } | null }) {
+function ChartTip({ tip }: { tip: { x: number; y: number; body: React.ReactNode } | null }) {
   if (!tip) return null;
   return <div className="sx-tip" style={{ left: tip.x, top: tip.y }} role="tooltip">{tip.body}</div>;
 }
@@ -99,7 +100,7 @@ function AgeScatter({ tests, bins, flagged, top }: { tests: SeroTest[]; bins: Bi
           );
         })}
       </svg>
-      <Tip tip={tip} />
+      <ChartTip tip={tip} />
     </div>
   );
 }
@@ -140,7 +141,7 @@ function Ridge({ bins, top }: { bins: Bin[]; top: number }) {
         ))}
       </svg>
       <p className="sx-cap">{t("아래 숫자: 구간 시작 주령 / 검사 수. 칸이 진할수록 그 역가군의 시료가 많습니다.")}</p>
-      <Tip tip={tip} />
+      <ChartTip tip={tip} />
     </div>
   );
 }
@@ -171,7 +172,7 @@ function FrontBack({ tests, top }: { tests: SeroTest[]; top: number }) {
         })}
       </svg>
       <p className="sx-cap">{t("대각선 띠(차이 1.5군 이내) 밖의 점은 앞·뒤가 크게 다른 검사입니다.")}</p>
-      <Tip tip={tip} />
+      <ChartTip tip={tip} />
     </div>
   );
 }
@@ -302,7 +303,7 @@ export default function SeroPatternsPage() {
           <section className="panel sx-main">
             <header className="sx-h">
               <div>
-                <h2>{t("일령별 평균 역가군")}</h2>
+                <h2>{t("일령별 평균 역가군")}<Tip term="mean_titre" /></h2>
                 <p>{t("점 하나가 검사 하나입니다. 선은 4주 구간의 중앙값, 띠는 가운데 50% (보통 이 범위). 주황 점은 아래 '눈여겨볼 검사'.")}</p>
               </div>
               <ul className="sx-legend" aria-hidden>
@@ -316,16 +317,16 @@ export default function SeroPatternsPage() {
           </section>
 
           <section className="panel">
-            <header className="sx-h"><div><h2>{t("분포가 어떻게 바뀌나")}</h2><p>{t("4주 구간마다 역가군별 시료 비율. 일령이 늘면서 덩어리가 위로 올라가면 접종·감염으로 항체가 생긴 것입니다.")}</p></div></header>
+            <header className="sx-h"><div><h2>{t("분포가 어떻게 바뀌나")}<Tip term="titre_group" /></h2><p>{t("4주 구간마다 역가군별 시료 비율. 일령이 늘면서 덩어리가 위로 올라가면 접종·감염으로 항체가 생긴 것입니다.")}</p></div></header>
             <Ridge bins={bins} top={top} />
           </section>
           <div className="sx-two">
               <section className="panel">
-                <header className="sx-h"><div><h2>{t("분포 등급")}</h2><p>{t("4주 구간마다 좋음·보통·나쁨 비율. 시료가 얼마나 모여 있는지를 같은 항원의 다른 검사들과 견준 순위입니다.")}</p></div></header>
+                <header className="sx-h"><div><h2>{t("분포 등급")}<Tip term="sero_grade" /></h2><p>{t("4주 구간마다 좋음·보통·나쁨 비율. 시료가 얼마나 모여 있는지를 같은 항원의 다른 검사들과 견준 순위입니다.")}</p></div></header>
                 <GradeMix bins={bins} />
               </section>
               <section className="panel">
-                <header className="sx-h"><div><h2>{t("앞·뒤 차이")}</h2><p>{t("계사 앞쪽과 뒤쪽 시료의 평균을 나란히.")}</p></div></header>
+                <header className="sx-h"><div><h2>{t("앞·뒤 차이")}<Tip term="front_back" /></h2><p>{t("계사 앞쪽과 뒤쪽 시료의 평균을 나란히.")}</p></div></header>
                 <FrontBack tests={tests} top={top} />
               </section>
           </div>
@@ -359,7 +360,7 @@ export default function SeroPatternsPage() {
             <summary>{t("모든 검사 표로 보기 ({n}건)", { n: tests.length })}</summary>
             {showAll && (
               <table>
-                <thead><tr><th>{t("채혈일")}</th><th>{t("농장")}</th><th>{t("계사")}</th><th>{t("일령")}</th><th>{t("시료수")}</th><th>{t("분포")}</th><th>{t("평균")}</th><th>{t("분포 등급")}</th><th>{t("앞")}</th><th>{t("뒤")}</th></tr></thead>
+                <thead><tr><th>{t("채혈일")}</th><th>{t("농장")}</th><th>{t("계사")}</th><th>{t("일령")}</th><th>{t("시료수")}</th><th>{t("분포")}</th><th>{t("평균")}<Tip term="mean_titre" /></th><th>{t("분포 등급")}<Tip term="sero_grade" /></th><th>{t("앞")}</th><th>{t("뒤")}</th></tr></thead>
                 <tbody>
                   {[...tests].reverse().map((x) => (
                     <tr key={x.sid} className={flagged.has(x.sid) ? "is-flag" : ""}>

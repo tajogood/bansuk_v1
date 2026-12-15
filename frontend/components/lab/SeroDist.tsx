@@ -124,7 +124,7 @@ export default function SeroDist({ rows, grades, maxG }: { rows: SeroRow[]; grad
     <div className="sd">
       <p className="sd-head">
         {t("분포")}
-        <Tip text={t("평균보다 얼마나 모여 있는지가 중요합니다. 한 덩어리로 모이면 고르게 접종·방어된 것이고, 낮은 쪽과 높은 쪽으로 갈라지거나 넓게 퍼지면 접종이 고르지 않았거나 일부만 감염된 신호입니다. 등급은 흩어짐(역가군 표준편차)을 같은 항원의 다른 검사들과 견준 순위입니다: 작은 쪽 {a}% 좋음, 큰 쪽 {b}% 나쁨. 두 무리로 갈리면 순위와 상관없이 나쁨.", { a: grades[0].cut[0], b: 100 - grades[0].cut[1] })} />
+        <Tip term="sero_grade" />
         {hasPos && (
           <span className="sd-key">
             <span><i className="is-front" />{t("앞")}</span>

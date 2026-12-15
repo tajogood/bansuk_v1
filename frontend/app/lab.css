@@ -879,3 +879,7 @@ html[data-theme="dark"] .lr-rng-key .k-dot { border-color: #fff; }
 .lr-fb-bar em { font-style: normal; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
 .lr-fb-item small { font-size: 12px; color: var(--bs-ink-3, #6b7a72); }
 .lr-fb-item.is-big small { font-weight: 700; }
+.lr-sero thead tr.lr-thead-top th { border-bottom: 0; padding-bottom: 2px; }
+.lr-sero thead th.lr-grp-h { text-align: center; font-size: 12px; color: var(--bs-ink-2, #3d4a43); border-bottom: 1px solid var(--bs-line, #dfe5e1); }
+.lr-sero thead th.lr-rng-title { font-size: 12px; text-align: left; }
+.lr-sero thead th[rowspan] { vertical-align: bottom; }

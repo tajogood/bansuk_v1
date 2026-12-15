@@ -249,6 +249,31 @@ export const HELP: HelpTopic[] = [
   },
 
   {
+    id: "sero",
+    group: G.analysis,
+    title: l("혈청 패턴", "Serology patterns"),
+    roles: ["staff"],
+    match: (x) => path("/sero")(x),
+    summary: l(
+      "농장과 상관없이 항원마다 항체가가 일령에 따라 어떻게 움직이는지, 얼마나 고르게 모여 있는지 봅니다. 점이나 목록을 누르면 그 성적서가 열립니다.",
+      "Across all farms, see how each antigen's titres move with age and how evenly they cluster. Click a dot or a list row to open that report.",
+    ),
+    sections: [
+      {
+        title: l("화면 읽는 법", "Reading the screen"),
+        steps: [
+          l("위에서 항원을 고릅니다. 숫자는 그 항원의 검사 건수입니다.", "Pick an antigen at the top; the number is how many tests it has."),
+          l("'일령별 평균 역가군': 점 하나가 검사 하나입니다. 선은 4주 구간의 중앙값, 띠는 가운데 50%로 보통 이 범위에 듭니다.", "Mean titre group by age: one dot per test. The line is the 4-week median and the band the middle 50%."),
+          l("'분포가 어떻게 바뀌나': 4주 구간마다 역가군별 닭 비율입니다. 진할수록 그 군에 닭이 많습니다.", "How the distribution changes: share of birds per titre group in each 4-week band; darker means more birds."),
+          l("'분포 등급': 구간마다 좋음·보통·나쁨 비율입니다. 나쁨이 많은 일령대는 접종이 고르지 않은 시기입니다.", "Distribution grade: Good/Fair/Poor share per age band. Age bands with many Poor tests are where vaccination is uneven."),
+          l("'눈여겨볼 검사': 같은 일령대보다 많이 높거나 낮은 것, 두 무리로 갈리거나 넓게 퍼진 것, 앞·뒤 차이가 큰 것을 모았습니다.", "Tests to look at: much higher or lower than the same age band, split or widely spread, or a big front/back gap."),
+        ],
+      },
+    ],
+    terms: ["titre_group", "mean_titre", "spread", "sero_grade", "front_back"],
+    related: ["lab"],
+  },
+  {
     id: "lab",
     group: G.health,
     title: l("질병 검사 결과", "Lab results"),
@@ -310,7 +335,7 @@ export const HELP: HelpTopic[] = [
       l("CV(변이계수)가 낮을수록 계군 항체가가 고릅니다 (보통 35% 이하면 고름).", "A lower CV means more uniform flock titres (35% or less is usually good)."),
       l("누적 혈청검사 결과서(채혈일 여러 번, 1층·2층, 분홍=뒤쪽)도 그대로 올리면 채혈일마다 결과가 만들어지고, 같은 채혈일은 다시 들어가지 않습니다. 결과 화면의 '앞·뒤 흐름'에서 앞에서 뒤로 퍼지는지 봅니다.", "Cumulative serology sheets (several samplings, floors, pink = back) can be uploaded as they are: one result per sampling date, already-imported dates are flagged. Use the front/back trend on the result to see spread from front to back."),
     ],
-    terms: ["titre_group", "front_back", "maternal", "field_infection"],
+    terms: ["titre_group", "mean_titre", "spread", "sero_grade", "range_plot", "front_back", "maternal", "field_infection"],
     related: ["cases", "epidemic", "vaccines-advice"],
   },
 
@@ -763,7 +788,13 @@ export const GLOSSARY: Record<string, { term: L; def: L }> = {
   age: { term: l("일령·주령", "Age (days/weeks)"), def: l("입추일부터 센 날수(일령)와 주수(주령). 접종 일정과 성적 비교는 일령 기준입니다.", "Days (or weeks) since placement. Schedules and comparisons use age, not calendar dates.") },
   rearing_laying: { term: l("육성동·산란동", "Rearing / laying house"), def: l("육성동에서 병아리를 키워 산란 준비가 되면(보통 16~17주령) 산란동으로 옮깁니다. 백신 프로그램은 주로 육성기에 합니다.", "Chicks are reared in a rearing house and moved to a laying house when ready (usually week 16–17). Most vaccination happens during rearing.") },
   lay_rate: { term: l("산란율", "Lay rate"), def: l("그날 낳은 알 수 ÷ 현재 수수 × 100.", "Eggs laid that day ÷ birds present × 100.") },
-  titre_group: { term: l("역가군", "Titre group"), def: l("ELISA·HI 항체가를 0~18 구간으로 나눈 값. 평균 역가군으로 계군의 항체 수준을 봅니다.", "Antibody titres grouped into bands 0–18. The mean titre group shows a flock's antibody level.") },
+  titre_group: { term: l("역가군 (군)", "Titre group"), def: l("항체가(항체 양)를 0군부터 단계로 나눈 값입니다. 숫자가 클수록 항체가 많습니다. HI 검사는 n군 = 항체가 2의 n제곱배(예: 5군 = 1:32, 6군 = 1:64)로 한 군 오르면 항체가 두 배입니다. ELISA는 키트가 정한 Titer 범위를 차례로 나눈 단계입니다(예: APV 키트 4군 = Titer 3,840~5,519). 0군은 항체가 없거나 기준 아래입니다. 표의 0~18 칸 숫자는 그 군에 든 닭 마리 수이고, '수'는 마리를 뜻합니다.", "Antibody level in steps from group 0; higher means more antibody. For HI, group n = titre 2^n (e.g. 5 = 1:32, 6 = 1:64), so each group doubles. For ELISA, groups are the kit's titre ranges in order (e.g. APV kit group 4 = titre 3,840–5,519). Group 0 means none or below cut-off. Numbers in the 0–18 columns are bird counts.") },
+  mean_titre: { term: l("평균 (평균 역가군)", "Mean (mean titre group)"), def: l("시료들의 역가군을 평균한 값입니다. 예를 들어 4군 2마리, 6군 2마리면 평균 5.0군. 계군의 항체 수준을 한 숫자로 봅니다. 다만 평균이 같아도 모여 있는지 흩어져 있는지는 다를 수 있어 '흩어짐'을 같이 봅니다.", "Average titre group of the samples, e.g. two birds at 4 and two at 6 give 5.0. It shows the flock's antibody level, but the same mean can hide a tight or a scattered flock, so read it with Spread.") },
+  spread: { term: l("흩어짐 (표준편차)", "Spread (SD)"), def: l("시료들이 평균에서 평균적으로 몇 군 떨어져 있는지(표준편차)입니다. 작을수록 한 덩어리로 모여 고르게 접종·방어된 것이고, 크면 일부만 항체가 오르거나 낮은 닭과 높은 닭으로 갈린 것입니다. 예: 5,5,6,6군이면 0.5, 1,3,9,11군이면 4.1.", "How many groups samples typically sit from the mean (standard deviation). Small means one tight cluster and even protection; large means only some birds responded or the flock split into low and high. E.g. 5,5,6,6 → 0.5; 1,3,9,11 → 4.1.") },
+  sero_grade: { term: l("분포 등급 (좋음·보통·나쁨)", "Distribution grade"), def: l("항원마다 흩어짐을 같은 항원의 다른 검사들과 견준 순위입니다. 흩어짐이 작은 쪽 40%는 좋음, 큰 쪽 20%는 나쁨, 그 사이는 보통. 낮은 무리와 높은 무리로 갈리면 순위와 상관없이 나쁨입니다. SG 응집·ALV·REV·SE처럼 음성이어야 정상인 검사는 양성이 한 마리라도 있으면 나쁨입니다.", "Ranks each antigen's spread against other tests of the same antigen: tightest 40% Good, widest 20% Poor, the rest Fair. A split into low and high groups is always Poor. For tests that should be negative (SG agglutination, ALV, REV, SE), any positive bird is Poor.") },
+  range_plot: { term: l("분포 그림", "Distribution plot"), def: l("표의 모든 줄을 같은 역가군 눈금에 그린 것입니다. 가는 선은 가장 낮은 닭~가장 높은 닭, 굵은 막대는 가운데 50% 닭이 있는 구간, 점은 평균입니다. 막대가 짧고 줄들이 한 자리에 모일수록 계군이 고릅니다. 초록은 앞, 분홍은 뒤 시료입니다.", "Every row on one titre-group scale: thin line = lowest to highest bird, thick bar = where the middle 50% sit, dot = mean. Short bars lined up together mean an even flock. Green is front, pink is back.") },
+  sero_antigen: { term: l("항원 (검사법)", "Antigen (method)"), def: l("항체를 잰 질병과 검사 방법입니다. HI는 혈구응집억제, ELISA는 효소면역, 응집은 평판응집(양성/음성) 검사입니다.", "The disease whose antibody was measured and the method: HI = haemagglutination inhibition, ELISA = enzyme immunoassay, agglutination = plate test (positive/negative).") },
+  sample_n: { term: l("시료수", "Samples"), def: l("피를 뽑아 검사한 닭 마리 수입니다. 보통 계사 앞쪽·뒤쪽에서 4~5마리씩 뽑습니다.", "Number of birds bled and tested, usually 4–5 each from the front and back of the house.") },
   front_back: { term: l("앞·뒤 시료 (분홍 줄)", "Front/back samples (pink rows)"), def: l("혈청검사 결과서에서 분홍 줄은 계사 뒤쪽, 흰 줄은 앞쪽 시료입니다. 앞이 먼저 오르고 뒤가 따라 오르면 질병이 앞에서 들어와 뒤로 퍼진 흔적입니다. 접종은 앞·뒤가 같이 오릅니다.", "On serology sheets, pink rows are samples from the back of the house and white rows from the front. If the front rises first and the back follows, disease came in at the front and spread back. Vaccination raises both together.") },
   maternal: { term: l("모체이행항체", "Maternal antibody"), def: l("어미닭에게서 물려받은 항체. 높으면 생독 백신을 중화할 수 있어 접종 시기를 늦춥니다.", "Antibody passed on from the hen. High levels can neutralise live vaccines, so vaccination may be delayed.") },
   field_infection: { term: l("야외감염", "Field infection"), def: l("백신이 아닌 실제 병원체에 감염된 것. 혈청 항체가가 백신으로 설명되지 않게 높으면 의심합니다.", "Infection with a wild pathogen rather than the vaccine; suspected when titres are higher than vaccination explains.") },

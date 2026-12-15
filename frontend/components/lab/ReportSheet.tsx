@@ -270,13 +270,17 @@ function SeroTableView({ rows, grades = [] }: { rows: SeroRow[]; grades?: SeroGr
       <div className="lb-scroll">
         <table className="lb-sero lr-sero">
           <thead>
+            <tr className="lr-thead-top">
+              <th rowSpan={2}>{t("항원")}<Tip term="sero_antigen" /></th>
+              {hasGroup && <th rowSpan={2}>{t("층·위치")}<Tip term="front_back" /></th>}
+              <th rowSpan={2} className="num">{t("시료수")}<Tip term="sample_n" /></th>
+              <th colSpan={cols.length} className="lr-grp-h">{t("역가군별 마리 수")}<Tip term="titre_group" /></th>
+              <th rowSpan={2} className="num">{t("평균")}<Tip term="mean_titre" /></th>
+              <th rowSpan={2} className="num lr-sd-h">{t("흩어짐")}<Tip term="spread" /></th>
+              <th className="lr-rng-h lr-rng-title">{t("분포 그림")}<Tip term="range_plot" /></th>
+            </tr>
             <tr>
-              <th>{t("항원")}</th>
-              {hasGroup && <th>{t("층·위치")}</th>}
-              <th className="num">{t("시료수")}</th>
               {cols.map((g) => <th key={g} className="num">{g}</th>)}
-              <th className="num">{t("평균")}<Tip text={t("평균 역가군: 시료들의 역가군을 평균한 값입니다.")} /></th>
-              <th className="num lr-sd-h">{t("흩어짐")}<Tip text={t("역가군의 표준편차(군)입니다. 시료들이 평균에서 평균적으로 몇 군 떨어져 있는지로, 작을수록 한 덩어리로 모여 있습니다.")} /></th>
               <th className="lr-rng-h">
                 <span className="lr-rng-axis">
                   {cols.filter((g) => g % 2 === 0).map((g) => <i key={g} style={{ left: `${((g + 0.5) / (max + 1)) * 100}%` }}>{g}</i>)}
