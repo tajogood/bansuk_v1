@@ -57,3 +57,5 @@ html[data-theme="dark"] .sd-rank-track .z-normal { background: rgb(230 180 60 / 
 html[data-theme="dark"] .sd-rank-track .z-bad { background: rgb(240 110 90 / 0.55); }
 html[data-theme="dark"] .sd-rank-track i { background: #fff; box-shadow: 0 0 0 2px #1a2420; }
 @media print { .sd-card { border-color: #cfd8d3; } }
+.sd-when { font-size: 11.5px; font-weight: 600; color: var(--bs-ink-3, #6b7a72); }
+.sd-basis { margin: 2px 0 0; font-size: 11px; color: var(--bs-ink-3, #6b7a72); }

@@ -1,5 +1,6 @@
 import { reportNetwork } from "./monitor";
 import type {
+  SeroBaselineRow,
   SeroTest,
   LabImageMarks,
   LabLetterhead,
@@ -565,6 +566,8 @@ export const labApi = {
   /** 혈청 패턴: 농장과 상관없이 항원별 검사 (일령·분포·평균·CV·앞뒤) */
   seroPatterns: (t: string, since?: string) =>
     request<{ antigens: { code: string; tests: number }[]; tests: SeroTest[] }>(`/api/lab/sero/patterns${since ? `?since=${since}` : ""}`, {}, t),
+  seroBaselines: (t: string, antigen: string) =>
+    request<{ antigen: string; current: SeroBaselineRow[]; history: SeroBaselineRow[]; expect_neg: boolean; rules: { window_days: number; good_pct: number; bad_pct: number } }>(`/api/lab/sero/baselines?antigen=${encodeURIComponent(antigen)}`, {}, t),
   titers: (t: string, farmId: number, houseId?: number | null) =>
     request<{ series: TiterSeries[]; spread: SpreadAntigen[] }>(`/api/lab/titers?farm_id=${farmId}${houseId ? `&house_id=${houseId}` : ""}`, {}, t),
   /** 표준 입력 양식 내려받기 */

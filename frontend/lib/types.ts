@@ -529,7 +529,13 @@ export type SeroGrade = {
   split: { lo: [number, number]; hi: [number, number] } | null;
   expect_neg: boolean; positive?: number;
   cut: [number, number]; // [좋음 상한 %, 나쁨 하한 %]
+  basis?: SeroBasis | null;
 };
+/** 비교 기준: 일령대(all 전체 · w0_4 · w5_16 · w17), 건수, 기간, 계산 시각 */
+export type SeroBasis = { band: string; n: number; from: string | null; to: string | null; computed_at: string | null };
+export type SeroCut = { lo: number; hi: number; rows: number; basis?: SeroBasis | null };
+export type SeroEval = { grades: SeroGrade[]; cuts: Record<string, SeroCut>; frozen: boolean; frozen_on?: string };
+export type SeroBaselineRow = { level: "test" | "row"; band: string; n: number; lo: number; hi: number; current: boolean; from: string | null; to: string | null; computed_at: string | null };
 export type SeroRow = { id?: number; antigen: string; group_label: string | null; layer?: string | null; position?: "front" | "back" | null; counts: number[]; n?: number; mean?: number | null };
 export type LabStatus = "requested" | "draft" | "ready" | "issued";
 export type LabOrigin = "managed" | "test_only" | "client";
@@ -592,9 +598,8 @@ export type LabDetail = LabBrief & {
   images: LabImageItem[];
   samples: LabSampleRow[];
   sero: SeroRow[];
-  sero_grades?: SeroGrade[];
-  /** 줄 흩어짐 색 기준 (항원별, 우리 데이터의 같은 항원 줄 가운데 40%·80% 지점) */
-  sero_cuts?: Record<string, { lo: number; hi: number; rows: number }>;
+  /** 혈청 분포 등급·줄 색 기준. 발행본은 발행 때 고정 (frozen) */
+  sero_eval?: SeroEval | null;
   case: { id: number; status: string; final_diagnosis: string | null; suspected: string[]; final_diseases?: string[] } | null;
 };
 export type LabIn = {

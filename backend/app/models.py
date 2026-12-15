@@ -879,6 +879,8 @@ class LabSubmission(Base):
     status_note: Mapped[str | None] = mapped_column(String(500))  # 현황
     farm_label: Mapped[str | None] = mapped_column(String(120))  # 성적서에 적힌 농장명 그대로
     house_label: Mapped[str | None] = mapped_column(String(120))  # 성적서에 적힌 계사명 그대로 (예: 3동-1호차(봉산부화장))
+    # 발행할 때 고정한 혈청 분포 등급·줄 색 기준 (나중에 비교 기준이 바뀌어도 발행본은 그대로)
+    sero_snapshot: Mapped[dict | None] = mapped_column(JSON)
     elisa: Mapped[dict | None] = mapped_column(JSON)  # ELISA 기준: {"cutoff_sp": 0.5, "cutoff_titer": 1076, "op": ">", "ranges": [[g, lo, hi], …]}
     file_key: Mapped[str | None] = mapped_column(String(200))  # 올린 원본 엑셀 저장 위치
     file_name: Mapped[str | None] = mapped_column(String(200))
@@ -985,6 +987,30 @@ class LabLetterhead(Base):
     logo_key: Mapped[str | None] = mapped_column(String(200))
     stamp_key: Mapped[str | None] = mapped_column(String(200))
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class SeroBaseline(Base):
+    """혈청 분포 등급의 비교 기준: 항원 × 일령대 × 단위(검사 전체 / 표 한 줄)마다 흩어짐 분포.
+
+    최근 WINDOW_DAYS 안의 결과로 잡고(모자라면 기간을 늘림), 데이터가 바뀌거나 날이 바뀌면 다시 계산한다.
+    값이 바뀔 때만 새 줄을 넣고 예전 줄은 current=False로 남겨 기준이 어떻게 움직였는지 본다."""
+
+    __tablename__ = "sero_baseline"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    consultancy_id: Mapped[int | None] = mapped_column(ForeignKey("consultancy.id"), index=True)
+    level: Mapped[str] = mapped_column(String(4))  # test (성적서×항원) | row (층·앞뒤 한 줄)
+    antigen: Mapped[str] = mapped_column(String(30))
+    band: Mapped[str] = mapped_column(String(8))  # all | w0_4 | w5_16 | w17
+    values: Mapped[list] = mapped_column(JSON, default=list)  # 흩어짐 (오름차순)
+    n: Mapped[int] = mapped_column(Integer, default=0)
+    lo: Mapped[float] = mapped_column(Float)  # 좋음 상한 (GOOD_PCT 지점)
+    hi: Mapped[float] = mapped_column(Float)  # 나쁨 하한 (BAD_PCT 지점)
+    period_from: Mapped[dt.date | None] = mapped_column(Date)
+    period_to: Mapped[dt.date | None] = mapped_column(Date)
+    computed_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
+    current: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    data_mark: Mapped[str | None] = mapped_column(String(80))  # 계산에 쓴 데이터 표식 (바뀌면 다시 계산)
 
 
 class LabSample(Base):

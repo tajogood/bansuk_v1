@@ -8,8 +8,8 @@ import { DISEASES, label } from "@/lib/cases";
 import { useT } from "@/lib/i18n";
 import { IMAGE_KINDS, MAX_GROUP, antigenName, countsOf, elisaStats, formName, resultName } from "@/lib/lab";
 import { GelFigure } from "./GelMarks";
-import SeroDist, { GradePill } from "./SeroDist";
-import type { LabDetail, LabHouseRow, LabImageItem, LabLetterhead, LabSampleRow, SeroGrade, SeroRow } from "@/lib/types";
+import SeroDist, { GradePill, bandName } from "./SeroDist";
+import type { LabDetail, LabHouseRow, LabImageItem, LabLetterhead, LabSampleRow, SeroEval, SeroRow } from "@/lib/types";
 
 const fmtD = (d: string | null | undefined) => (d ? d.replaceAll("-", ".") + "." : "—");
 
@@ -253,7 +253,9 @@ function RangeCell({ counts, pos, maxG }: { counts: number[]; pos: "front" | "ba
   );
 }
 
-function SeroTableView({ rows, grades = [], cuts = {} }: { rows: SeroRow[]; grades?: SeroGrade[]; cuts?: NonNullable<LabDetail["sero_cuts"]> }) {
+function SeroTableView({ rows, ev }: { rows: SeroRow[]; ev?: SeroEval | null }) {
+  const grades = ev?.grades ?? [];
+  const cuts = ev?.cuts ?? {};
   const t = useT();
   const max = Math.max(8, ...rows.map((r) => r.counts.length - 1));
   const cols = Array.from({ length: max + 1 }, (_, i) => i);
@@ -312,7 +314,7 @@ function SeroTableView({ rows, grades = [], cuts = {} }: { rows: SeroRow[]; grad
                     const cu = cuts[r.antigen];
                     if (!st) return <td className="num lr-sd">—</td>;
                     const lvl = !cu || st.n < 4 ? "" : st.sd <= cu.lo ? " is-lo" : st.sd > cu.hi ? " is-hi" : "";
-                    const tip = cu ? t("{a} 줄 {n}개 기준: {lo} 이하면 고른 편, {hi} 넘으면 넓게 퍼진 편", { a: antigenName(r.antigen), n: cu.rows, lo: cu.lo.toFixed(1), hi: cu.hi.toFixed(1) }) : undefined;
+                    const tip = cu ? t("{band} {a} 줄 {n}개 기준: {lo} 이하면 고른 편, {hi} 넘으면 넓게 퍼진 편", { band: bandName(cu.basis?.band, t), a: antigenName(r.antigen), n: cu.rows, lo: cu.lo.toFixed(1), hi: cu.hi.toFixed(1) }) : undefined;
                     return <td className={`num lr-sd${lvl}`} title={tip}><span>{st.sd.toFixed(1)}</span></td>;
                   })()}
                   <td className="lr-rng-td"><RangeCell counts={r.counts} pos={r.position} maxG={max} /></td>
@@ -331,7 +333,7 @@ function SeroTableView({ rows, grades = [], cuts = {} }: { rows: SeroRow[]; grad
           <li className="lr-sd-key"><span className="is-lo">{t("초록")}</span>/<span className="is-hi">{t("빨강")}</span> {t("흩어짐: 우리 데이터의 같은 항원 줄 중 고른 쪽 40% / 넓게 퍼진 쪽 20%")}</li>
         )}
       </ul>
-      <SeroDist rows={rows} grades={grades} maxG={max} />
+      <SeroDist rows={rows} ev={ev} maxG={max} />
       {rows.some((r) => r.position) && (
         <div className="lr-fb">
           <p className="lr-fb-head">{t("앞·뒤 비교")}</p>
@@ -433,7 +435,7 @@ export default function ReportSheet({ d }: { d: LabDetail }) {
         {form === "elisa" ? (
           <ElisaResult d={d} />
         ) : form === "sero_table" ? (
-          d.sero.length ? <SeroTableView rows={d.sero} grades={d.sero_grades} cuts={d.sero_cuts} /> : <p className="cs-muted">{t("입력한 결과가 없습니다.")}</p>
+          d.sero.length ? <SeroTableView rows={d.sero} ev={d.sero_eval} /> : <p className="cs-muted">{t("입력한 결과가 없습니다.")}</p>
         ) : d.samples.length ? (
           <SampleResult rows={d.samples} ct={form === "qpcr"} />
         ) : (

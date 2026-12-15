@@ -237,8 +237,7 @@ def _detail(db: Session, user: User, s: LabSubmission) -> dict:
              "counts": x.counts or [], "n": x.n, "mean": x.mean}
             for x in sero_rows
         ],
-        sero_grades=sero_grade.grades_for(db, s, sero_rows),
-        sero_cuts=sero_grade.row_cuts(db, s.consultancy_id, {r.antigen for r in sero_rows}) if sero_rows else {},
+        sero_eval=sero_grade.for_detail(db, s, sero_rows) if sero_rows else None,
     )
     case = db.get(NecropsyCase, s.case_id) if s.case_id else None
     out["case"] = (
@@ -514,7 +513,9 @@ def template(user: User = Depends(current_user)):
 
 @router.get("/{sid}")
 def get_one(sid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    return _detail(db, user, _get(db, user, sid))
+    out = _detail(db, user, _get(db, user, sid))
+    db.commit()  # 혈청 비교 기준을 새로 계산했거나 발행본 등급을 처음 고정했으면 저장
+    return out
 
 
 @router.put("/{sid}")
@@ -531,6 +532,7 @@ def update(sid: int, body: LabIn, user: User = Depends(current_user), db: Sessio
         s.status = "draft"
     audit(db, user.id, "lab_updated", target_farm_id=s.farm_id, detail={"lab_id": s.id})
     if s.status == "issued":
+        sero_grade.freeze(db, s)  # 발행본을 고치면 고친 날 기준으로 다시 고정
         _notify(db, s, "lab_updated", user)
     db.commit()
     return _detail(db, user, s)
@@ -568,6 +570,7 @@ def issue(sid: int, user: User = Depends(current_user), db: Session = Depends(ge
         raise HTTPException(400, "결과를 한 줄 이상 입력해 주세요")
     s.status = "issued"
     s.issued_on = s.issued_on or dt.date.today()
+    sero_grade.freeze(db, s)  # 혈청 분포 등급은 발행 시점 기준으로 고정
     _notify(db, s, "lab_issued", user)
     audit(db, user.id, "lab_issued", target_farm_id=s.farm_id, detail={"lab_id": s.id})
     db.commit()
@@ -579,6 +582,7 @@ def unissue(sid: int, user: User = Depends(current_user), db: Session = Depends(
     _need_bansuk(user)
     s = _get(db, user, sid)
     s.status = "ready"
+    s.sero_snapshot = None
     audit(db, user.id, "lab_unissued", target_farm_id=s.farm_id, detail={"lab_id": s.id})
     db.commit()
     return _detail(db, user, s)

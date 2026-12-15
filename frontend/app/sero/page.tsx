@@ -9,8 +9,8 @@ import { labApi, loadSession } from "@/lib/api";
 import { useLang, useT } from "@/lib/i18n";
 import { antigenName } from "@/lib/lab";
 import { Tip } from "@/components/help/Help";
-import { GradePill, gradeName } from "@/components/lab/SeroDist";
-import type { SeroTest, Session } from "@/lib/types";
+import { GradePill, bandName, gradeName } from "@/components/lab/SeroDist";
+import type { SeroBaselineRow, SeroTest, Session } from "@/lib/types";
 import "../sero.css";
 
 const BIN = 4; // 주
@@ -206,6 +206,44 @@ function GradeMix({ bins }: { bins: Bin[] }) {
   );
 }
 
+/* ── 비교 기준 (등급·줄 색의 기준값과 이력) ───────────────────────── */
+type BaseData = Awaited<ReturnType<typeof labApi.seroBaselines>>;
+function Baselines({ data }: { data: BaseData | null }) {
+  const t = useT();
+  if (!data) return <div className="bh-skeleton" style={{ height: 120 }} />;
+  if (data.expect_neg) return <p className="muted-s">{t("이 항원은 음성이 정상이라 흩어짐 기준 대신 양성 수로 봅니다.")}</p>;
+  if (!data.current.length) return <p className="muted-s">{t("아직 비교할 검사가 모자라 기준이 없습니다.")}</p>;
+  const ymd = (d: string | null) => (d ? d.slice(2, 10).replaceAll("-", ".") : "—");
+  const old = data.history.filter((h) => !h.current).reverse().slice(0, 12);
+  const row = (b: SeroBaselineRow, i: number) => (
+    <tr key={i}>
+      <td>{b.level === "test" ? t("검사 전체 (등급)") : t("표 한 줄 (흩어짐 색)")}</td>
+      <td>{bandName(b.band, t)}</td>
+      <td>{ymd(b.from)}~{ymd(b.to)}</td>
+      <td className="num">{b.n}</td>
+      <td className="num"><span className="sx-cut is-lo">≤ {b.lo.toFixed(2)}</span></td>
+      <td className="num"><span className="sx-cut is-hi">&gt; {b.hi.toFixed(2)}</span></td>
+      <td>{b.computed_at ? b.computed_at.slice(2, 16).replace("T", " ").replaceAll("-", ".") : "—"}</td>
+    </tr>
+  );
+  return (
+    <>
+      <div className="sx-tablewrap">
+        <table className="sx-base">
+          <thead><tr><th>{t("단위")}</th><th>{t("일령대")}</th><th>{t("기간")}</th><th className="num">{t("건수")}</th><th className="num">{t("좋음 (흩어짐)")}</th><th className="num">{t("나쁨 (흩어짐)")}</th><th>{t("계산한 때")}</th></tr></thead>
+          <tbody>{data.current.map(row)}</tbody>
+        </table>
+      </div>
+      <details className="sx-hist">
+        <summary>{t("지난 기준 {n}개", { n: old.length })}</summary>
+        {old.length ? (
+          <table className="sx-base"><tbody>{old.map(row)}</tbody></table>
+        ) : <p className="muted-s">{t("기준값이 바뀌면 여기에 이전 값이 쌓입니다.")}</p>}
+      </details>
+    </>
+  );
+}
+
 export default function SeroPatternsPage() {
   const t = useT();
   const lang = useLang();
@@ -216,6 +254,7 @@ export default function SeroPatternsPage() {
   const [origin, setOrigin] = useState<Origin>("");
   const [year, setYear] = useState<"all" | "this">("this");
   const [showAll, setShowAll] = useState(false);
+  const [base, setBase] = useState<BaseData | null>(null);
   useEffect(() => setSession(loadSession()), []);
   useEffect(() => {
     if (!session) return;
@@ -225,6 +264,11 @@ export default function SeroPatternsPage() {
       .catch((e) => setErr(e.message));
   }, [session, lang, year]);
 
+  useEffect(() => {
+    if (!session || !ag) return;
+    setBase(null);
+    labApi.seroBaselines(session.token, ag).then(setBase).catch(() => setBase(null));
+  }, [session, ag, lang]);
   const tests = useMemo(() => (data?.tests ?? []).filter((x) => x.antigen === ag && (!origin || x.origin === origin)), [data, ag, origin]);
   const top = useMemo(() => Math.min(18, Math.max(8, ...tests.map((x) => (x.counts.length ? x.counts.length - 1 : 0)), ...tests.map((x) => Math.ceil((x.mean ?? 0) + 1)))), [tests]);
   const bins = useMemo<Bin[]>(() => {
@@ -354,6 +398,16 @@ export default function SeroPatternsPage() {
                 ))}
               </ul>
             )}
+          </section>
+
+          <section className="panel">
+            <header className="sx-h">
+              <div>
+                <h2>{t("비교 기준")}<Tip term="sero_grade" /></h2>
+                <p>{t("등급과 흩어짐 색을 정하는 기준값입니다. 최근 2년 결과(모자라면 전체 기간)로 일령대마다 따로 잡고, 결과가 늘거나 날이 바뀌면 다시 계산합니다. 발행한 성적서는 발행 때 기준으로 고정됩니다.")}</p>
+              </div>
+            </header>
+            <Baselines data={base} />
           </section>
 
           <details className="panel sx-table" open={showAll} onToggle={(e) => setShowAll((e.target as HTMLDetailsElement).open)}>

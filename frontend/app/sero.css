@@ -102,3 +102,15 @@ html[data-theme="dark"] .sx-mix b.is-bad { color: #ffa799; }
 .sx-mix-key { margin-top: 10px; }
 .sx-mix-key i { width: 10px; height: 10px; border-radius: 3px; }
 .sx-flags .sd-pill { justify-self: start; margin-left: 0; }
+.sx-tablewrap { overflow-x: auto; }
+.sx-base { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.sx-base th, .sx-base td { padding: 7px 10px; border-bottom: 1px solid var(--bs-line); text-align: left; white-space: nowrap; }
+.sx-base th { font-size: 12px; color: var(--bs-ink-2); font-weight: 700; }
+.sx-base .num { text-align: right; }
+.sx-cut { display: inline-block; padding: 1px 7px; border-radius: 6px; font-weight: 700; }
+.sx-cut.is-lo { background: #dcf1e4; color: #165b36; }
+.sx-cut.is-hi { background: #fbdcd7; color: #9b2316; }
+html[data-theme="dark"] .sx-cut.is-lo { background: rgb(79 185 134 / 0.2); color: #8fe0b4; }
+html[data-theme="dark"] .sx-cut.is-hi { background: rgb(240 110 90 / 0.25); color: #ffa799; }
+.sx-hist { margin-top: 10px; font-size: 13px; }
+.sx-hist summary { cursor: pointer; color: var(--bs-ink-2); font-weight: 600; }

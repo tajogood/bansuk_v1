@@ -7,10 +7,23 @@
 import { Tip } from "@/components/help/Help";
 import { useT } from "@/lib/i18n";
 import { antigenName } from "@/lib/lab";
-import type { SeroGrade, SeroRow } from "@/lib/types";
+import type { SeroBasis, SeroEval, SeroGrade, SeroRow } from "@/lib/types";
 import "./serodist.css";
 
 type T = ReturnType<typeof useT>;
+
+export function bandName(b: string | null | undefined, t: T): string {
+  return b === "w0_4" ? t("0~4주령") : b === "w5_16" ? t("5~16주령") : b === "w17" ? t("17주령 이상") : t("전체 일령");
+}
+
+const yymmdd = (d: string | null | undefined) => (d ? d.slice(2, 10).replaceAll("-", ".") : "");
+
+/** "17주령 이상 IB 검사 76건 · 24.12.15~26.11.30" */
+export function basisText(b: SeroBasis | null | undefined, what: string, unit: "test" | "row", t: T): string | null {
+  if (!b) return null;
+  const n = unit === "test" ? t("검사 {n}건", { n: b.n }) : t("줄 {n}개", { n: b.n });
+  return t("비교: {band} {a} {n} · {f}~{to}", { band: bandName(b.band, t), a: what, n, f: yymmdd(b.from), to: yymmdd(b.to) });
+}
 
 export function gradeName(g: SeroGrade["grade"], t: T): string {
   return g === "good" ? t("좋음") : g === "normal" ? t("보통") : g === "bad" ? t("나쁨") : t("등급 없음");
@@ -116,15 +129,22 @@ function Rank({ g, rules }: { g: SeroGrade; rules: { good: number; bad: number }
   );
 }
 
-export default function SeroDist({ rows, grades, maxG }: { rows: SeroRow[]; grades: SeroGrade[]; maxG: number }) {
+export default function SeroDist({ rows, ev, maxG }: { rows: SeroRow[]; ev: SeroEval | null | undefined; maxG: number }) {
   const t = useT();
+  const grades = ev?.grades ?? [];
   if (!grades.length) return null;
+  const stamp = grades.map((g) => g.basis?.computed_at).filter(Boolean).sort().pop();
   const hasPos = rows.some((r) => r.position);
   return (
     <div className="sd">
       <p className="sd-head">
         {t("분포")}
         <Tip term="sero_grade" />
+        <span className="sd-when">
+          {ev?.frozen
+            ? t("발행일({d}) 기준으로 고정", { d: yymmdd(ev.frozen_on) || "—" })
+            : stamp ? t("비교 기준 {d} 갱신 · 최근 2년 자료", { d: stamp.slice(2, 16).replace("T", " ").replaceAll("-", ".") }) : null}
+        </span>
         {hasPos && (
           <span className="sd-key">
             <span><i className="is-front" />{t("앞")}</span>
@@ -158,6 +178,7 @@ export default function SeroDist({ rows, grades, maxG }: { rows: SeroRow[]; grad
               )}
               <p className={`sd-why${g.grade === "bad" ? " is-bad" : ""}`}>{gradeWhy(g, t)}</p>
               {!neg && <Rank g={g} rules={{ good: g.cut[0], bad: g.cut[1] }} />}
+              {!neg && g.basis && <p className="sd-basis">{basisText(g.basis, antigenName(g.antigen), "test", t)}</p>}
             </section>
           );
         })}

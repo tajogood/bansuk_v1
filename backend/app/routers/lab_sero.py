@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from .. import sero_grade
 from ..lab_catalog import ANTIGENS, mean_of
-from ..models import Farm, House, LabClient, LabSubmission, SeroResult, User
+from ..models import Farm, House, LabClient, LabSubmission, SeroBaseline, SeroResult, User
 from ..security import STAFF_ROLES, current_cid, current_user
 
 router = APIRouter(prefix="/api/lab/sero", tags=["lab-sero"])
@@ -39,6 +39,37 @@ def _stats(counts: list[int]) -> dict:
     sd = math.sqrt(var)
     return {"n": n, "mean": mean_of(counts), "sd": round(sd, 2), "cv": round(sd / m * 100) if m > 0 else None,
             "neg": round(counts[0] / n, 3) if counts else None}
+
+
+def _grade_of(s: LabSubmission, ag: str, counts: list[int], base: dict) -> dict:
+    """발행본은 발행 때 고정한 등급, 아니면 지금 기준 (성적서 화면과 같게)."""
+    if s.status == "issued" and s.sero_snapshot:
+        for g in s.sero_snapshot.get("grades") or []:
+            if g.get("antigen") == ag:
+                return {**g, "frozen": True}
+    return sero_grade.grade(ag, counts, sero_grade.pick(base, "test", ag, s.age_days))
+
+
+@router.get("/baselines")
+def baselines(antigen: str = Query(...), user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """항원 하나의 비교 기준: 지금 기준(일령대·단위별)과 지난 기준 이력."""
+    if user.role not in STAFF_ROLES:
+        raise HTTPException(403, "컨설팅사 계정만 볼 수 있습니다")
+    cid = current_cid()
+    sero_grade.ensure(db, cid)
+    db.commit()
+    rows = db.query(SeroBaseline).filter(SeroBaseline.consultancy_id == cid, SeroBaseline.antigen == antigen).order_by(
+        SeroBaseline.computed_at, SeroBaseline.id).all()
+
+    def d(b: SeroBaseline) -> dict:
+        return {"level": b.level, "band": b.band, "n": b.n, "lo": b.lo, "hi": b.hi, "current": b.current,
+                "from": b.period_from.isoformat() if b.period_from else None, "to": b.period_to.isoformat() if b.period_to else None,
+                "computed_at": b.computed_at.isoformat(timespec="minutes") if b.computed_at else None}
+
+    order = {b: i for i, b in enumerate(sero_grade.BAND_ORDER)}
+    cur = sorted((d(b) for b in rows if b.current), key=lambda x: (x["level"] != "test", order.get(x["band"], 9)))
+    return {"antigen": antigen, "current": cur, "history": [d(b) for b in rows], "rules": sero_grade.RULES,
+            "expect_neg": antigen in sero_grade.EXPECT_NEG}
 
 
 @router.get("/patterns")
@@ -69,7 +100,7 @@ def patterns(
     grouped: dict[tuple[int, str], list[SeroResult]] = {}
     for r in rq.order_by(SeroResult.sort_order, SeroResult.id):
         grouped.setdefault((r.submission_id, r.antigen), []).append(r)
-    ref = sero_grade.reference(db, cid)
+    base = sero_grade.ensure(db, cid)
     tests = []
     count: dict[str, int] = {}
     for (sid, ag), rows in grouped.items():
@@ -95,9 +126,10 @@ def patterns(
             "sid": sid, "antigen": ag, "farm": s.farm_label or (f.name if f else clients.get(s.client_id, "")),
             "house": s.house_label or houses.get(s.house_id), "origin": origin,
             "sampled_on": s.sampled_on.isoformat() if s.sampled_on else None, "age_days": s.age_days, "status": s.status,
-            "counts": counts, **st, "grade": sero_grade.grade(ag, counts, ref), "front": fb.get("front"), "back": fb.get("back"), "layers": layers,
+            "counts": counts, **st, "grade": _grade_of(s, ag, counts, base), "front": fb.get("front"), "back": fb.get("back"), "layers": layers,
         })
     order = list(ANTIGENS)
     ants = [{"code": a, "tests": count[a]} for a in sorted(count, key=lambda a: (-count[a], order.index(a) if a in order else 99))]
     tests.sort(key=lambda t: (t["sampled_on"] or "", t["sid"]))
+    db.commit()
     return {"antigens": ants, "tests": tests, "rules": sero_grade.RULES}
