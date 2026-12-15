@@ -834,3 +834,18 @@ export type LabOrderIn = {
   samples: { kind: string; count: number | null }[]; note: string | null; due_on: string | null;
   tests: { kind: LabKind; target: string; method?: string | null; disease?: string | null }[];
 };
+
+// ---------- 소견 엔진 ----------
+export type OeKind = { cases: number; report: number; file: number; with_features: number; years: Record<string, number>; antigens: Record<string, number> };
+export type OeEval = {
+  serology: { units: number; hit3?: number | null; baseline3?: number | null; top1_similarity?: number | null; by_antigen?: Record<string, { hit3: number; n: number }> };
+  pcr: { units: number; hit1?: number | null; hit3?: number | null };
+  culture: { units: number; hit1?: number | null; hit3?: number | null };
+  rule: { hit: number };
+};
+export type OeSummary = { kinds: Record<string, OeKind>; total: number; excluded: number; eval: OeEval };
+export type OePhrase = {
+  antigen: string | null; text: string; count: number; last: string | null; sources: string[]; mean: [number, number] | null; sd: [number, number] | null;
+  excluded: boolean; examples: { case_id: number; farm: string | null; house: string | null; date: string | null; file: string | null; sheet: string | null; text: string }[];
+};
+export type OeCase = { id: number; kind: string; source: string; submission_id: number | null; farm: string | null; house: string | null; date: string | null; file: string | null; sheet: string | null; target: string | null; positive: boolean | null; opinion: string; has_features: boolean; antigens: string[] };

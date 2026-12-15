@@ -17,7 +17,7 @@ from .bootstrap import ensure_admin
 from .crypto import check_key
 from .db import Base, SessionLocal, engine
 from .services import monitor, reminders
-from .routers import admin, analysis, auth, cases, daily, dashboards, viz, epidemic, farmops, flocks, setup, records, groups, imports, monitoring, outbreaks, platform, platform_console, references, lab, lab_desk, lab_sero, labeling, overview, reports, vaccine_advice, vaccines
+from .routers import admin, analysis, auth, cases, daily, dashboards, viz, epidemic, farmops, flocks, setup, records, groups, imports, monitoring, outbreaks, platform, platform_console, references, lab, lab_desk, lab_sero, labeling, opinion_engine, overview, reports, vaccine_advice, vaccines
 
 
 @asynccontextmanager
@@ -107,6 +107,7 @@ from .routers import engine as engine_router  # noqa: E402
 app.include_router(engine_router.router)
 app.include_router(lab_desk.router)  # /api/lab/orders 등: lab의 /{sid}보다 먼저
 app.include_router(lab_sero.router)  # /api/lab/sero/patterns
+app.include_router(opinion_engine.router)  # /api/opinion-engine/…
 app.include_router(lab.router)
 app.include_router(epidemic.router)
 app.include_router(labeling.router)

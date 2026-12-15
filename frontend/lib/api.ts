@@ -1,6 +1,9 @@
 import { reportNetwork } from "./monitor";
 import type {
   OpinionGuide,
+  OeCase,
+  OePhrase,
+  OeSummary,
   SeroBaselineRow,
   SeroTest,
   LabImageMarks,
@@ -1093,4 +1096,18 @@ export const platformRefApi = {
   create: (t: string, b: RefIn) => request<RefSet>(`/api/platform/references`, jpost(b), t),
   patch: (t: string, id: number, b: Partial<{ active: boolean; name: string; breed_aliases: string[]; source_note: string }>) =>
     request<RefSet>(`/api/platform/references/${id}`, { method: "PATCH", body: JSON.stringify(b) }, t),
+};
+
+export const opinionEngineApi = {
+  summary: (t: string) => request<OeSummary>("/api/opinion-engine/summary", {}, t),
+  phrases: (t: string, kind: string, antigen?: string, q?: string) => {
+    const qs = new URLSearchParams({ kind, ...(antigen ? { antigen } : {}), ...(q ? { q } : {}) });
+    return request<{ items: OePhrase[] }>(`/api/opinion-engine/phrases?${qs}`, {}, t);
+  },
+  exclude: (t: string, b: { kind: string; antigen: string | null; text: string }) => request<{ ok: boolean }>("/api/opinion-engine/exclude", json("POST", b), t),
+  include: (t: string, b: { kind: string; antigen: string | null; text: string }) => request<{ ok: boolean }>("/api/opinion-engine/include", json("POST", b), t),
+  cases: (t: string, kind?: string, q?: string) => {
+    const qs = new URLSearchParams({ ...(kind ? { kind } : {}), ...(q ? { q } : {}) });
+    return request<{ total: number; items: OeCase[] }>(`/api/opinion-engine/cases?${qs}`, {}, t);
+  },
 };

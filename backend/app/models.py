@@ -1041,6 +1041,20 @@ class LabOpinionCase(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
 
 
+class OpinionExclude(Base):
+    """소견 엔진에서 쓰지 않을 문장 (문장 사전에서 '쓰지 않기')."""
+
+    __tablename__ = "opinion_exclude"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    consultancy_id: Mapped[int | None] = mapped_column(ForeignKey("consultancy.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    antigen: Mapped[str | None] = mapped_column(String(30))  # 혈청 항원 (없으면 그 종류 전체)
+    text: Mapped[str] = mapped_column(Text)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
+
+
 class LabSample(Base):
     """정성 검사의 시료별 결과 (성적서의 sample / 결과 표)."""
 

@@ -1,5 +1,15 @@
 """자동 소견 가이드: 소견을 항원별 문장으로 나누기, 조사, 통계 문장."""
-from app import lab_opinion as L
+from app.opinion_engine import features as F, text as T
+from app.opinion_engine.guide import stat_sentence
+
+
+class L:  # 예전 이름으로 묶어 쓰기
+    segments = staticmethod(T.segments)
+    josa = staticmethod(T.josa)
+    _short_target = staticmethod(T._short_target)
+    _compose = staticmethod(T._compose)
+    features = staticmethod(F.features)
+    stat_sentence = staticmethod(stat_sentence)
 
 
 def test_segments_split_by_antigen_and_join_continuation():
@@ -34,3 +44,19 @@ def test_stat_sentence_house_style():
 
 def test_compose_groups_same_sentence():
     assert L._compose([("ND", "양호"), ("LPAI", "양호"), ("IB", "낮음")]) == "* ND, LPAI : 양호\n* IB : 낮음"
+
+
+def test_harvest_finds_labelled_opinion_and_skips_footer():
+    from app.opinion_engine.harvest import sheet_opinions
+    g = {(0, 0): "혈 청 검 사 결 과 서", (20, 1): "소견", (20, 3): "* ND : 항체역가가 균일하게 형성되어 있음.",
+         (21, 3): "* IB : 균일도가 낮음, 추후 검사 필요", (23, 1): "* 본 통보서는 의뢰된 가검물에 한정된 검사결과로 …",
+         (40, 1): "소견", (40, 3): "SG : 15수 중 1수 항체역가 확인"}
+    ops = sheet_opinions(g)
+    assert len(ops) == 2 and "ND" in ops[0][1] and "IB" in ops[0][1] and "통보서" not in ops[0][1]
+    assert ops[1][1].startswith("SG")
+
+
+def test_harvest_fallback_by_sentence_shape():
+    from app.opinion_engine.harvest import sheet_opinions
+    g = {(5, 2): "의뢰하신 가검물에서 APV가 음성으로 확인되었습니다.", (6, 2): "M 양성대조 음성대조"}
+    assert sheet_opinions(g) == [(0, "의뢰하신 가검물에서 APV가 음성으로 확인되었습니다.")]

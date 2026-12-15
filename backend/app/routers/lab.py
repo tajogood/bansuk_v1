@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from ..audit import audit
 from ..db import get_db
-from .. import lab_letterhead, lab_opinion, lab_search, sero_grade
+from .. import lab_letterhead, lab_search, opinion_engine, sero_grade
 from ..lab_catalog import ANTIGENS, MAX_GROUP, mean_of
 from ..lab_importers import LABELS as FORMAT_LABELS
 from ..lab_importers import get_parser
@@ -596,7 +596,7 @@ def issue(sid: int, user: User = Depends(current_user), db: Session = Depends(ge
     s.status = "issued"
     s.issued_on = s.issued_on or dt.date.today()
     sero_grade.freeze(db, s)  # 혈청 분포 등급은 발행 시점 기준으로 고정
-    lab_opinion.add_report(db, s)  # 소견을 소견 사례에 더한다 (다음 가이드에 쓰임)
+    opinion_engine.add_report(db, s)  # 소견을 소견 사례에 더한다 (다음 가이드에 쓰임)
     _notify(db, s, "lab_issued", user)
     audit(db, user.id, "lab_issued", target_farm_id=s.farm_id, detail={"lab_id": s.id})
     db.commit()
@@ -614,7 +614,7 @@ def save_opinion(sid: int, body: OpinionIn, user: User = Depends(current_user), 
     s = _get(db, user, sid)
     s.opinion = (body.opinion or "").strip() or None
     if s.status == "issued":
-        lab_opinion.add_report(db, s)  # 발행본 소견을 고치면 사례도 바꾼다
+        opinion_engine.add_report(db, s)  # 발행본 소견을 고치면 사례도 바꾼다
         _notify(db, s, "lab_updated", user)
     audit(db, user.id, "lab_opinion_saved", target_farm_id=s.farm_id, detail={"lab_id": s.id})
     db.commit()
@@ -626,7 +626,7 @@ def opinion_guide(sid: int, user: User = Depends(current_user), db: Session = De
     """자동 소견 가이드: 통계 문장 + 비슷한 지난 소견 + 초안."""
     _need_staff(user)
     s = _get(db, user, sid)
-    out = lab_opinion.guide(db, s)
+    out = opinion_engine.guide(db, s)
     db.commit()  # 혈청 비교 기준을 새로 계산했으면 저장
     return out
 
