@@ -11,7 +11,7 @@ html[data-palette="forest"] body.bs-on {
   --bs-side-paint: #143d2d; --bs-barn-deep: #143d2d;
   --bs-barn: #17614a; --bs-barn-soft: #e2efe7; --bs-focus: #17614a; --bs-c0: #17614a;
   --bs-canvas: #f2f6f3; --bs-canvas-paint: #f2f6f3;
-  --bs-ink: #17241d; --bs-ink-2: #4a5b51; --bs-ink-3: #6f7f75;
+  --bs-ink: #17241d; --bs-ink-2: #4a5b51; --bs-ink-3: #56665c;
 }
 html[data-palette="forest"][data-theme="dark"] body.bs-on {
   --bs-side-paint: #0a1512; --bs-barn-deep: #0a1512;
@@ -26,7 +26,7 @@ html[data-palette="sea"] body.bs-on {
   --bs-side-paint: #12263f; --bs-barn-deep: #12263f;
   --bs-barn: #1d5fa8; --bs-barn-soft: #e3edf8; --bs-focus: #1d5fa8; --bs-c0: #1d5fa8; --bs-c2: #2a9d8f;
   --bs-canvas: #f3f6fa; --bs-canvas-paint: #f3f6fa; --bs-line: #dbe3ee; --bs-line-2: #eaf0f6; --bs-hover: #f1f5fa;
-  --bs-ink: #14243a; --bs-ink-2: #46566b; --bs-ink-3: #66768b;
+  --bs-ink: #14243a; --bs-ink-2: #46566b; --bs-ink-3: #56667a;
 }
 html[data-palette="sea"][data-theme="dark"] body.bs-on {
   --bs-side-paint: #0a1422; --bs-barn-deep: #0a1422;
@@ -41,7 +41,7 @@ html[data-palette="earth"] body.bs-on {
   --bs-side-paint: #3a2817; --bs-barn-deep: #3a2817;
   --bs-barn: #93530f; --bs-barn-soft: #f6ebdc; --bs-focus: #93530f; --bs-c0: #93530f; --bs-c1: #4f7d3a;
   --bs-canvas: #f7f4ef; --bs-canvas-paint: #f7f4ef; --bs-line: #e6ddd1; --bs-line-2: #f0eae2; --bs-hover: #f6f1ea;
-  --bs-ink: #2a1f15; --bs-ink-2: #5d4e40; --bs-ink-3: #7d6d5e;
+  --bs-ink: #2a1f15; --bs-ink-2: #5d4e40; --bs-ink-3: #695a4c;
 }
 html[data-palette="earth"][data-theme="dark"] body.bs-on {
   --bs-side-paint: #170f08; --bs-barn-deep: #170f08;
@@ -56,7 +56,7 @@ html[data-palette="graphite"] body.bs-on {
   --bs-side-paint: #1c1f24; --bs-barn-deep: #1c1f24;
   --bs-barn: #4553c6; --bs-barn-soft: #ebedfb; --bs-focus: #4553c6; --bs-c0: #4553c6;
   --bs-canvas: #f5f5f6; --bs-canvas-paint: #f5f5f6; --bs-line: #e1e2e5; --bs-line-2: #eeeff1; --bs-hover: #f3f3f5;
-  --bs-ink: #1b1d21; --bs-ink-2: #50545c; --bs-ink-3: #71757d;
+  --bs-ink: #1b1d21; --bs-ink-2: #50545c; --bs-ink-3: #5d6169;
 }
 html[data-palette="graphite"][data-theme="dark"] body.bs-on {
   --bs-side-paint: #0d0f12; --bs-barn-deep: #0d0f12;

@@ -832,7 +832,7 @@ html[data-theme="dark"] {
   /* 기존 화면(부검·검사·계군 등)이 쓰는 공통 색도 어둡게 */
   --ink: #e9f2ec;
   --ink-2: #a8bdb0;
-  --ink-3: #74897c;
+  --ink-3: #93a89b;
   --paper: #12231b;
   --pad: #1b3027;
   --wash: #0f1f18;
