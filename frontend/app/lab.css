@@ -934,3 +934,4 @@ html[data-theme="dark"] .lf-steps li.is-done .lf-dot { color: #0b141c; }
 @media print { .lr-print-only { display: block; } }
 .lr-opinion p { white-space: pre-line; }
 @media (max-width: 640px) { .lf-k small { display: none; } .lf-steps li:not(:last-child)::after { margin: 0 6px; } }
+.lb-hint { display: block; margin-top: 4px; font-size: 12px; font-weight: 400; color: var(--bs-ink-3, #56657a); }

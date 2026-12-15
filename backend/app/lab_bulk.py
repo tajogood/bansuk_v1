@@ -106,7 +106,7 @@ def _sero_prepare(items: list[dict]) -> list[dict]:
                 if w not in it["warnings"]:
                     it["warnings"].append(w)
         it["target"] = _cut(", ".join(names), 120)
-        it["title"] = "혈청검사"
+        it["title"] = None  # 제목은 비워 두면 화면에서 '농장 계사 일령 혈청검사'로 자동
         key = (_key(it.get("farm")), _house(it), str(_day(it.get("sampled_on"))))
         first = seen.get(key)
         if first is None:

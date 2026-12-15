@@ -3507,4 +3507,6 @@ export const EN: Record<string, string> = {
   "예: 균일도 낮음, 청북농장, MG": "e.g. low uniformity, farm name, MG",
   "성적서 보기": "Open report",
   "더 보기 ({n}개 남음)": "Show more ({n} left)",
+  "비워 두면 '{a}'로 자동으로 붙습니다. 바꾸고 싶을 때만 쓰세요.": "Leave empty to use “{a}”. Type only to change it.",
+  "혈청검사": "Serology",
 };

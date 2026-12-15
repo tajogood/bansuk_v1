@@ -16,7 +16,7 @@ import { downloadReport } from "@/components/lab/download";
 import { casesApi, flocksApi, labApi, labDeskApi, loadSession } from "@/lib/api";
 import { DISEASES, label } from "@/lib/cases";
 import { k, tr, useLang, useT } from "@/lib/i18n";
-import { ANTIGENS, DEFAULT_ELISA, FORMS, LAB_KINDS, MAX_GROUP, antigenName, countsOf, formName, kindName, meanOf, opinionFor } from "@/lib/lab";
+import { ANTIGENS, DEFAULT_ELISA, FORMS, LAB_KINDS, MAX_GROUP, antigenName, autoTitle, countsOf, formName, isGenericTitle, kindName, meanOf, opinionFor } from "@/lib/lab";
 import { ORIGIN_SHORT, STATUS, md } from "@/lib/labdesk";
 import type { LabBrief, LabDetail, LabForm, LabImageItem, LabIn, LabSampleRow, SeroRow, Session, TiterSeries } from "@/lib/types";
 import "../cases.css";
@@ -59,10 +59,11 @@ function Badge({ r }: { r: LabBrief }) {
   return null;
 }
 
-function whatOf(r: LabBrief): string {
-  if (r.title) return r.title;
-  if (r.kind === "serology") return r.antigens.map(antigenName).join(", ") || r.target || kindName(r.kind);
-  return r.target || (r.disease ? label(DISEASES, r.disease) : kindName(r.kind));
+/** 목록 제목: 입력한 제목이 있으면 그것, 없거나 '혈청검사'처럼 이름뿐이면 자동 ('농장 계사 일령 검사') */
+function whatOf(r: LabBrief): { text: string; auto: boolean } {
+  if (!isGenericTitle(r.title)) return { text: r.title!, auto: false };
+  const what = r.kind === "serology" ? null : r.target || (r.disease ? label(DISEASES, r.disease) : null);
+  return { text: autoTitle({ farm: r.farm || r.farm_label || r.client, house: r.house_label || r.house, age_days: r.age_days, kind: r.kind, what }), auto: true };
 }
 
 // ---------------------------------------------------------------- 목록
@@ -302,14 +303,19 @@ function LabList({ session, isBansuk, isStaff }: { session: Session; isBansuk: b
             : isStaff ? t("조건에 맞는 성적서가 없습니다. 새 검사는 '검사 접수함'에서 접수합니다.") : t("아직 받은 검사 결과가 없습니다.")}</p>
         ) : (
           <ul className="lb-list">
-            {items.map((r) => (
+            {items.map((r) => { const w = whatOf(r); return (
               <li key={r.id}>
                 <a href={`/lab/?id=${r.id}`}>
                   <span className="lb-date">{r.sampled_on ?? r.requested_on ?? "—"}</span>
                   <span className="lb-main">
-                    <strong><Hl text={whatOf(r)} words={words} /></strong>
+                    <strong><Hl text={w.text} words={words} /></strong>
                     <small>
-                      <Hl words={words} text={[session.farms.length > 1 || r.client || words.length ? r.farm || r.farm_label || r.client : "", r.house_label || r.house, r.age_days !== null ? t("{d}일령", { d: r.age_days }) : "", r.form ? formName(r.form) : kindName(r.kind), r.report_no,
+                      <Hl words={words} text={[
+                        // 자동 제목에 이미 농장·계사·일령이 있으면 아래 줄에서는 빼고, 혈청은 항원을 보여 준다
+                        w.auto ? "" : session.farms.length > 1 || r.client || words.length ? r.farm || r.farm_label || r.client : "",
+                        w.auto ? "" : r.house_label || r.house, w.auto || r.age_days === null ? "" : t("{d}일령", { d: r.age_days }),
+                        r.kind === "serology" && r.antigens.length ? r.antigens.map(antigenName).join(", ") : "",
+                        r.form ? formName(r.form) : kindName(r.kind), r.report_no,
                         r.project ? `${t("과제")}: ${r.project}` : "", isStaff && r.origin && r.origin !== "managed" ? t(ORIGIN_SHORT[r.origin]) : "",
                         isStaff && r.status !== "issued" && r.due_on ? t("{d} 예정", { d: md(r.due_on) }) : ""].filter(Boolean).join(" · ")} />
                     </small>
@@ -318,7 +324,7 @@ function LabList({ session, isBansuk, isStaff }: { session: Session; isBansuk: b
                   <Badge r={r} />
                 </a>
               </li>
-            ))}
+            ); })}
           </ul>
         )}
       </section>
@@ -695,6 +701,12 @@ function LabEdit({ session, id, caseId, farmId }: { session: Session; id: number
 
   if (!b) return <div className="cs-body">{error ? <p className="warn warn-error">{error}</p> : <p className="cs-muted">{t("불러오는 중")}</p>}</div>;
   const form = b.form ?? "gel";
+  // 제목을 비워 두면 붙는 자동 제목 ('농장 계사 일령 검사')
+  const autoT = autoTitle({
+    farm: b.farm_label || session.farms.find((f) => f.id === b.farm_id)?.name || who.client,
+    house: b.house_label || houses.find((h) => h.id === b.house_id)?.name, age_days: b.age_days, kind: b.kind,
+    what: b.kind === "serology" ? null : b.target || (b.disease ? label(DISEASES, b.disease) : null),
+  });
   const imgKind = form === "qpcr" ? "amp" : form === "gel" || (b.kind === "pcr" && form === "other") ? "gel" : form === "elisa" ? "chart" : "photo";
   return (
     <form className="cs-body lb-body lb-form" onSubmit={submit}>
@@ -716,7 +728,8 @@ function LabEdit({ session, id, caseId, farmId }: { session: Session; id: number
         <div className="lb-grid">
           <label className="lr-span2">
             {t("성적서 제목")}
-            <input value={b.title ?? ""} placeholder={form === "elisa" ? "MS ELISA 검사 결과서" : form === "qpcr" ? "AIV qPCR" : "APV PCR"} onChange={(e) => set({ title: e.target.value || null })} />
+            <input value={isGenericTitle(b.title) ? "" : b.title ?? ""} placeholder={autoT} onChange={(e) => set({ title: e.target.value || null })} />
+            <small className="lb-hint">{t("비워 두면 '{a}'로 자동으로 붙습니다. 바꾸고 싶을 때만 쓰세요.", { a: autoT })}</small>
           </label>
           <label>
             {t("접수번호")}

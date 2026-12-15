@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { Tip } from "@/components/help/Help";
 import { DISEASES, label } from "@/lib/cases";
 import { useT } from "@/lib/i18n";
-import { IMAGE_KINDS, MAX_GROUP, antigenName, countsOf, elisaStats, formName, resultName } from "@/lib/lab";
+import { IMAGE_KINDS, MAX_GROUP, antigenName, countsOf, elisaStats, formName, isGenericTitle, resultName } from "@/lib/lab";
 import { GelFigure } from "./GelMarks";
 import SeroDist, { GradePill, bandName } from "./SeroDist";
 import type { LabDetail, LabHouseRow, LabImageItem, LabLetterhead, LabSampleRow, SeroEval, SeroRow } from "@/lib/types";
@@ -412,7 +412,7 @@ export default function ReportSheet({ d, opinionEditor }: { d: LabDetail; opinio
     <article className="lr-sheet">
       <header className="lr-head">
         <p className="lr-form">{formName(form)}</p>
-        <h2>{d.title || d.target || formName(form)}</h2>
+        <h2>{!isGenericTitle(d.title) ? d.title : d.kind === "serology" ? t("혈청검사") : d.target || formName(form)}</h2>
         {d.disease && <p className="lr-dis">{t("집계 질병")}: {label(DISEASES, d.disease)}</p>}
       </header>
       <dl className="lr-grid">

@@ -139,3 +139,17 @@ export function opinionFor(target: string | null | undefined, rows: LabSampleRow
   const josa = last >= 0xac00 && last <= 0xd7a3 ? ((last - 0xac00) % 28 ? "이" : "가") : "이(가)";
   return tr("의뢰하신 가검물에서 {t}{j} {r}으로 확인되었습니다.", { t: name, j: josa, r: pos ? tr("양성") : tr("음성") });
 }
+
+// ---------- 성적서 제목: 비워 두면 자동 ----------
+/** 이름만 있는 제목 (가져오기가 붙이던 '혈청검사' 등) — 자동 제목으로 바꿔 보여 준다 */
+const GENERIC_TITLES = new Set(["혈청검사", "혈청 검사", "검사", "검사결과", "검사 결과"]);
+export function isGenericTitle(t: string | null | undefined): boolean {
+  return !t || !t.trim() || GENERIC_TITLES.has(t.replace(/\s+/g, " ").trim());
+}
+
+/** 자동 제목: '에스원농장 2동 180일령 혈청검사', 'OO농장 1동 APV PCR' */
+export function autoTitle(x: { farm?: string | null; house?: string | null; age_days?: number | null; kind: string; target?: string | null; what?: string | null }): string {
+  const what = x.what || (x.kind === "serology" ? tr(k("혈청검사")) : x.target || kindName(x.kind));
+  const age = x.age_days != null ? tr(k("{d}일령"), { d: x.age_days }) : "";
+  return [x.farm, x.house, age, what].map((v) => (v ?? "").toString().trim()).filter(Boolean).join(" ");
+}
