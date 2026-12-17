@@ -10,6 +10,7 @@ import NotificationBell from "./NotificationBell";
 import { installMonitor } from "@/lib/monitor";
 import { api, loadSession, saveSession } from "@/lib/api";
 import { pickFarm, rememberFarm } from "@/lib/currentFarm";
+import { farmMenu } from "@/lib/farmMenu";
 import { brand, useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
 import { getViewMode, setViewMode, type ViewMode } from "@/lib/viewMode";
@@ -44,7 +45,7 @@ const ICONS: Record<string, string> = {
   inbox: "M4 13h4l2 3h4l2-3h4M4 13l2-8h12l2 8v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z",
 };
 
-function Icon({ name }: { name: string }) {
+export function Icon({ name }: { name: string }) {
   return (
     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d={ICONS[name]} />
@@ -202,6 +203,21 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
   };
   const setMode = (m: Mode) => { setModeState(m); save("bansuk_theme", m); };
   const setPalette = (p: Palette) => { setPaletteState(p); save("bansuk_palette", p); };
+  // 휴대폰 농장 화면: 첫 화면이 아닌 곳(경영 대시보드·생산 통계 등)에서는 위에 '처음 화면' 줄을 둔다
+  const farmMobileSub = !!s && !isBansuk && view === "mobile" && !s.user.must_change_pin && !s.user.needs_email
+    && path.split("?")[0] !== "/" && path.split("?")[0] !== "";
+  if (farmMobileSub) {
+    const fidM = pickFarm(s, Number(new URLSearchParams(path.split("?")[1] ?? "").get("farm")) || null);
+    return (
+      <>
+        <nav className="fm-top" aria-label={t("화면 이동")}>
+          <a href={`/?farm=${fidM}`}>‹ {t("처음 화면")}</a>
+          <a href={`/?farm=${fidM}&tab=menu`}>{t("메뉴")}</a>
+        </nav>
+        {children}
+      </>
+    );
+  }
   if (!on || !s) return <>{children}</>;
 
   const urlFarm = Number(new URLSearchParams(path.split("?")[1] ?? "").get("farm")) || null;
@@ -218,22 +234,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
     go(stripBase(u.pathname) + u.search);
   };
   const role = s.user.role;
-  const manage = role === "farm_owner" || role === "farm_manager";
-  const farmItems: Item[] = [
-    ...(myGroup && !isBansuk ? [{ href: `/group/?id=${myGroup.id}`, label: t("그룹 현황"), group: t("대시보드"), icon: "map" }] : []),
-    { href: `/?farm=${fid}`, label: t("운영 대시보드"), group: t("대시보드"), icon: "home" },
-    ...(role === "farm_owner" ? [{ href: `/exec/?farm=${fid}`, label: t("경영 대시보드"), group: t("대시보드"), icon: "chart" }] : []),
-    { href: `/flock-status/?farm=${fid}`, label: t("계군 현황"), group: t("대시보드"), icon: "farm" },
-    { href: `/stats/?farm=${fid}`, label: t("생산 통계"), group: t("대시보드"), icon: "chart" },
-    ...(role !== "farm_viewer" ? [{ href: `/?farm=${fid}&mode=input`, label: t("일일 기록 입력"), group: t("우리 농장"), icon: "pencil" }] : []),
-    { href: "/cases/", label: t("폐사·부검"), group: t("우리 농장"), icon: "case" },
-    ...(role !== "farm_worker" ? [{ href: `/shipping/?farm=${fid}`, label: t("출하"), group: t("우리 농장"), icon: "truck" }] : []),
-    ...(manage ? [{ href: "/upload/", label: t("엑셀 올리기"), group: t("기록"), icon: "upload" }] : []),
-    { href: `/records/?farm=${fid}`, label: t("방역·투약 기록"), group: t("기록"), icon: "shield" },
-    { href: `/flocks/?farm=${fid}`, label: t("계군 관리"), group: t("기록"), icon: "farm" },
-    { href: "/lab/", label: t("질병 검사 결과"), group: t("기록"), icon: "lab" },
-    { href: `/settings/?farm=${fid}`, label: t("농장 설정"), group: t("설정"), icon: "gear" },
-  ] as Item[];
+  const farmItems: Item[] = farmMenu(t, role, fid, myGroup, isBansuk);
 
   const researcherItems: Item[] = [
     { href: "/desk/", label: t("검사 접수함"), group: t("검사 업무"), icon: "inbox" },

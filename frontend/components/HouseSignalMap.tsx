@@ -3,7 +3,7 @@
 /* 계사 상태 히트맵: 계사 × 최근 14일. 칸마다 그날 가장 나쁜 판정(정상·관찰·주의·긴급), 기록 없는 날은 '미입력'.
    판정은 계사별 평소 범위 기준(services.stats)이라 경보·생산 통계 화면과 같다.
    농장 화면은 동 순서, 반석은 상태가 나쁜 동부터. 오른쪽에 오늘 입력 여부와 바로가기. */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { signalsApi, type FarmSignals, type SignalCell, type SignalLevel, type SignalReason } from "@/lib/api";
 import { useT } from "@/lib/i18n";
@@ -80,7 +80,14 @@ export default function HouseSignalMap({ token, farmId, who, canInput }: { token
   const t = useT();
   const [d, setD] = useState<FarmSignals | null>(null);
   const [err, setErr] = useState(false);
-  const [tip, setTip] = useState<Tip | null>(null);
+  const [tip, setTipState] = useState<Tip | null>(null);
+  // 휴대폰: 짧게 눌러도 한 번에 열리고, 다시 누르면 닫힌다 (마우스 올리기·초점과 겹쳐 바로 닫히던 문제)
+  const tipRef = useRef<Tip | null>(null);
+  const pressed = useRef(0);
+  const setTip = (v: Tip | null) => {
+    tipRef.current = v;
+    setTipState(v);
+  };
   useEffect(() => {
     if (!tip) return;
     const off = () => setTip(null);
@@ -140,9 +147,12 @@ export default function HouseSignalMap({ token, farmId, who, canInput }: { token
                   return (
                     <td key={c.date} className={c.date === today ? "is-today" : ""}>
                       <span className={`hsm-c is-${c.level}`} aria-label={aria} role="img" tabIndex={0}
-                        onMouseEnter={(e) => show(e.currentTarget, h.house, h.age_weeks, c)} onMouseLeave={() => setTip(null)}
-                        onFocus={(e) => show(e.currentTarget, h.house, h.age_weeks, c)} onBlur={() => setTip(null)}
-                        onClick={(e) => (tip?.cell === c ? setTip(null) : show(e.currentTarget, h.house, h.age_weeks, c))}>
+                        onPointerEnter={(e) => e.pointerType === "mouse" && show(e.currentTarget, h.house, h.age_weeks, c)}
+                        onPointerLeave={(e) => e.pointerType === "mouse" && setTip(null)}
+                        onPointerDown={() => { pressed.current = Date.now(); }}
+                        onFocus={(e) => Date.now() - pressed.current > 600 && show(e.currentTarget, h.house, h.age_weeks, c)}
+                        onBlur={() => setTip(null)}
+                        onClick={(e) => (tipRef.current?.cell === c ? setTip(null) : show(e.currentTarget, h.house, h.age_weeks, c))}>
                         {c.level === "danger" ? "!" : c.level === "missing" ? "" : ""}
                       </span>
                     </td>

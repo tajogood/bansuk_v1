@@ -8,12 +8,56 @@ import LangToggle from "./LangToggle";
 import { openHelp } from "./help/Help";
 import NotificationBell from "./NotificationBell";
 import { useT } from "@/lib/i18n";
+import { loadSession } from "@/lib/api";
+import { farmMenu } from "@/lib/farmMenu";
+import { Icon } from "./BansukFrame";
 import { dateLabel, num, relDay, shiftISO, todayISO } from "@/lib/format";
 import type { DayView, Farm } from "@/lib/types";
 
+export type HomeTab = "input" | "status" | "cases" | "menu";
+
+/** 휴대폰 '전체 메뉴': PC 왼쪽 메뉴와 같은 목록. 입력·대시보드는 이 화면의 탭으로 바로 바꾼다 */
+function FarmMenu({ farmId, farms, onTab }: { farmId: number; farms: Farm[]; onTab: (t: HomeTab) => void }) {
+  const t = useT();
+  const s = loadSession();
+  const role = s?.user.role ?? "farm_owner";
+  const group = farms.find((f) => f.id === farmId)?.group ?? null;
+  const items = farmMenu(t, role, farmId, group ?? null, false);
+  const groups = [...new Set(items.map((i) => i.group))];
+  const asTab = (href: string): HomeTab | null => (href === `/?farm=${farmId}` ? "status" : href === `/?farm=${farmId}&mode=input` ? "input" : href === "/cases/" ? "cases" : null);
+  return (
+    <nav className="fm-menu" aria-label={t("전체 메뉴")}>
+      {groups.map((g) => (
+        <section key={g}>
+          <h2>{g}</h2>
+          <ul>
+            {items.filter((i) => i.group === g).map((i) => {
+              const tab = asTab(i.href);
+              return (
+                <li key={i.href}>
+                  {tab ? (
+                    <button type="button" onClick={() => onTab(tab)}><Icon name={i.icon} /><span>{i.label}</span><i aria-hidden>›</i></button>
+                  ) : (
+                    <a href={i.href}><Icon name={i.icon} /><span>{i.label}</span><i aria-hidden>›</i></a>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
+      <section>
+        <ul>
+          <li><button type="button" onClick={() => setViewMode("pc")}><Icon name="chart" /><span>{t("PC 화면으로 보기")}</span><i aria-hidden>›</i></button></li>
+        </ul>
+      </section>
+    </nav>
+  );
+}
+
 type Props = {
-  tab: "input" | "status" | "cases";
-  onTab: (t: "input" | "status" | "cases") => void;
+  tab: HomeTab;
+  onTab: (t: HomeTab) => void;
   token: string;
   isBansuk: boolean;
   isAdmin?: boolean;
@@ -101,9 +145,16 @@ export default function Home(p: Props) {
             {t("출하")}
           </a>
         )}
+        {!p.isBansuk && (
+          <button type="button" role="tab" aria-selected={p.tab === "menu"} onClick={() => p.onTab("menu")}>
+            {t("메뉴")}
+          </button>
+        )}
       </div>
 
-      {p.tab === "cases" ? (
+      {p.tab === "menu" ? (
+        <FarmMenu farmId={p.farmId} farms={p.farms} onTab={p.onTab} />
+      ) : p.tab === "cases" ? (
         <HomeCases token={p.token} farmId={p.farmId} isBansuk={p.isBansuk} />
       ) : p.tab === "status" ? (
         <>

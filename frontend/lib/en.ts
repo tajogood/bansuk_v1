@@ -3576,4 +3576,6 @@ export const EN: Record<string, string> = {
   "엑셀 양식": "Excel layouts",
   "엑셀 양식 점검 처리": "Excel layout check handled",
   "엑셀 양식 다시 점검": "Excel layout re-checked",
+  "전체 메뉴": "All menus",
+  "화면 이동": "Navigation",
 };

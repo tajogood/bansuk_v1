@@ -1318,3 +1318,28 @@ body.bs-on .bell-panel.is-float .bell-all { color: var(--bs-barn); border-color:
 /* 온도 칸: 소수점 자리를 ± 와 . 로 반씩 */
 .key-split { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .key-split .key { min-width: 0; }
+
+/* 휴대폰 홈: 탭 5개 (입력·대시보드·폐사·부검·출하·메뉴) */
+.tabs:has(.tab-link):has(> :nth-child(5)) { grid-template-columns: 1fr 1.15fr 1.15fr 0.9fr 0.9fr; }
+.home .tabs:has(> :nth-child(5)) button, .home .tabs:has(> :nth-child(5)) .tab-link { font-size: 15px; letter-spacing: -0.02em; padding: 0 2px; }
+
+/* 휴대폰 '전체 메뉴' */
+.fm-menu { display: grid; gap: 14px; margin-bottom: 24px; }
+.fm-menu h2 { margin: 0 0 6px 4px; font-size: 13px; font-weight: 700; color: var(--ink-3); }
+.fm-menu ul { list-style: none; margin: 0; padding: 0; border-radius: 14px; background: var(--paper); border: 1px solid var(--line, rgba(0, 0, 0, 0.08)); overflow: hidden; }
+.fm-menu li + li { border-top: 1px solid var(--line, rgba(0, 0, 0, 0.08)); }
+.fm-menu a, .fm-menu button {
+  display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 12px; width: 100%;
+  min-height: 54px; padding: 0 16px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; font-weight: 600;
+  text-align: left; text-decoration: none; cursor: pointer;
+}
+.fm-menu a:active, .fm-menu button:active { background: var(--pad); }
+.fm-menu svg { width: 20px; height: 20px; color: var(--ink-2); }
+.fm-menu i { font-style: normal; color: var(--ink-3); font-size: 20px; }
+
+/* 휴대폰 농장 화면의 하위 페이지 위쪽 줄 */
+.fm-top { position: sticky; top: 0; z-index: 40; display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 10px 16px calc(10px); padding-top: calc(10px + env(safe-area-inset-top)); background: color-mix(in srgb, var(--paper, #fff) 92%, transparent);
+  backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+.fm-top a { font-size: 15px; font-weight: 700; color: var(--ink); text-decoration: none; padding: 6px 4px; }
+.fm-top a:last-child { color: var(--ink-2); font-weight: 600; }

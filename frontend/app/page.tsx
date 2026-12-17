@@ -5,7 +5,7 @@ import { go, withBase } from "@/lib/base";
 import { pickFarm } from "@/lib/currentFarm";
 import BansukFarm from "@/components/BansukFarm";
 import { useCallback, useEffect, useState } from "react";
-import Home from "@/components/Home";
+import Home, { type HomeTab } from "@/components/Home";
 import HouseEntry from "@/components/HouseEntry";
 import Login from "@/components/Login";
 import SetEmail from "@/components/SetEmail";
@@ -41,7 +41,8 @@ export default function Page() {
   const [pendingCount, setPendingCount] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const [sheet, setSheet] = useState<Sheet | null>(null);
-  const [tab, setTab] = useState<"input" | "status" | "cases">("input");
+  // 데모는 대시보드부터 보여 준다 (실제 휴대폰 화면은 입력부터)
+  const [tab, setTab] = useState<HomeTab>(process.env.NEXT_PUBLIC_DEMO === "1" ? "status" : "input");
   const [tempPin, setTempPin] = useState<string | null>(null);
   const [view, setView] = useState<ViewMode>(() => (typeof window === "undefined" ? "mobile" : getViewMode()));
   useEffect(() => {
@@ -67,7 +68,8 @@ export default function Page() {
     const qFarm = Number(new URLSearchParams(window.location.search).get("farm"));
     if (qFarm) {
       setFarmId(pickFarm(s, qFarm));
-      setTab(new URLSearchParams(window.location.search).get("mode") === "input" ? "input" : "status");
+      const q = new URLSearchParams(window.location.search);
+      setTab(q.get("mode") === "input" ? "input" : q.get("tab") === "menu" ? "menu" : "status");
     } else if (s?.farms.length) setFarmId(pickFarm(s));
     setPendingCount(pending().length);
     setReady(true);
