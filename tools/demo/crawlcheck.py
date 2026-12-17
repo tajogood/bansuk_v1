@@ -12,7 +12,7 @@ async def run(p, role):
     errs = []
     page.on("pageerror", lambda e: errs.append(str(e)[:160]))
     await page.goto(B + "/demopage/")
-    await page.evaluate("(r) => localStorage.setItem('demo.role', r)", role)
+    await page.evaluate("(r) => { localStorage.setItem('demo.role', r); localStorage.setItem('demo.ok', '6ee07bb2451f9f7bf8a0904f228a20dd28b0dbacb38ec4d5982bdd0e210b9acd'); }", role)
     seen, queue, per, out = set(), ["/demopage/"], {}, {}
     n = 0
     while queue and n < MAX:
@@ -25,7 +25,7 @@ async def run(p, role):
         except Exception as e:
             out[path] = "goto " + str(e)[:80]; continue
         await page.wait_for_timeout(2500)
-        info = await page.evaluate("""() => ({miss: window.__demoMiss || [], login: !!document.querySelector('.auth, form input[type=password]'),
+        info = await page.evaluate("""() => ({miss: window.__demoMiss || [], login: !!document.querySelector('.auth, form:not(#demo-gate-form) input[type=password]'),
             text: (document.body.innerText || '').trim().length, url: location.pathname + location.search,
             links: [...document.querySelectorAll('a[href]')].map(a => a.getAttribute('href'))})""")
         probs = []
@@ -43,10 +43,11 @@ async def run(p, role):
             if h in seen or h in queue or (u.query and c >= 3): continue
             per[key] = c + 1; queue.append(h)
     await b.close()
+    print(sorted({urlparse(x).path for x in seen}))
     return n, out
 async def main():
     async with async_playwright() as p:
-        for role in ["farm_owner", "admin", "bansuk_vet"]:
+        for role in (sys.argv[2].split(",") if len(sys.argv) > 2 else ["farm_owner", "admin", "bansuk_vet"]):
             n, out = await run(p, role)
             print(f"== {role}: {n} pages, {len(out)} with problems")
             for k, v in out.items(): print("  ", k, "→", v)

@@ -140,7 +140,7 @@ async function answer(real: typeof fetch, input: RequestInfo | URL, init?: Reque
   for (const k of keys) if (map[k]) e = map[k];
   if (!e && method === "GET") {
     e = closest(map, `${role}|GET ${path}`, u);
-    if (!e) for (const r of DEMO_ROLES) if (!e && r.role !== role) e = map[`${r.role}|GET ${path}${normQuery(u)}`] ?? null;
+    if (!e) for (const r of DEMO_ROLES) if (!e && r.role !== role) e = map[`${r.role}|GET ${path}${normQuery(u)}`] ?? null; // 다른 역할 자료가 있을 때만
   }
   if (!e) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -304,10 +304,11 @@ function banner() {
   bar.setAttribute("role", "region");
   bar.setAttribute("aria-label", "데모 안내");
   const role = demoRole();
+  const roles = DEMO_ROLES.filter((r) => sessions()[r.role]);
   bar.innerHTML =
     `<span class="demo-tag">데모</span><span class="demo-note">가상 자료로 만든 미리보기입니다. 저장은 되지 않습니다.</span>` +
     `<button type="button" class="demo-cover" aria-pressed="${!coverOff()}" title="대시보드 카드 위 꼬리표: 지금 농장에서 쓰는 사양관리 엑셀만으로 볼 수 있는 항목(초록), 일부만(노랑), 앱에서 더 입력해야 하는 항목(회색)">엑셀 기준 표시</button>` +
-    `<span class="demo-roles">${DEMO_ROLES.map((r) => `<button type="button" data-role="${r.role}" aria-pressed="${r.role === role}">${r.label}</button>`).join("")}</span>`;
+    (roles.length < 2 ? "" : `<span class="demo-roles">${roles.map((r) => `<button type="button" data-role="${r.role}" aria-pressed="${r.role === role}">${r.label}</button>`).join("")}</span>`);
   bar.addEventListener("click", (ev) => {
     const cv = (ev.target as HTMLElement).closest("button.demo-cover") as HTMLButtonElement | null;
     if (cv) {

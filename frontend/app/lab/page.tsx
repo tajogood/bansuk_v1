@@ -1,4 +1,5 @@
 "use client";
+import dynamic from "next/dynamic";
 import { go } from "@/lib/base";
 
 import { Tip } from "@/components/help/Help";
@@ -6,13 +7,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LangToggle from "@/components/LangToggle";
 import NotificationBell from "@/components/NotificationBell";
 import TiterChart from "@/components/TiterChart";
-import { ElisaEditor, PcrEditor } from "@/components/lab/Editors";
-import ImageManager, { type Pending } from "@/components/lab/ImageManager";
-import ImportDialog from "@/components/lab/ImportDialog";
+import type { Pending } from "@/components/lab/ImageManager";
 import ReportSheet from "@/components/lab/ReportSheet";
 import SpreadPanel from "@/components/lab/SpreadPanel";
-import EpiPanel from "@/components/lab/EpiPanel";
-import OpinionDesk from "@/components/lab/OpinionDesk";
 import { downloadReport } from "@/components/lab/download";
 import { casesApi, flocksApi, labApi, labDeskApi, loadSession } from "@/lib/api";
 import { DISEASES, label } from "@/lib/cases";
@@ -22,6 +19,15 @@ import { ORIGIN_SHORT, STATUS, md } from "@/lib/labdesk";
 import type { LabBrief, LabDetail, LabForm, LabImageItem, LabIn, LabSampleRow, SeroRow, Session, TiterSeries } from "@/lib/types";
 import "../cases.css";
 import "../lab.css";
+
+// 입력·소견 작성·발행용 도구는 직원 화면 전용: 농장주 전용 데모 빌드에서는 넣지 않는다
+const Nothing = () => null;
+const ElisaEditor = process.env.NEXT_PUBLIC_DEMO === "1" ? Nothing : dynamic(() => import("@/components/lab/Editors").then((m) => m.ElisaEditor));
+const PcrEditor = process.env.NEXT_PUBLIC_DEMO === "1" ? Nothing : dynamic(() => import("@/components/lab/Editors").then((m) => m.PcrEditor));
+const ImageManager = process.env.NEXT_PUBLIC_DEMO === "1" ? Nothing : dynamic(() => import("@/components/lab/ImageManager"));
+const ImportDialog = process.env.NEXT_PUBLIC_DEMO === "1" ? Nothing : dynamic(() => import("@/components/lab/ImportDialog"));
+const EpiPanel = process.env.NEXT_PUBLIC_DEMO === "1" ? Nothing : dynamic(() => import("@/components/lab/EpiPanel"));
+const OpinionDesk = process.env.NEXT_PUBLIC_DEMO === "1" ? Nothing : dynamic(() => import("@/components/lab/OpinionDesk"));
 
 const BANSUK = new Set(["bansuk_vet", "bansuk_staff", "admin"]);
 const STAFF = new Set([...BANSUK, "lab_researcher"]);

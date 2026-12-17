@@ -1,9 +1,8 @@
 "use client";
+import dynamic from "next/dynamic";
 import { go, withBase } from "@/lib/base";
 
-import PlatformConsole from "@/components/PlatformConsole";
 import { pickFarm } from "@/lib/currentFarm";
-import BansukHome from "@/components/BansukHome";
 import BansukFarm from "@/components/BansukFarm";
 import { useCallback, useEffect, useState } from "react";
 import Home from "@/components/Home";
@@ -17,6 +16,11 @@ import { todayISO } from "@/lib/format";
 import { getViewMode, type ViewMode } from "@/lib/viewMode";
 import { enqueue, flush, isNetworkError, pending } from "@/lib/queue";
 import type { DayView, HouseView, Session, Warning } from "@/lib/types";
+
+// 농장주 전용 데모 빌드에서는 컨설팅사·플랫폼 화면 코드를 넣지 않는다 (빌드 때 조건이 정해져 불러오기 자체가 빠진다)
+const Nothing = () => null;
+const PlatformConsole = process.env.NEXT_PUBLIC_DEMO === "1" ? Nothing : dynamic(() => import("@/components/PlatformConsole"));
+const BansukHome = process.env.NEXT_PUBLIC_DEMO === "1" ? Nothing : dynamic(() => import("@/components/BansukHome"));
 
 type Sheet = { houseName: string; houseId: number; dead: number | null; warnings: Warning[]; nextId: number | null };
 
