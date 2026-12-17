@@ -21,3 +21,10 @@ EC2 등 Ubuntu 서버에서 (EC2 콘솔의 "연결 → EC2 Instance Connect" 브
     sudo cat /opt/app/.ssh/deploy.pub     # GitHub 저장소 Settings → Deploy keys → Add (읽기 전용)
     sudo -u app git -C /opt/app/server config core.sshCommand "ssh -i /opt/app/.ssh/deploy -o StrictHostKeyChecking=accept-new"
     sudo -u app git -C /opt/app/server remote set-url origin git@github.com:tajogood/bansuk_v1.git
+
+## 다른 서버의 자료 옮겨 오기
+보내는 쪽에서 `db.dump`(pg_dump -Fc) · `uploads.tgz`(backend/data/uploads) · `real.tgz`(backend/data/real)를 한 묶음(bundle.tgz)으로 만들어 이 서버에 올린 뒤:
+
+    grep '^BANSUK_DATA_KEY=' 보내는쪽/backend/.env | cut -d= -f2- | ssh 서버 'sudo bash restore.sh bundle.tgz'
+
+암호화 키는 보내는 쪽 것으로 맞춘다 (그래야 저장된 이메일·연락처를 읽음). 이 서버의 예전 자료는 먼저 백업된다.
