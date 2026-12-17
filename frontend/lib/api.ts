@@ -292,7 +292,22 @@ export type MonitorEventRow = { id: number; kind: MonitorKind; title: string; wh
   last_user: { id: number; name: string; login: string | null } | null; first_at: string; last_at: string; resolved_at: string | null };
 export type MonitorData = { health: "ok" | "warning" | "problem";
   summary: Record<MonitorKind, { today: number; week: number; open: number; new_24h: number }>;
-  jobs: MonitorJob[]; events: MonitorEventRow[] };
+  jobs: MonitorJob[]; events: MonitorEventRow[]; formats?: { open: number; errors: number } };
+export type FormatLevel = "ok" | "new" | "info" | "warn" | "error";
+export type FormatFinding = { level: FormatLevel; code: string; text: string; items: string[] };
+export type FormatCheckRow = {
+  id: number; level: FormatLevel; findings: FormatFinding[]; error: string | null;
+  farm: { id: number; name: string }; consultancy: string | null; importer: { code: string; label: string };
+  filename: string; created_at: string; uploaded_by: { name: string; role: string } | null;
+  shape: { sheets: number | null; rows: number | null; first: string | null; last: string | null; houses: number; metrics: number; labels: number };
+  base: { id: number; created_at: string; filename: string } | null;
+  accepted: boolean; resolved_at: string | null; resolution: string | null; can_recheck: boolean;
+};
+export type FormatFarmRow = {
+  farm: { id: number; name: string }; consultancy: string | null; active: boolean; importer: { code: string; label: string };
+  last: { id: number; level: FormatLevel; at: string; filename: string } | null; base_at: string | null; open: number;
+};
+export type FormatsData = { open: number; errors: number; farms: FormatFarmRow[]; checks: FormatCheckRow[] };
 export const consoleApi = {
   monitor: (t: string, p: { kind?: string; resolved?: boolean } = {}) => {
     const qs = new URLSearchParams();
@@ -303,6 +318,11 @@ export const consoleApi = {
   resolve: (t: string, id: number) => request<{ ok: boolean }>(`/api/platform/monitor/${id}/resolve`, { method: "POST" }, t),
   reopen: (t: string, id: number) => request<{ ok: boolean }>(`/api/platform/monitor/${id}/reopen`, { method: "POST" }, t),
   overview: (t: string) => request<ConsoleOverview>("/api/platform/overview", {}, t),
+  formats: (t: string, show: "open" | "all" = "open") => request<FormatsData>(`/api/platform/formats?show=${show}`, {}, t),
+  formatResolve: (t: string, id: number, resolution: "accepted" | "fixed" | "ignored") =>
+    request<{ ok: boolean }>(`/api/platform/formats/${id}/resolve`, { method: "POST", body: JSON.stringify({ resolution }) }, t),
+  formatReopen: (t: string, id: number) => request<{ ok: boolean }>(`/api/platform/formats/${id}/reopen`, { method: "POST" }, t),
+  formatRecheck: (t: string, id: number) => request<FormatCheckRow>(`/api/platform/formats/${id}/recheck`, { method: "POST" }, t),
   users: (t: string, p: { q?: string; role?: string; cid?: number | null } = {}) => {
     const qs = new URLSearchParams();
     if (p.q) qs.set("q", p.q);

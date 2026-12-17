@@ -388,6 +388,8 @@ export type ImportBatchItem = {
     no_flock?: number;
     months?: string[];
     warnings?: ({ code: string } & Record<string, string | number>)[];
+    /** 지난번과 양식이 달라 보일 때 (플랫폼 관리자에게도 알림) */
+    format?: { level: "warn" | "error"; items: string[] };
     applied?: { new: number; overwrite: number };
     reverted?: { restored: number; kept: number };
   };

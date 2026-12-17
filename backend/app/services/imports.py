@@ -43,7 +43,9 @@ MAX_BYTES = 40 * 1024 * 1024
 
 
 class ImportError_(ValueError):
-    pass
+    def __init__(self, msg: str, *, scan: dict | None = None, cause: str | None = None):
+        super().__init__(msg)
+        self.scan, self.cause = scan, cause  # 양식 점검용: 원본 이름표 지문과 실제 원인
 
 
 def _ext(filename: str) -> str:
@@ -94,10 +96,14 @@ def parse_file(importer: str, data: bytes, filename: str) -> tuple[list[dict], d
     with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tmp:
         tmp.write(data)
         path = tmp.name
+    from . import format_check
+
+    raw = format_check.scan(path)
     try:
         days, rep = adapter.parse_workbook(path)
     except Exception as e:  # noqa: BLE001 — 양식이 다른 파일 등
-        raise ImportError_("이 농장 양식으로 파일을 읽지 못했습니다. 다른 농장 파일이거나 양식이 바뀌었을 수 있습니다") from e
+        raise ImportError_("이 농장 양식으로 파일을 읽지 못했습니다. 다른 농장 파일이거나 양식이 바뀌었을 수 있습니다",
+                           scan=raw, cause=f"{type(e).__name__}: {e}"[:500]) from e
     finally:
         os.unlink(path)
     rows = [{"house": d.house, "date": d.date.isoformat(), "values": _clean(d.values)} for d in days]
@@ -112,6 +118,7 @@ def parse_file(importer: str, data: bytes, filename: str) -> tuple[list[dict], d
         "notes": list(getattr(rep, "notes", []) or []),
         "shipments": list(getattr(rep, "shipments", []) or []),
         "file_houses": sorted(getattr(rep, "houses", []) or [], key=lambda h: _house_key(h)),
+        "scan": raw,
     }
     return rows, info
 
@@ -229,8 +236,22 @@ def _warnings(info: dict, summary: dict) -> list[dict]:
 def create_preview(db: Session, farm: Farm, data: bytes, filename: str, user_id: int, overwrite_manual: bool) -> ImportBatch:
     if not farm.importer:
         raise ImportError_("이 농장은 아직 엑셀 양식이 등록되지 않았습니다. 반석에 엑셀 파일을 보내 주시면 등록해 드립니다")
-    rows, info = parse_file(farm.importer, data, filename)
+    from . import format_check
+
+    try:
+        rows, info = parse_file(farm.importer, data, filename)
+    except ImportError_ as e:
+        if e.scan is not None:  # 파서가 읽다 실패: 양식이 바뀌었을 가능성 → 관리자 콘솔에 남긴다 (파서를 고친 뒤 다시 점검할 원본도)
+            key = f"format_checks/{farm.id}/{secrets.token_hex(8)}{'.xls' if _ext(filename) == '.xls' else '.xlsx'}"
+            storage.put(key, data)
+            format_check.record(db, farm_id=farm.id, importer=farm.importer, filename=filename,
+                                fp=format_check.fingerprint(e.scan, None), error=e.cause or str(e), user_id=user_id, file_key=key)
+            db.commit()
+        raise
+    check = format_check.record(db, farm_id=farm.id, importer=farm.importer, filename=filename,
+                                fp=format_check.fingerprint(info["scan"], rows), user_id=user_id)
     if not rows:
+        db.commit()
         raise ImportError_("파일에서 읽을 수 있는 기록이 없습니다")
     stem = f"imports/{farm.id}/{dt.date.today():%Y%m}/{secrets.token_hex(8)}"
     ext = ".xls" if _ext(filename) == ".xls" else ".xlsx"
@@ -239,6 +260,9 @@ def create_preview(db: Session, farm: Farm, data: bytes, filename: str, user_id:
     summary, _ = _plan(db, farm, rows, overwrite_manual)
     summary["months"] = info["months"]
     summary["warnings"] = _warnings(info, summary)
+    note = format_check.notice(check)
+    if note:
+        summary["format"] = note
     if info.get("shipments"):
         summary["shipments"] = info["shipments"]
         summary["shipment_tag"] = f"엑셀 종합 출고 ({'·'.join(h.replace('동', '') for h in info['file_houses'])}동)"
@@ -254,6 +278,8 @@ def create_preview(db: Session, farm: Farm, data: bytes, filename: str, user_id:
         uploaded_by=user_id,
     )
     db.add(b)
+    db.flush()
+    check.batch_id, check.file_key = b.id, b.file_key
     db.commit()
     return b
 

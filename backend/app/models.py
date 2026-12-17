@@ -1378,6 +1378,34 @@ class MonitorEvent(Base):
     resolved_by: Mapped[int | None] = mapped_column(Integer)
 
 
+class FormatCheck(Base):
+    """농장 엑셀을 읽을 때마다 남기는 양식 점검. 지난번 기준 양식과 견줘 달라진 점(못 읽은 항목, 새·없어진 이름표,
+    새 시트 모양, 읽기 실패)을 적어 두고, 플랫폼 관리자가 콘솔에서 보고 파서를 고치거나 새 기준으로 받아들인다.
+
+    level: new(첫 기준) · ok · info · warn · error. fingerprint 에는 이름표·항목 이름과 비율만 두고 값은 두지 않는다.
+    accepted: 이 점검의 지문이 다음 비교의 기준이 됨 (ok·info·new 는 자동, warn·error 는 관리자가 받아들일 때)."""
+
+    __tablename__ = "format_check"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farm.id", ondelete="CASCADE"), index=True)
+    importer: Mapped[str] = mapped_column(String(40))
+    filename: Mapped[str] = mapped_column(String(255))
+    batch_id: Mapped[int | None] = mapped_column(Integer)
+    file_key: Mapped[str | None] = mapped_column(String(300))  # 다시 점검용 원본 (서버 안에서만 읽음, 내려받기 없음)
+    level: Mapped[str] = mapped_column(String(10), index=True)
+    findings: Mapped[list | None] = mapped_column(JSON)
+    fingerprint: Mapped[dict | None] = mapped_column(JSON)
+    error: Mapped[str | None] = mapped_column(Text)
+    base_id: Mapped[int | None] = mapped_column(Integer)  # 비교한 기준 점검
+    accepted: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, index=True)
+    uploaded_by: Mapped[int | None] = mapped_column(Integer)
+    resolved_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    resolved_by: Mapped[int | None] = mapped_column(Integer)
+    resolution: Mapped[str | None] = mapped_column(String(20))  # accepted(새 기준) · fixed(파서 고침) · ignored
+
+
 class JobStatus(Base):
     """백그라운드 작업이 마지막으로 언제 돌았고 성공했는지."""
 

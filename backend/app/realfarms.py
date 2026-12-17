@@ -244,20 +244,19 @@ def ensure_account(db: Session, name: str, phone: str | None, role: str, farm_na
     if made:
         u = User(name=name, role=role, pin_hash="")
         db.add(u)
-    set_contact(db, u, email, phone, email_required=False)
-    before = None if made else f"{u.name}({u.role})"
-    u.name, u.role, u.active = name, role, True
-    if display_aliases is not None:
-        u.display_aliases = display_aliases or None
-    if pin_hash:
-        u.pin_hash = pin_hash
-    elif pin:
-        u.pin_hash = hash_pin(pin)
-    if pin or pin_hash:
-        u.must_change_pin = False
-        u.temp_expires_at = None
-        u.failed_count = 0
-        u.locked_until = None
+    if made:
+        set_contact(db, u, email, phone, email_required=False)
+        u.name, u.role, u.active = name, role, True
+        if display_aliases is not None:
+            u.display_aliases = display_aliases or None
+        if pin_hash:
+            u.pin_hash = pin_hash
+        elif pin:
+            u.pin_hash = hash_pin(pin)
+        if pin or pin_hash:
+            u.must_change_pin = False
+    # 이미 있는 계정은 이름·역할·비밀번호·아이디를 건드리지 않는다 (사용자가 바꾼 비밀번호를 되돌리지 않도록).
+    # 연결 농장만 맞춘다.
     db.flush()
     want = {f.id for f in farms}
     for uf in db.query(UserFarm).filter_by(user_id=u.id).all():
@@ -268,7 +267,7 @@ def ensure_account(db: Session, name: str, phone: str | None, role: str, farm_na
         db.add(UserFarm(user_id=u.id, farm_id=fid))
     db.commit()
     farms_txt = ", ".join(farm_names)
-    return f"계정 {'만듦' if made else '고침'}: {name} ({role}) → {farms_txt}" + (f" (이전: {before})" if before else "")
+    return f"계정 {'만듦' if made else '확인'}: {name} ({role}) → {farms_txt}"
 
 
 def main(argv: list[str] | None = None) -> None:

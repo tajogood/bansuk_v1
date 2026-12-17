@@ -99,6 +99,13 @@ function Preview({ b, busy, onApply, onDiscard }: { b: ImportBatchItem; busy: bo
           </tbody>
         </table>
       )}
+      {s.format && (
+        <div className="up-format" role="status">
+          <strong>{t("엑셀 양식이 지난번과 달라 보입니다")}</strong>
+          <span>{t("항목 이름이나 줄이 바뀌면 일부 값을 못 읽을 수 있습니다. 개발자에게 자동으로 알렸으니, 아래 숫자가 맞는지 확인한 뒤 반영해 주세요.")}</span>
+          <ul>{s.format.items.map((x, i) => <li key={i}>{t(x)}</li>)}</ul>
+        </div>
+      )}
       {s.warnings && s.warnings.length > 0 && (
         <ul className="up-warnings">
           {s.warnings.map((w, i) => (

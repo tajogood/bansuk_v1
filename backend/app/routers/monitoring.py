@@ -7,11 +7,12 @@ from collections import defaultdict, deque
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..audit import audit
 from ..db import get_db
-from ..models import Consultancy, JobStatus, MonitorEvent, User
+from ..models import Consultancy, FormatCheck, JobStatus, MonitorEvent, User
 from ..services import monitor, official_outbreaks, reminders
 from ..services.monitor import JOBS, clean, device, norm_path
 from .platform import platform_user
@@ -138,9 +139,12 @@ def overview(kind: str = "", show_resolved: bool = False, _: User = Depends(plat
     jobs = _job_rows(db)
     bad_jobs = [j for j in jobs if j["state"] in ("failing", "stale")]
     open_server_today = sum(1 for e in evs if e.kind in ("server", "job") and not e.resolved_at and _days_sum(e.daily, 1, today))
-    if bad_jobs or open_server_today:
+    fmt = {lv: n for lv, n in db.query(FormatCheck.level, func.count()).filter(FormatCheck.level.in_(("warn", "error")),
+                                                                          FormatCheck.resolved_at.is_(None)).group_by(FormatCheck.level)}
+    formats = {"open": sum(fmt.values()), "errors": fmt.get("error", 0)}
+    if bad_jobs or open_server_today or formats["errors"]:
         health = "problem"
-    elif any(not e.resolved_at and _days_sum(e.daily, 1, today) for e in evs):
+    elif formats["open"] or any(not e.resolved_at and _days_sum(e.daily, 1, today) for e in evs):
         health = "warning"
     else:
         health = "ok"
@@ -166,7 +170,7 @@ def overview(kind: str = "", show_resolved: bool = False, _: User = Depends(plat
                                 "n": (e.daily or {}).get((today - dt.timedelta(days=i)).isoformat(), 0)} for i in range(13, -1, -1)],
                      "consultancies": cons, "users": top_users, "last_user": uname(e.last_user_id) if e.last_user_id else None,
                      "first_at": _iso(e.first_at), "last_at": _iso(e.last_at), "resolved_at": _iso(e.resolved_at)})
-    return {"health": health, "summary": summary, "jobs": jobs, "events": rows[:300]}
+    return {"health": health, "summary": summary, "jobs": jobs, "formats": formats, "events": rows[:300]}
 
 
 @router.post("/api/platform/monitor/{event_id}/resolve")

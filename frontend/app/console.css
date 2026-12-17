@@ -385,3 +385,7 @@
     padding-left: 16px;
   }
 }
+.pc-ev-row.pc-fmt-row { grid-template-columns: 104px minmax(0, 1fr) 72px; }
+.pc-fmt-list { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 8px; font-size: 13.5px; }
+.pc-fmt-list li { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; }
+.pc-fmt-items { display: block; margin-top: 2px; color: var(--ink-2); font-size: 12.5px; word-break: keep-all; }

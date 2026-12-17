@@ -7,15 +7,19 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
 import PlatformAdmin from "@/components/PlatformAdmin";
 import { formatPhone } from "@/components/Login";
-import { ApiError, consoleApi, type MonitorData, type MonitorEventRow, type MonitorJob, type MonitorKind, type ConsoleAudit, type ConsoleOverview, type ConsoleStatus, type ConsoleSystem, type ConsoleUser } from "@/lib/api";
+import { ApiError, consoleApi, type FormatCheckRow, type FormatLevel, type FormatsData, type MonitorData, type MonitorEventRow, type MonitorJob, type MonitorKind, type ConsoleAudit, type ConsoleOverview, type ConsoleStatus, type ConsoleSystem, type ConsoleUser } from "@/lib/api";
 import { locale, useT } from "@/lib/i18n";
 import "../app/analysis.css";
 import "../app/admin.css";
 import "../app/console.css";
 
-type Tab = "overview" | "monitor" | "consultancies" | "users" | "system" | "audit";
-const TABS: Tab[] = ["overview", "monitor", "consultancies", "users", "system", "audit"];
-const TAB_LABEL: Record<Tab, string> = { overview: "개요", monitor: "상태 감시", consultancies: "컨설팅사", users: "계정", system: "시스템", audit: "변경 기록" };
+type Tab = "overview" | "monitor" | "formats" | "consultancies" | "users" | "system" | "audit";
+const TABS: Tab[] = ["overview", "monitor", "formats", "consultancies", "users", "system", "audit"];
+const TAB_LABEL: Record<Tab, string> = { overview: "개요", monitor: "상태 감시", formats: "엑셀 양식", consultancies: "컨설팅사", users: "계정", system: "시스템", audit: "변경 기록" };
+const LEVEL: Record<FormatLevel, [string, string]> = {
+  ok: ["같음", "s-active"], new: ["첫 기준", "s-temp"], info: ["조금 다름", "s-temp"], warn: ["살펴볼 것", "s-expired"], error: ["읽기 실패", "s-locked"],
+};
+const RESOLUTION: Record<string, string> = { accepted: "새 기준으로 받아들임", fixed: "파서 고침", ignored: "문제 아님", auto: "자동" };
 const KINDS: MonitorKind[] = ["server", "request", "job", "client", "network"];
 const KIND_LABEL: Record<MonitorKind, string> = { server: "서버 오류", request: "요청 형식 오류", job: "작업 오류", client: "화면 오류", network: "연결 실패" };
 const KIND_HELP: Record<MonitorKind, string> = {
@@ -38,7 +42,7 @@ const ACTION_LABEL: Record<string, string> = {
   consultancy_created: "컨설팅사 만듦", consultancy_updated: "컨설팅사 수정", user_created: "계정 만듦", user_updated: "계정 수정",
   user_unlocked: "잠금 풂", staff_created: "직원 계정 만듦", staff_updated: "직원 계정 수정", staff_pin_reset: "직원 비밀번호 초기화",
   pin_reset: "비밀번호 초기화", pin_set: "비밀번호 바꿈", email_set: "아이디 정함", farm_created: "농장 등록", farm_updated: "농장 수정",
-  import_applied: "엑셀 반영", import_reverted: "엑셀 반영 취소", references_recomputed: "비교 기준 다시 계산",
+  import_applied: "엑셀 반영", format_check_resolved: "엑셀 양식 점검 처리", format_rechecked: "엑셀 양식 다시 점검", import_reverted: "엑셀 반영 취소", references_recomputed: "비교 기준 다시 계산",
   alert_settings_updated: "알림 설정 바꿈", biosecurity_logged: "방역 기록", biosecurity_deleted: "방역 기록 지움", birds_shipped: "노계 출하 기록",
   egg_shipped: "계란 출하 기록", dashboard_default_saved: "대시보드 기본값 저장", economics_updated: "농장 단가 바꿈", engine_rule_saved: "규칙 저장",
   engine_rule_deleted: "규칙 지움", farm_info_updated: "농장 정보 수정", farm_vaccine_profile_saved: "농장 백신 설정 저장", flock_placed: "계군 입추",
@@ -106,6 +110,7 @@ export default function PlatformConsole({ token }: { token: string }) {
       </nav>
       {tab === "overview" && <Overview token={token} onOpen={go} />}
       {tab === "monitor" && <Monitor token={token} />}
+      {tab === "formats" && <Formats token={token} />}
       {tab === "consultancies" && (
         <div className="ad-body">
           <PlatformAdmin token={token} embedded />
@@ -174,6 +179,13 @@ function Overview({ token, onOpen }: { token: string; onOpen: (t: Tab) => void }
           <strong>{t(M.health === "problem" ? "확인할 문제가 있습니다" : "살펴볼 오류가 있습니다")}</strong>
           <span>{healthReason(M, t)}</span>
           <span className="pc-alert-go">{t("상태 감시 보기")}</span>
+        </button>
+      )}
+      {M?.formats && M.formats.open > 0 && (
+        <button type="button" className={`pc-alert ${M.formats.errors ? "is-bad" : ""}`} onClick={() => onOpen("formats")}>
+          <strong>{t("엑셀 양식이 달라진 농장이 있습니다")}</strong>
+          <span>{t("살펴볼 점검 {n}건 (읽기 실패 {e}건). 파서를 고치거나 새 기준으로 받아들여 주세요.", { n: M.formats.open, e: M.formats.errors })}</span>
+          <span className="pc-alert-go">{t("엑셀 양식 보기")}</span>
         </button>
       )}
       {attention > 0 && (
@@ -490,6 +502,7 @@ function healthReason(m: MonitorData, t: ReturnType<typeof useT>): string {
   const parts: string[] = [];
   for (const j of m.jobs) if (j.state === "failing" || j.state === "stale") parts.push(t("{job} {state}", { job: t(j.label), state: t(JOB_STATE[j.state][0]) }));
   for (const k of KINDS) if (m.summary[k].today) parts.push(t("오늘 {kind} {n}건", { kind: t(KIND_LABEL[k]), n: m.summary[k].today }));
+  if (m.formats?.open) parts.push(t("엑셀 양식 살펴볼 것 {n}건", { n: m.formats.open }));
   return parts.join(", ");
 }
 
@@ -666,6 +679,166 @@ function Monitor({ token }: { token: string }) {
           )}
         </div>
         <p className="an-muted pc-foot">{t("같은 오류는 한 줄로 묶어 셉니다. 입력값·비밀번호는 저장하지 않으며, 90일 동안 다시 나지 않은 기록은 지웁니다.")}</p>
+      </section>
+    </div>
+  );
+}
+
+function Formats({ token }: { token: string }) {
+  const t = useT();
+  const [show, setShow] = useState<"open" | "all">("open");
+  const [open, setOpen] = useState<number | null>(null);
+  const [busy, setBusy] = useState<number | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const { data, error, reload } = useLoad<FormatsData>(() => consoleApi.formats(token, show), [token, show]);
+  if (error) return <p className="an-error an-pad">{error}</p>;
+  if (!data) return <p className="an-muted an-pad">{t("불러오는 중…")}</p>;
+
+  const act = async (c: FormatCheckRow, what: "accepted" | "fixed" | "ignored" | "reopen" | "recheck") => {
+    setMsg(null);
+    setBusy(c.id);
+    try {
+      if (what === "recheck") {
+        const r = await consoleApi.formatRecheck(token, c.id);
+        setMsg(r.level === "warn" || r.level === "error"
+          ? t("다시 읽었지만 아직 달라 보입니다: {s}", { s: t(LEVEL[r.level][0]) })
+          : t("지금 파서로 다시 읽으니 문제가 없습니다. 해결로 표시했습니다."));
+      } else if (what === "reopen") {
+        await consoleApi.formatReopen(token, c.id);
+        setMsg(t("다시 열었습니다"));
+      } else {
+        await consoleApi.formatResolve(token, c.id, what);
+        setMsg(t(what === "accepted" ? "이 파일의 양식을 새 기준으로 삼았습니다. 다음 업로드부터 이것과 견줍니다." : "처리했습니다"));
+      }
+      setOpen(null);
+      reload();
+    } catch (e) {
+      setMsg(e instanceof ApiError ? e.message : t("처리하지 못했습니다"));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="ad-body pc-grid">
+      <section className={`pc-health is-${data.errors ? "problem" : data.open ? "warning" : "ok"}`} role="status">
+        <strong>{data.open ? t("살펴볼 엑셀 양식 {n}건", { n: data.open }) : t("엑셀 양식이 모두 기준과 같습니다")}</strong>
+        <span>{t("농장 엑셀을 올릴 때마다 지난번 기준 양식과 이름표·시트 모양·읽힌 항목을 견줍니다. 값은 보지 않습니다.")}</span>
+        <button type="button" className="an-mini" onClick={reload}>{t("새로 고침")}</button>
+      </section>
+
+      <section className="an-card pc-wide">
+        <h2 className="pc-h2">{t("농장별 엑셀 양식")}</h2>
+        <div className="an-table-wrap">
+          <table className="ad-table">
+            <thead>
+              <tr>
+                <th>{t("농장")}</th>
+                <th>{t("양식")}</th>
+                <th>{t("마지막 점검")}</th>
+                <th>{t("기준 양식")}</th>
+                <th className="num">{t("살펴볼 것")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.farms.map((f) => (
+                <tr key={f.farm.id} className={f.active ? "" : "is-off"}>
+                  <td>
+                    <span className="strong">{f.farm.name}</span>
+                    {f.consultancy && <div className="an-muted pc-sub">{f.consultancy}</div>}
+                  </td>
+                  <td className="pc-sub">{f.importer.label}</td>
+                  <td>
+                    {f.last ? (
+                      <>
+                        <span className={`ad-badge ${LEVEL[f.last.level][1]}`}>{t(LEVEL[f.last.level][0])}</span>
+                        <div className="an-muted pc-sub">{ago(f.last.at, t)} · {f.last.filename}</div>
+                      </>
+                    ) : <span className="an-muted">{t("아직 없음")}</span>}
+                  </td>
+                  <td>{f.base_at ? fmtDay(f.base_at) : <span className="an-muted">{t("없음 (다음 업로드가 기준)")}</span>}</td>
+                  <td className="num">{f.open ? <strong className="pc-warn">{f.open}</strong> : <span className="an-muted">0</span>}</td>
+                </tr>
+              ))}
+              {!data.farms.length && <tr><td colSpan={5} className="an-muted">{t("엑셀 양식이 지정된 농장이 없습니다")}</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="pc-wide">
+        <div className="ad-toolbar">
+          <div className="pc-seg" role="group" aria-label={t("보기")}>
+            <button type="button" aria-pressed={show === "open"} onClick={() => setShow("open")}>{t("살펴볼 것")}</button>
+            <button type="button" aria-pressed={show === "all"} onClick={() => setShow("all")}>{t("모든 점검")}</button>
+          </div>
+          <span className="an-spacer" />
+          <span className="an-muted">{t("{n}건", { n: data.checks.length })}</span>
+        </div>
+        {msg && <p className="pc-msg" role="status">{msg}</p>}
+        <div className="an-card pc-events">
+          {data.checks.map((c) => {
+            const main = c.findings.filter((f) => f.level === "warn" || f.level === "error");
+            return (
+              <div key={c.id} className={`pc-ev ${open === c.id ? "is-open" : ""} ${c.resolved_at ? "is-done" : ""}`}>
+                <button type="button" className="pc-ev-row pc-fmt-row" aria-expanded={open === c.id} onClick={() => setOpen(open === c.id ? null : c.id)}>
+                  <span className={`ad-badge ${LEVEL[c.level][1]}`}>{t(LEVEL[c.level][0])}</span>
+                  <span className="pc-ev-main">
+                    <span className="pc-ev-title">{c.farm.name} · {c.filename}</span>
+                    <span className="an-muted pc-sub">
+                      {(main.length ? main : c.findings).map((f) => t(f.text)).slice(0, 2).join(" · ") || t("기준과 같습니다")}
+                    </span>
+                  </span>
+                  <span className="pc-when">{ago(c.created_at, t)}</span>
+                </button>
+                {open === c.id && (
+                  <div className="pc-ev-detail">
+                    <dl className="pc-dl">
+                      <dt>{t("농장 · 양식")}</dt><dd>{[c.farm.name, c.consultancy, c.importer.label].filter(Boolean).join(" · ")}</dd>
+                      <dt>{t("올린 때 · 사람")}</dt><dd>{fmtTime(c.created_at)}{c.uploaded_by ? ` · ${c.uploaded_by.name} (${c.uploaded_by.role})` : ` · ${t("서버에서 반영")}`}</dd>
+                      <dt>{t("파일 모양")}</dt>
+                      <dd>{t("시트 {s}개 · 이름표 {l}개 · 계사 {h}개 · 읽은 기록 {r}건 · 항목 {m}개", { s: c.shape.sheets ?? 0, l: c.shape.labels, h: c.shape.houses, r: n(c.shape.rows ?? 0), m: c.shape.metrics })}
+                        {c.shape.first && ` · ${c.shape.first} ~ ${c.shape.last}`}</dd>
+                      <dt>{t("견준 기준")}</dt><dd>{c.base ? `${fmtTime(c.base.created_at)} · ${c.base.filename}` : t("없음 (이 파일이 첫 기준)")}</dd>
+                      {c.resolved_at && <><dt>{t("처리")}</dt><dd>{t(RESOLUTION[c.resolution || ""] || c.resolution || "")} · {fmtTime(c.resolved_at)}</dd></>}
+                    </dl>
+                    <ul className="pc-fmt-list">
+                      {c.findings.map((f, i) => (
+                        <li key={i} className={`is-${f.level}`}>
+                          <span className={`ad-badge ${LEVEL[f.level][1]}`}>{t(LEVEL[f.level][0])}</span>
+                          <span>
+                            {t(f.text)}
+                            {f.items.length > 0 && <span className="pc-fmt-items">{f.items.join(", ")}</span>}
+                          </span>
+                        </li>
+                      ))}
+                      {!c.findings.length && <li className="an-muted">{t("기준과 같습니다")}</li>}
+                    </ul>
+                    {c.error && <pre className="pc-trace">{c.error}</pre>}
+                    <div className="an-actions">
+                      {c.can_recheck && <button type="button" className="ad-btn" disabled={busy === c.id} onClick={() => act(c, "recheck")}>{t("지금 파서로 다시 점검")}</button>}
+                      {c.resolved_at ? (
+                        <button type="button" className="ad-btn" disabled={busy === c.id} onClick={() => act(c, "reopen")}>{t("다시 열기")}</button>
+                      ) : (
+                        <>
+                          <button type="button" className="ad-btn" disabled={busy === c.id} onClick={() => act(c, "ignored")}>{t("문제 아님")}</button>
+                          <button type="button" className="ad-btn" disabled={busy === c.id} onClick={() => act(c, "fixed")}>{t("파서 고침")}</button>
+                          {c.level !== "error" && (
+                            <button type="button" className="ad-btn an-primary" disabled={busy === c.id} onClick={() => act(c, "accepted")}>{t("새 기준으로 받아들이기")}</button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                    <p className="an-muted pc-foot">{t("'새 기준으로 받아들이기'는 바뀐 양식이 맞게 읽힐 때 씁니다. 파서가 놓치는 항목이 있으면 파서를 고친 뒤 '지금 파서로 다시 점검'으로 확인하세요. 다시 점검은 기록을 바꾸지 않습니다.")}</p>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {!data.checks.length && (
+            <p className="an-muted pc-empty">{t(show === "open" ? "살펴볼 양식 변화가 없습니다. 생기면 여기에 모입니다." : "아직 점검 기록이 없습니다")}</p>
+          )}
+        </div>
       </section>
     </div>
   );

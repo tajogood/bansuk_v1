@@ -160,3 +160,16 @@
   white-space: nowrap;
   font-size: 13px;
 }
+.up-format {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--caution) 40%, transparent);
+  background: var(--caution-bg);
+  color: var(--caution);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.up-format ul { margin: 2px 0 0; padding-left: 18px; }
