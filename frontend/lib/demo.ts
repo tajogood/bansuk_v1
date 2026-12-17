@@ -256,10 +256,15 @@ function fixLinks() {
   scan(document);
 }
 
-/** 비밀번호 화면: 맞으면 이 브라우저에서는 다시 묻지 않는다 */
+/** 비밀번호 화면: 맞으면 창(탭)을 닫기 전까지는 다시 묻지 않는다 */
 function gate() {
   const want = process.env.NEXT_PUBLIC_DEMO_PASS_SHA ?? "";
   if (!want) return;
+  try {
+    localStorage.removeItem("demo.ok"); // 예전처럼 영구 저장된 표시는 지운다
+  } catch {
+    /* 없음 */
+  }
   document.addEventListener("submit", async (ev) => {
     const f = ev.target as HTMLFormElement;
     if (f.id !== "demo-gate-form") return;
@@ -276,7 +281,7 @@ function gate() {
     }
     if (hex === want) {
       try {
-        localStorage.setItem("demo.ok", want);
+        sessionStorage.setItem("demo.ok", want);
       } catch {
         /* 없음 */
       }

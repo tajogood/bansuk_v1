@@ -36,7 +36,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {COPYRIGHT && <meta name="copyright" content={COPYRIGHT} />}
         {DEMO_PASS && (
           <>
-            <script dangerouslySetInnerHTML={{ __html: `try{if(localStorage.getItem("demo.ok")===${JSON.stringify(DEMO_PASS)})document.documentElement.classList.add("demo-ok")}catch(e){}` }} />
+            <script dangerouslySetInnerHTML={{ __html: `try{if(sessionStorage.getItem("demo.ok")===${JSON.stringify(DEMO_PASS)})document.documentElement.classList.add("demo-ok")}catch(e){}` }} />
             <style>{`html:not(.demo-ok) body>*:not(#demo-gate){visibility:hidden!important}html.demo-ok #demo-gate{display:none}
 #demo-gate{position:fixed;inset:0;z-index:2147483600;display:grid;place-items:center;padding:24px;background:#0f1d16;color:#e8f1ec;font-family:Pretendard,system-ui,sans-serif}
 #demo-gate form{width:min(380px,100%);display:grid;gap:14px}
