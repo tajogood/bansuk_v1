@@ -13,6 +13,13 @@ EC2 등 Ubuntu 서버에서 (EC2 콘솔의 "연결 → EC2 Instance Connect" 브
 - 상태: `sudo systemctl status farm` · 기록: `sudo -u app /opt/app/server/start.sh logs`
 - 수동 백업: `sudo farm-backup` (매일 03:00 자동, `/opt/app/backups`, 14일 보관)
 
+### 백업 되살리기 참고
+
+매일 백업(`db-*.dump`)에는 컨설팅 원본 사진 표(`ev26_document`)의 내용이 빠져 있다 (크기 때문). 사진은 바뀔 때만 `photos-*.dump` 로 따로 저장된다.
+DB를 되살릴 때는 `db-*.dump` 를 넣은 뒤 가장 최근 `photos-*.dump` 도 넣는다:
+
+    sudo -u postgres pg_restore --no-owner --role=app --data-only -t ev26_document -d farm photos-YYYYMMDD-HHMM.dump
+
 ## 농장 데모 둘러보기
 
 로그인 화면의 '농장 데모 둘러보기'는 실제 DB와 떨어진 데모 DB(`farm_demo`)의 가상 농장을 농장주 화면으로 보여 준다.
