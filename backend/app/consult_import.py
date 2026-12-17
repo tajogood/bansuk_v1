@@ -42,11 +42,18 @@ def run(path: str, apply: bool) -> int:
             db.execute(text("ALTER TABLE ev26_note ADD COLUMN move_note TEXT"))
         made, counts, created = {}, Counter(), Counter()
 
+        mismatched = set()
+
         def farm_for(item, cid):
             if item.get("farm_id"):
+                # 번호와 이름이 둘 다 맞아야 그 농장 (다른 서버에서 번호가 다를 수 있다)
                 f = db.get(Farm, item["farm_id"])
-                if f and f.consultancy_id == cid:
+                if f and f.consultancy_id == cid and f.name == item.get("farm_name", f.name):
                     return f
+                f = db.scalar(select(Farm).where(Farm.consultancy_id == cid, Farm.name == item.get("farm_name")))
+                if f is None:
+                    mismatched.add(f"#{item['farm_id']} {item.get('farm_name')}")
+                return f
             name = (item.get("new_farm") or "").strip()
             if not name:
                 return None
@@ -96,12 +103,15 @@ def run(path: str, apply: bool) -> int:
             n = notes.get(item["note_id"])
             if n is None or item["note_id"] in done:
                 continue
-            f = farm_for(item, n["consultancy_id"]) if item.get("new_farm") else None
+            f = farm_for(item, n["consultancy_id"]) if item.get("new_farm") or item.get("farm_id") else None
             db.execute(text("UPDATE ev26_note SET move_note=:r, farm_id=COALESCE(farm_id, :f), date_hint=COALESCE(date_hint, :d) WHERE note_id=:n"),
                        {"r": " · ".join(item["reasons"]), "f": f.id if f else item.get("farm_id"), "d": item.get("date"), "n": item["note_id"]})
             counts["남김 (" + " · ".join(item["reasons"]) + ")"] += 1
         print("결과:", dict(counts))
         print(f"새로 만든 농장 {sum(created.values())}곳")
+        if mismatched:
+            print("번호·이름이 맞는 농장을 찾지 못함:", ", ".join(sorted(mismatched)))
+            apply = False
         if apply:
             if authors:
                 audit(db, next(iter(authors.values())), "consultation_import", detail={"counts": dict(counts), "farms": len(created)})
