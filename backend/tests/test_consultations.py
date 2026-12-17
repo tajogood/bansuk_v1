@@ -1,3 +1,8 @@
+import os
+
+# 다른 시험과 같은 시험 DB를 쓴다 (app.db 를 먼저 불러오면 그 주소로 굳기 때문)
+os.environ["DATABASE_URL"] = "sqlite:///./test_bansuk.db"
+
 import datetime as dt
 import pytest
 from sqlalchemy.orm import Session
@@ -6,6 +11,14 @@ from fastapi import HTTPException
 from app.db import Base
 from app.models import Consultancy, UserFarm, Farm, House, DailyRecord, User
 from app.routers.consultations import create, change, history, Create, Change, local_today
+from app.security import consultancy_scope
+
+
+@pytest.fixture(autouse=True)
+def _scope():
+    # 라우터 함수를 직접 부르면 컨설팅사 범위가 이 스레드에 남는다 — 시험마다 되돌려 다른 시험에 새지 않게
+    with consultancy_scope(None):
+        yield
 
 
 def test_history():

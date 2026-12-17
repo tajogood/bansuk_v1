@@ -40,7 +40,7 @@ class Create(BaseModel):
     observation: str = Field(min_length=1, max_length=5000)
     action: str = Field(min_length=1, max_length=3000)
     private_note: str = Field(default="", max_length=3000)
-    source_key: str | None = Field(default=None, pattern=r"^yeongho-20261215-\d{4}:\d{4}-\d{3}$")
+    source_key: str | None = Field(default=None, pattern=r"^[a-z0-9]+-\d{8}-\d{4}:\d{4}-\d{3}$")
 
 
 class Change(BaseModel):
@@ -84,7 +84,7 @@ def create(farm_id: int, data: Create, db: Session = Depends(get_db), user: User
         if not h or h.farm_id != farm_id:
             raise HTTPException(422, "이 농장의 계사를 선택하세요")
     cid = user.consultancy_id if staff else None
-    provider = (db.get(Consultancy, cid).name if cid else "반석") if staff else data.provider
+    provider = (db.get(Consultancy, cid).name if cid else "컨설팅사") if staff else data.provider
     if not provider:
         raise HTTPException(422, "방문 업체를 입력하세요")
     v = Visit(**data.model_dump(exclude={"provider"}), provider=provider, farm_id=farm_id,
