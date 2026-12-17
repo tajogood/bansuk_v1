@@ -186,7 +186,16 @@ function fixLinks() {
   scan(document);
 }
 
+function coverOff(): boolean {
+  try {
+    return localStorage.getItem("demo.coverOff") === "1";
+  } catch {
+    return false;
+  }
+}
+
 function banner() {
+  document.documentElement.classList.toggle("demo-cover-off", coverOff());
   if (document.getElementById("demo-bar")) return;
   const bar = document.createElement("div");
   bar.id = "demo-bar";
@@ -195,8 +204,21 @@ function banner() {
   const role = demoRole();
   bar.innerHTML =
     `<span class="demo-tag">데모</span><span class="demo-note">가상 자료로 만든 미리보기입니다. 저장은 되지 않습니다.</span>` +
+    `<button type="button" class="demo-cover" aria-pressed="${!coverOff()}" title="대시보드 카드 위 꼬리표: 지금 농장에서 쓰는 사양관리 엑셀만으로 볼 수 있는 항목(초록), 일부만(노랑), 앱에서 더 입력해야 하는 항목(회색)">엑셀 기준 표시</button>` +
     `<span class="demo-roles">${DEMO_ROLES.map((r) => `<button type="button" data-role="${r.role}" aria-pressed="${r.role === role}">${r.label}</button>`).join("")}</span>`;
   bar.addEventListener("click", (ev) => {
+    const cv = (ev.target as HTMLElement).closest("button.demo-cover") as HTMLButtonElement | null;
+    if (cv) {
+      const off = !coverOff();
+      try {
+        localStorage.setItem("demo.coverOff", off ? "1" : "");
+      } catch {
+        /* 없음 */
+      }
+      document.documentElement.classList.toggle("demo-cover-off", off);
+      cv.setAttribute("aria-pressed", String(!off));
+      return;
+    }
     const b = (ev.target as HTMLElement).closest("button[data-role]") as HTMLButtonElement | null;
     if (b && b.dataset.role && b.dataset.role !== demoRole()) setDemoRole(b.dataset.role);
   });
@@ -209,7 +231,11 @@ function banner() {
 #demo-bar .demo-note{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #demo-bar .demo-roles{display:flex;gap:4px;background:rgba(255,255,255,.08);border-radius:999px;padding:3px}
 #demo-bar button{all:unset;cursor:pointer;padding:5px 11px;border-radius:999px;font-weight:700;font-size:12.5px;color:#cfe0d6}
-#demo-bar button[aria-pressed="true"]{background:#e8f1ec;color:#13241c}
+#demo-bar .demo-roles button[aria-pressed="true"]{background:#e8f1ec;color:#13241c}
+#demo-bar .demo-cover{border:1px solid rgba(255,255,255,.25)}
+#demo-bar .demo-cover[aria-pressed="true"]{background:#2f6b4a;border-color:#2f6b4a;color:#fff}
+#demo-bar .demo-cover::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;
+  background:linear-gradient(90deg,#8fd9a8 0 33%,#f2cf6b 33% 66%,#b7c0c9 66%)}
 #demo-bar button:focus-visible{outline:2px solid #f4c542;outline-offset:1px}
 @media (max-width:720px){#demo-bar .demo-note{display:none}#demo-bar{bottom:calc(76px + env(safe-area-inset-bottom))}}
 @media print{#demo-bar{display:none}}`;

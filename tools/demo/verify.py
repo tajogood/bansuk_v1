@@ -2,6 +2,20 @@
 import asyncio, json, sys
 from urllib.parse import urlparse
 from playwright.async_api import async_playwright
+
+async def scroll(page):
+    try:
+        h = await page.evaluate("() => document.body.scrollHeight")
+        y = 0
+        while y < h:
+            y += 700
+            await page.evaluate(f"window.scrollTo(0, {y})")
+            await page.wait_for_timeout(350)
+            h = await page.evaluate("() => document.body.scrollHeight")
+        await page.wait_for_timeout(1200)
+        await page.evaluate("window.scrollTo(0, 0)")
+    except Exception:
+        pass
 B = "http://localhost:8200/demopage"
 idx = json.load(open("/home/claude/demo_work/demo-data/index.json"))["map"]
 SHOTS = len(sys.argv) > 1
@@ -18,6 +32,7 @@ async def run(p, role, paths):
     for path in paths:
         await page.goto(B + path, wait_until="load")
         await page.wait_for_timeout(2500)
+        await scroll(page)
         m = await page.evaluate("() => window.__demoMiss || []")
         miss |= set(m)
         if SHOTS:

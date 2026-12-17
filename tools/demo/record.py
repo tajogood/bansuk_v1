@@ -3,6 +3,21 @@
 python3 record.py [max_pages_per_role]
 """
 import asyncio
+
+async def scroll(page):
+    try:
+        h = await page.evaluate("() => document.body.scrollHeight")
+        y = 0
+        while y < h:
+            y += 700
+            await page.evaluate(f"window.scrollTo(0, {y})")
+            await page.wait_for_timeout(350)
+            h = await page.evaluate("() => document.body.scrollHeight")
+        await page.wait_for_timeout(1200)
+        await page.evaluate("window.scrollTo(0, 0)")
+    except Exception:
+        pass
+
 import hashlib
 import json
 import os
@@ -83,6 +98,7 @@ async def crawl(p, role, mobile=False, pages_only=None):
         except Exception:
             pass
         await page.wait_for_timeout(2600)
+        await scroll(page)
         # 탭·보기 전환 단추 (저장·삭제 단추는 누르지 않는다)
         for sel in ["[role=tab]:not([aria-selected=true])", ".pc-seg button[aria-pressed=false]"]:
             try:
