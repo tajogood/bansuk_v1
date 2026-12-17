@@ -165,11 +165,33 @@ function fixClock() {
   (window as any).Date = D;
 }
 
+/** 하위 경로가 빠진 내부 주소 ("/exec/?farm=1") */
+function needsBase(h: string | null): h is string {
+  return !!h && h.startsWith("/") && !h.startsWith("//") && !(h === BASE || h.startsWith(BASE + "/"));
+}
+
+/** 누르는 순간 주소를 고친다: 화면이 다 뜨기 전이나 뒤로 가기로 돌아온 직후에 눌러도 하위 경로가 빠지지 않게. */
+function guardClicks() {
+  const onClick = (ev: MouseEvent) => {
+    if (ev.defaultPrevented || (ev.button !== 0 && ev.button !== 1)) return;
+    const a = (ev.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+    if (!a || a.hasAttribute("download")) return;
+    const h = a.getAttribute("href");
+    if (!needsBase(h)) return;
+    ev.preventDefault();
+    const url = withBase(h);
+    if (ev.button === 1 || ev.ctrlKey || ev.metaKey || ev.shiftKey || a.target === "_blank") window.open(url, "_blank");
+    else window.location.assign(url);
+  };
+  document.addEventListener("click", onClick, true);
+  document.addEventListener("auxclick", onClick, true);
+}
+
 function fixLinks() {
   // 화면 코드의 "/records/" 같은 주소를 하위 경로(/demopage/records/)로 바꾼다
   const fix = (a: Element) => {
     const h = a.getAttribute("href");
-    if (h && h.startsWith("/") && !h.startsWith("//") && !(h === BASE || h.startsWith(BASE + "/"))) a.setAttribute("href", withBase(h));
+    if (needsBase(h)) a.setAttribute("href", withBase(h));
   };
   const scan = (root: ParentNode) => root.querySelectorAll?.("a[href^='/']").forEach(fix);
   new MutationObserver((ms) => {
@@ -259,6 +281,12 @@ if (DEMO && typeof window !== "undefined") {
     return real(input, init);
   }) as typeof fetch;
   index(real);
+  guardClicks();
+  // 뒤로 가기로 돌아온 화면(페이지 보관)에서도 주소를 다시 고친다
+  window.addEventListener("pageshow", () => document.querySelectorAll("a[href^='/']").forEach((a) => {
+    const h = a.getAttribute("href");
+    if (needsBase(h)) a.setAttribute("href", withBase(h));
+  }));
   const start = () => {
     fixLinks();
     banner();
