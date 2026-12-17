@@ -76,3 +76,32 @@ def test_http_flow():
     assert client.get(url).json()["visits"][0]["source_key"]==body["source_key"]
     assert client.get("/api/farms/999/consultations").status_code==403
     db.close()
+
+
+def test_office_scope_and_import_queue():
+    from app.routers.consultations import office
+    from sqlalchemy import text
+    engine= create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    db = Session(engine, expire_on_commit=False)
+    db.add_all([Consultancy(id=1,name="반석"),Consultancy(id=2,name="다른 회사")])
+    db.flush()
+    db.add_all([Farm(id=i,name=f"농장{i}",consultancy_id=i) for i in (1,2)])
+    vet=User(name="수의사",role="bansuk_vet",pin_hash="x",consultancy_id=1)
+    other=User(name="다른 수의사",role="admin",pin_hash="x",consultancy_id=2)
+    db.add_all([vet,other]);db.commit()
+    assert office(db,vet)["pending"]==[]
+    with pytest.raises(HTTPException):
+        office(db,User(role="farm_owner"))
+    db.execute(text("create table ev26_note(note_id text,title text,date_hint text,farm_id int,consultancy_id int)"))
+    db.execute(text("create table ev26_document(note_id text,document_id text,transcription text,kind text,status text)"))
+    db.execute(text("insert into ev26_note values ('yeongho-20261215-0010','농장1','2026-11-17',1,1),('bad','잘못된 연결','2026-11-17',2,1)"))
+    db.execute(text("insert into ev26_document values ('yeongho-20261215-0010','0010-002','확인','consult','partial'),('bad','0022-001','미연결','consult','partial')"))
+    assert len(office(db,vet)["pending"])==1
+    assert not office(db,other)["pending"]
+    create(1,Create(advisor="원장",visited=local_today(),issue="other",observation="점검",action="후속 확인",
+                    source_key="yeongho-20261215-0010:0010-002"),db,vet)
+    assert len(office(db,vet)["visits"])==1
+    assert not office(db,vet)["pending"]
+    assert not office(db,other)["visits"]
+    db.close()

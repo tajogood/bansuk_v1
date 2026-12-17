@@ -3,6 +3,7 @@
  * 새 문구를 t("...")로 감싸면 여기에도 넣어야 빌드가 됩니다 (npm run check-i18n).
  */
 export const EN: Record<string, string> = {
+  "컨설팅 관리": "Consultation management",
   // ---------- 공통 ----------
   "반석LTC": "Bansuk LTC",
   "생산 기록": "Production records",

@@ -5,18 +5,19 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select
+from sqlalchemy import inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..audit import audit
 from ..db import get_db
-from ..models import Consultancy, ConsultationVisit as Visit, DailyRecord as Day, House, User
-from ..security import BANSUK_ROLES, current_user, require_farm
+from ..models import Consultancy, ConsultationVisit as Visit, DailyRecord as Day, Farm, House, User
+from ..security import BANSUK_ROLES, accessible_farm_ids, current_user, require_farm
 from ..services.metrics import compute, warnings
 from ..services.vaccines import local_today
 
-router = APIRouter(prefix="/api/farms/{farm_id}/consultations", tags=["consultations"])
+router = APIRouter(tags=["consultations"])
+PATH = "/api/farms/{farm_id}/consultations"
 ISSUES = {"lay_drop": "산란율 하락", "water_l_drop": "급수량 감소",
           "feed_per_bird_g_drop": "사료 섭취 감소", "mortality_spike": "폐사 증가",
           "environment": "환경·시설", "growth": "체중·균일도", "other": "기타"}
@@ -65,7 +66,7 @@ def save(db, v, user, op):
     return {"id": v.id}
 
 
-@router.post("")
+@router.post(PATH)
 def create(farm_id: int, data: Create, db: Session = Depends(get_db), user: User = Depends(current_user)):
     staff, _ = access(db, user, farm_id)
     if user.role == "farm_viewer" or (not staff and (data.private_note or data.source_key)):
@@ -86,7 +87,7 @@ def create(farm_id: int, data: Create, db: Session = Depends(get_db), user: User
     return save(db, v, user, "create")
 
 
-@router.patch("/{visit_id}")
+@router.patch(PATH + "/{visit_id}")
 def change(farm_id: int, visit_id: int, data: Change, db: Session = Depends(get_db),
            user: User = Depends(current_user)):
     staff, q = access(db, user, farm_id)
@@ -125,7 +126,7 @@ def values(row):
             "폐사(만 수당)": m["mortality_per_10k"]}
 
 
-@router.get("")
+@router.get(PATH)
 def history(farm_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
     staff, q = access(db, user, farm_id)
     visits = db.scalars(q.order_by(Visit.visited.desc(), Visit.id.desc())).all()
@@ -178,3 +179,40 @@ def history(farm_id: int, db: Session = Depends(get_db), user: User = Depends(cu
     return dict(staff=staff, writable=user.role!="farm_viewer", advisor=user.name, today=today,
                 houses=[dict(id=h.id,name=h.name) for h in houses.values()], issues=ISSUES,
                 signals=signals, visits=items)
+
+
+@router.get("/api/consultations")
+def office(db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """계약 중인 농장의 자사 기록만 모은다. 이관 원본은 테이블이 있을 때만 조회한다."""
+    if user.role not in BANSUK_ROLES:
+        raise HTTPException(403, "컨설팅사 전용 화면입니다")
+    cid = user.consultancy_id
+    farms = dict(db.execute(select(Farm.id, Farm.name).where(
+        Farm.id.in_(accessible_farm_ids(db, user)), Farm.active.is_(True),
+        Farm.consultancy_id == cid).order_by(Farm.name)).all())
+    rows = db.scalars(select(Visit).where(
+        Visit.farm_id.in_(list(farms)), Visit.consultancy_id == cid,
+        Visit.external.is_(False)).order_by(Visit.visited.desc(), Visit.id.desc()))
+    visits, used = [], set()
+    for v in rows:
+        visits.append(dict(id=v.id, farm_id=v.farm_id, visited=v.visited, advisor=v.advisor,
+                           issue=ISSUES.get(v.issue, v.issue), observation=v.observation,
+                           action=v.action, shared=v.shared, outcome=v.outcome))
+        if v.source_key:
+            used.add(v.source_key)
+    pending = []
+    schema = inspect(db.connection())
+    if cid is not None and schema.has_table("ev26_note") and schema.has_table("ev26_document"):
+        docs = db.execute(text("""
+            SELECT n.note_id,n.title,n.date_hint,n.farm_id,d.document_id,d.transcription
+            FROM ev26_note n JOIN ev26_document d ON d.note_id=n.note_id
+            JOIN farm f ON f.id=n.farm_id AND f.consultancy_id=n.consultancy_id
+            WHERE n.consultancy_id=:cid AND d.kind='consult' AND d.status='partial'
+            ORDER BY n.date_hint DESC, d.document_id
+        """), {"cid":cid}).mappings()
+        for d in docs:
+            key = d["note_id"] + ":" + d["document_id"]
+            if d["farm_id"] in farms and d["transcription"] and key not in used:
+                pending.append(dict(d))
+    return {"farms":[{"id":i,"name":name} for i,name in farms.items()],
+            "visits":visits, "pending":pending}

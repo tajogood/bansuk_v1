@@ -18,25 +18,25 @@ type History = {
   visits: Visit[]; signals: Signal[];
 };
 type Source = { title: string; note_id: string; document_id: string; date_hint: string; transcription: string };
-type Props = { farmId: number; name: string; token: string; role: string };
+type Props = { expanded?: boolean; compose?: boolean; selected?: number; imported?: Source; onSaved?: () => void; farmId: number; name: string; token: string; role: string };
 
 export default function ConsultationPanel(props: Props) {
   if (props.token.startsWith("demo_") || !["farm_owner","farm_manager","farm_viewer","admin","bansuk_staff","bansuk_vet"].includes(props.role)) return null;
   return <Panel key={props.token + props.farmId} {...props}/>;
 }
 
-function Panel({ farmId, name, token }: Props) {
+function Panel({ farmId, name, token, expanded, compose, selected, imported, onSaved }: Props) {
   const path = "/api/farms/" + farmId + "/consultations";
   const [data, setData] = useState<History>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<Partial<Signal>>();
+  const [open, setOpen] = useState(!!expanded);
+  const [draft, setDraft] = useState<Partial<Signal> | undefined>(compose ? {} : undefined);
   const [provider, setProvider] = useState("");
   const [advisor, setAdvisor] = useState("");
   const [query, setQuery] = useState("");
   const [sources, setSources] = useState<Source[]>([]);
-  const [source, setSource] = useState<Source>();
+  const [source, setSource] = useState<Source | undefined>(imported);
   const load = useCallback(async () => {
     try {
       setData(await request<History>(path, {cache:"no-store"}, token));
@@ -64,7 +64,7 @@ function Panel({ farmId, name, token }: Props) {
     try {
       await request(path+(id ? "/"+id : ""), {method:id ? "PATCH":"POST",body:JSON.stringify(body)},token);
       setDraft(undefined); setSource(undefined); setSources([]); setQuery(""); setAdvisor(""); setProvider("");
-      await load();
+      await load(); onSaved?.();
     } catch (e) {setError((e as Error).message);}
     finally { setBusy(false); }
   }
@@ -100,7 +100,8 @@ function Panel({ farmId, name, token }: Props) {
     {open && <>
       {draft && <form className={styles.form} onSubmit={save}>
         <b>{name} · {staff?"내부 초안으로 저장 후 직접 공유":"농장 계정에서만 열람"}</b>
-        {staff && <details><summary>에버노트 부분판독.json에서 한 장 선택</summary>
+        {staff && imported && source && <p>원본 대조 필요 · {source.title} · {source.document_id}</p>}
+        {staff && !imported && <details><summary>에버노트 부분판독.json에서 한 장 선택</summary>
           <input type="file" accept=".json" onChange={async e=>{
             const f=e.target.files?.[0]; setSource(undefined); setSources([]); if(!f)return;
             try {
@@ -138,7 +139,7 @@ function Panel({ farmId, name, token }: Props) {
         <input type="search" placeholder="날짜, 계사, 이슈, 조치 검색" value={query} onChange={e=>setQuery(e.target.value)}/>
       </div>
       {!list.length && <p>표시할 기록이 없습니다.</p>}
-      {list.map(v=><details key={v.id}>
+      {list.map(v=><details key={v.id} open={selected===v.id}>
         <summary>{v.visited}　{v.provider} / {v.advisor}　{house(v.house_id)} · {issues[v.issue]}　{v.external?"농장 등록":v.shared?"공유됨":"내부"} · {v.outcome?"결과 등록":"결과 대기"}</summary>
         <p>{v.observation}</p><p>조치　{v.action}</p>
         {v.signals.length>0 && <p>방문일 경고　{v.signals.map(a=>issues[a]).join(", ")}</p>}

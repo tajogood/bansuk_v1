@@ -1,0 +1,12 @@
+.office h1{margin:0 0 5px;font-size:26px}
+.office :is(button,select,input){font:inherit;color:inherit;cursor:pointer;background:transparent;border:1px solid #80999355;border-radius:9px;padding:10px 14px;max-width:100%}
+.office .new,.tabs button[aria-pressed=true]{background:#11675b;color:white;border-color:#11675b}
+.tools,.tabs{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin:20px 0}
+.tools input{flex:1;min-width:200px;cursor:text}
+.tabs b{margin-left:6px;font-variant-numeric:tabular-nums}
+.list{border-top:1px solid #80999355}
+.list button{display:grid;grid-template-columns:minmax(135px,20%) minmax(0,1fr) auto;align-items:center;gap:20px;width:100%;text-align:left;border:0;border-bottom:1px solid #80999355;border-radius:0;padding:18px 12px;line-height:1.6}
+.list small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.8;font-size:14px}
+.list button:hover{background:#349c8614}
+.list p{text-align:center;padding:42px 12px}
+@media(max-width:720px){.list button{grid-template-columns:1fr;gap:6px}.list button span{min-width:0}.office .new{margin-top:10px}.tabs button{padding:8px}}
