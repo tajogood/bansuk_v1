@@ -256,6 +256,38 @@ function fixLinks() {
   scan(document);
 }
 
+/** 비밀번호 화면: 맞으면 이 브라우저에서는 다시 묻지 않는다 */
+function gate() {
+  const want = process.env.NEXT_PUBLIC_DEMO_PASS_SHA ?? "";
+  if (!want) return;
+  document.addEventListener("submit", async (ev) => {
+    const f = ev.target as HTMLFormElement;
+    if (f.id !== "demo-gate-form") return;
+    ev.preventDefault();
+    const inp = document.getElementById("demo-gate-pass") as HTMLInputElement | null;
+    const err = document.getElementById("demo-gate-err");
+    const v = (inp?.value ?? "").trim();
+    let hex = "";
+    try {
+      const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v));
+      hex = [...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, "0")).join("");
+    } catch {
+      /* 보안 연결이 아니면 계산 못 함 */
+    }
+    if (hex === want) {
+      try {
+        localStorage.setItem("demo.ok", want);
+      } catch {
+        /* 없음 */
+      }
+      document.documentElement.classList.add("demo-ok");
+    } else {
+      if (err) err.textContent = "비밀번호가 맞지 않습니다.";
+      inp?.select();
+    }
+  }, true);
+}
+
 function coverOff(): boolean {
   try {
     return localStorage.getItem("demo.coverOff") === "1";
@@ -329,6 +361,7 @@ if (DEMO && typeof window !== "undefined") {
     return real(input, init);
   }) as typeof fetch;
   index(real);
+  gate();
   guardClicks();
   fixImages(real);
   // 뒤로 가기로 돌아온 화면(페이지 보관)에서도 주소를 다시 고친다
