@@ -235,8 +235,10 @@ stop_server
 say "서버를 시작합니다 (포트 $PORT)"
 (
   cd "$BACK"
-  nohup "$VENV/bin/uvicorn" app.main:app --host 0.0.0.0 --port "$PORT" --proxy-headers \
-    >>"$LOG_FILE" 2>&1 &
+  # 새 세션으로 띄움: 이 창에서 Ctrl+C를 누르거나 창을 닫아도 서버는 멈추지 않음
+  nohup "$VENV/bin/python" -c 'import os, sys; os.setsid(); os.execv(sys.argv[1], sys.argv[1:])' \
+    "$VENV/bin/uvicorn" app.main:app --host 0.0.0.0 --port "$PORT" --proxy-headers \
+    </dev/null >>"$LOG_FILE" 2>&1 &
   echo $! >"$PID_FILE"
 )
 # 맥: 서버가 도는 동안 잠자기 방지 (서버가 멈추면 같이 끝남, 덮개를 닫으면 여전히 잠듦)

@@ -24,7 +24,12 @@ def main(argv: list[str]) -> int:
         print("MAFRA_API_KEY 가 없습니다. backend/.env 에 MAFRA_API_KEY=<키> 를 넣고 서버를 다시 시작하세요.")
         return 2
     with monitor.track("official"), SessionLocal() as db:
-        r = sync(db, days=a.days)
+        def show(d, start, end):
+            n, i = (end - start).days + 1, (d - start).days + 1
+            print(f"  {d:%m-%d} 받는 중 ({i}/{n})", flush=True)
+
+        print("  (서버는 따로 돌고 있어 이 단계에서 창을 닫아도 됩니다)", flush=True)
+        r = sync(db, days=a.days, progress=show)
     print(f"받았습니다: {r['from']} ~ {r['to']} {r['rows']}건 (새로 {r['added']}, 고침 {r['updated']})")
     return 0
 

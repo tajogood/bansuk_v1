@@ -207,7 +207,7 @@ def upsert(db: Session, records: list[dict]) -> tuple[int, int]:
     return added, updated
 
 
-def sync(db: Session, *, days: int | None = None, today: dt.date | None = None, opener=None) -> dict:
+def sync(db: Session, *, days: int | None = None, today: dt.date | None = None, opener=None, progress=None) -> dict:
     """받을 날짜 범위를 정해 하루씩 받는다. days를 주면 오늘부터 그만큼 앞까지."""
     from ..models import OfficialOutbreak
 
@@ -221,6 +221,8 @@ def sync(db: Session, *, days: int | None = None, today: dt.date | None = None, 
     records: list[dict] = []
     d = start
     while d <= today:
+        if progress:
+            progress(d, start, today)
         for r in fetch_day(d, opener=opener):
             rec = to_record(r)
             if rec:
