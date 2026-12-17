@@ -1,3 +1,5 @@
+import { DEMO, demoSession } from "./demo";
+import { go, stripBase } from "@/lib/base";
 import { reportNetwork } from "./monitor";
 import type {
   OpinionGuide,
@@ -74,7 +76,7 @@ import type {
   Widget, EngineRules, RuleChange, RulePreview, VaccineFit, LabPreview, SpreadAntigen } from "./types";
 import { setOrg, storedLang, tr } from "./i18n";
 
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+export const API_URL = DEMO ? "" : process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 const SESSION_KEY = "bansuk.session";
 
 export class ApiError extends Error {
@@ -84,6 +86,7 @@ export class ApiError extends Error {
 }
 
 export function loadSession(): Session | null {
+  if (DEMO) return demoSession() as Session | null;
   try {
     const raw = localStorage.getItem(SESSION_KEY);
     return raw ? (JSON.parse(raw) as Session) : null;
@@ -93,6 +96,7 @@ export function loadSession(): Session | null {
 }
 
 export function saveSession(s: Session | null) {
+  if (DEMO) return; // 데모는 역할 단추로만 바꾼다
   try {
     if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
     else localStorage.removeItem(SESSION_KEY);
@@ -137,8 +141,8 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string):
     }
     // 첫 로그인 단계(새 비밀번호·이메일 등록)가 남았으면 첫 화면으로 보내 그 단계부터 하게 한다
     if (res.status === 403 && (code === "pin_change_required" || code === "email_required") && typeof window !== "undefined"
-        && window.location.pathname !== "/") {
-      window.location.href = "/";
+        && stripBase(window.location.pathname) !== "/") {
+      go("/");
     }
     throw new ApiError(res.status, msg, code);
   }

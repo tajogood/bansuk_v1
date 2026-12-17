@@ -1,4 +1,5 @@
 "use client";
+import { go } from "@/lib/base";
 
 /* 계사 한눈에 (트리맵). 칸 크기 = 사육 수수, 칸 색 = 고른 지표.
    - 범위: 한 농장(동), 그룹(농장 › 동), 반석 전체(그룹 › 농장 › 동, 큰 트리맵)
@@ -137,7 +138,7 @@ export default function HouseTreemap({ token, scope, height, title }: { token: s
   const h = Math.max(220, height - 140);
   const go = (p: unknown) => {
     const d = (p as { data?: { farm_id?: number } }).data;
-    if (!farmScope && d?.farm_id) window.location.href = `/?farm=${d.farm_id}`;
+    if (!farmScope && d?.farm_id) go(`/?farm=${d.farm_id}`);
   };
   const legend = by === "level" ? t("색: 정상 · 관찰 · 주의 · 긴급 · 미입력")
     : by === "lay_change" ? t("색: 빨강일수록 지난주보다 낮고, 초록일수록 높음 (±3%p에서 가장 진함)")

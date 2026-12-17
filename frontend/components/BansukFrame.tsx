@@ -1,4 +1,5 @@
 "use client";
+import { go, stripBase } from "@/lib/base";
 
 /* 반석 계정 데스크탑 틀: 왼쪽 메뉴 + 넓은 본문 + ⌘K 빠른 이동.
    농장주 계정과 로그인 전에는 아무것도 감싸지 않는다 (농장주 입력은 휴대폰 화면). */
@@ -66,7 +67,7 @@ function Palette({ items, farms, onClose }: { items: Item[]; farms: { id: number
     return (s ? all.filter((r) => r.label.toLowerCase().includes(s)) : all).slice(0, 12);
   }, [q, farms, items, t]);
   const go = (href: string) => {
-    window.location.href = href;
+    go(href);
   };
   return (
     <div className="pal-backdrop" onMouseDown={onClose}>
@@ -145,7 +146,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
   useEffect(() => {
     const sync = () => setS(loadSession());
     sync();
-    setPath(window.location.pathname + window.location.search);
+    setPath(stripBase(window.location.pathname) + window.location.search);
     const open = () => setPal(true);
     const key = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -214,7 +215,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
     if (u.pathname.startsWith("/flock-card")) u.pathname = "/";
     u.searchParams.set("farm", String(id));
     u.searchParams.delete("flock");
-    window.location.href = u.pathname + u.search;
+    go(stripBase(u.pathname) + u.search);
   };
   const role = s.user.role;
   const manage = role === "farm_owner" || role === "farm_manager";
@@ -362,7 +363,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
             onClick={() => {
               api.logout(s.token).catch(() => {});
               saveSession(null);
-              window.location.href = "/";
+              go("/");
             }}
           >
             {t("로그아웃")}

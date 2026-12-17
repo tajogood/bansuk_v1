@@ -1,0 +1,243 @@
+/**
+ * 정적 데모 모드 (NEXT_PUBLIC_DEMO=1 로 빌드할 때만 켜짐).
+ *
+ * 서버 없이 GitHub Pages 같은 곳에서 화면을 보여 주려고, 미리 가상 자료 서버에서 받아 둔 응답(public/demo-data)을
+ * fetch 대신 돌려준다. 저장·변경 요청은 막고 안내만 한다. 시계는 자료를 받은 날로 고정한다.
+ * 보통 빌드에서는 아무 일도 하지 않는다.
+ */
+import { BASE, withBase } from "./base";
+
+export const DEMO = process.env.NEXT_PUBLIC_DEMO === "1";
+// 자료를 받은 날·역할별 로그인 정보: demo-data/meta.json (화면이 뜨기 전에 필요해 동기로 읽는다)
+let META: { now?: string; sessions?: Record<string, Record<string, unknown>> } | null = null;
+function meta() {
+  if (META) return META;
+  META = {};
+  if (!DEMO || typeof window === "undefined") return META;
+  try {
+    const x = new XMLHttpRequest();
+    x.open("GET", withBase("/demo-data/meta.json"), false);
+    x.send();
+    if (x.status === 200) META = JSON.parse(x.responseText);
+  } catch {
+    /* 없음 */
+  }
+  return META!;
+}
+const ROLE_KEY = "demo.role";
+const SESSION_KEY = "bansuk.session";
+
+type Entry = { f: string; t: string; s: number };
+type Index = { map: Record<string, Entry> };
+
+export const DEMO_ROLES: { role: string; label: string }[] = [
+  { role: "farm_owner", label: "농장주" },
+  { role: "admin", label: "컨설팅사 대표" },
+  { role: "bansuk_vet", label: "수의사" },
+];
+
+function sessions(): Record<string, Record<string, unknown>> {
+  return meta().sessions ?? {};
+}
+
+export function demoRole(): string {
+  try {
+    const r = localStorage.getItem(ROLE_KEY);
+    if (r && sessions()[r]) return r;
+  } catch {
+    /* 저장소 없음 */
+  }
+  return "farm_owner";
+}
+
+export function demoSession(): Record<string, unknown> | null {
+  return sessions()[demoRole()] ?? null;
+}
+
+export function setDemoRole(role: string) {
+  try {
+    localStorage.setItem(ROLE_KEY, role);
+    localStorage.setItem(SESSION_KEY, JSON.stringify(sessions()[role]));
+  } catch {
+    /* 저장소 없음 */
+  }
+  window.location.href = withBase("/");
+}
+
+// ---------------------------------------------------------------- 응답 찾기
+
+function normQuery(u: URL): string {
+  const ps = [...u.searchParams.entries()].sort(([a, x], [b, y]) => (a === b ? (x < y ? -1 : 1) : a < b ? -1 : 1));
+  return ps.length ? "?" + ps.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join("&") : "";
+}
+
+function hash(s: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(16);
+}
+
+let indexP: Promise<Index> | null = null;
+function index(real: typeof fetch): Promise<Index> {
+  if (!indexP) indexP = real(withBase("/demo-data/index.json")).then((r) => r.json()).catch(() => ({ map: {} }));
+  return indexP;
+}
+
+function bodyText(init?: RequestInit): string {
+  const b = init?.body;
+  return typeof b === "string" ? b : "";
+}
+
+/** 같은 경로의 기록 중 가장 비슷한 쿼리 (날짜 값이 달라도 같은 이름의 값을 많이 맞춘 것). */
+function closest(map: Record<string, Entry>, prefix: string, u: URL): Entry | null {
+  let best: [number, Entry] | null = null;
+  const want = new URLSearchParams(u.search);
+  for (const k of Object.keys(map)) {
+    if (!k.startsWith(prefix)) continue;
+    const rest = k.slice(prefix.length);
+    if (rest && !rest.startsWith("?")) continue;
+    const got = new URLSearchParams(rest.slice(1));
+    let score = 0;
+    want.forEach((v, key) => {
+      if (got.get(key) === v) score += 3;
+      else if (got.has(key)) score += 1;
+    });
+    got.forEach((_, key) => {
+      if (!want.has(key)) score -= 1;
+    });
+    if (!best || score > best[0]) best = [score, map[k]];
+  }
+  return best ? best[1] : null;
+}
+
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+}
+
+async function answer(real: typeof fetch, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  const u = new URL(url, window.location.href);
+  const method = (init?.method ?? (typeof input === "object" && "method" in input ? input.method : "GET")).toUpperCase();
+  if (u.pathname === "/api/monitor/report") return new Response(null, { status: 204 });
+  const { map } = await index(real);
+  const role = demoRole();
+  const path = u.pathname;
+  const tail = method === "GET" ? "" : `#${hash(bodyText(init))}`;
+  const keys = [`${role}|${method} ${path}${normQuery(u)}${tail}`];
+  let e: Entry | null = null;
+  for (const k of keys) if (map[k]) e = map[k];
+  if (!e && method === "GET") {
+    e = closest(map, `${role}|GET ${path}`, u);
+    if (!e) for (const r of DEMO_ROLES) if (!e && r.role !== role) e = map[`${r.role}|GET ${path}${normQuery(u)}`] ?? null;
+  }
+  if (!e) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    ((window as any).__demoMiss ??= []).push(`${role}|${method} ${path}${normQuery(u)}${tail}`);
+    if (method !== "GET") return json(403, { detail: "데모 화면에서는 저장하거나 바꿀 수 없습니다." });
+    return json(404, { detail: "데모에 준비되지 않은 자료입니다." });
+  }
+  const r = await real(withBase(`/demo-data/r/${e.f}`));
+  const buf = await r.arrayBuffer();
+  return new Response(e.s === 204 ? null : buf, { status: e.s, headers: { "content-type": e.t } });
+}
+
+// ---------------------------------------------------------------- 설치
+
+function fixClock() {
+  const fixed = Date.parse(meta().now ?? "");
+  if (!fixed) return;
+  const Real = Date;
+  const delta = fixed - Real.now();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const D: any = function (this: unknown, ...a: unknown[]) {
+    if (!(this instanceof D)) return new Real(Real.now() + delta).toString();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return a.length ? new (Real as any)(...a) : new Real(Real.now() + delta);
+  };
+  D.prototype = Real.prototype;
+  D.now = () => Real.now() + delta;
+  D.parse = Real.parse;
+  D.UTC = Real.UTC;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (window as any).Date = D;
+}
+
+function fixLinks() {
+  // 화면 코드의 "/records/" 같은 주소를 하위 경로(/demopage/records/)로 바꾼다
+  const fix = (a: Element) => {
+    const h = a.getAttribute("href");
+    if (h && h.startsWith("/") && !h.startsWith("//") && !(h === BASE || h.startsWith(BASE + "/"))) a.setAttribute("href", withBase(h));
+  };
+  const scan = (root: ParentNode) => root.querySelectorAll?.("a[href^='/']").forEach(fix);
+  new MutationObserver((ms) => {
+    for (const m of ms) {
+      if (m.type === "attributes" && m.target instanceof Element && m.target.tagName === "A") fix(m.target);
+      m.addedNodes.forEach((n) => {
+        if (n instanceof Element) {
+          if (n.tagName === "A") fix(n);
+          scan(n);
+        }
+      });
+    }
+  }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["href"] });
+  scan(document);
+}
+
+function banner() {
+  if (document.getElementById("demo-bar")) return;
+  const bar = document.createElement("div");
+  bar.id = "demo-bar";
+  bar.setAttribute("role", "region");
+  bar.setAttribute("aria-label", "데모 안내");
+  const role = demoRole();
+  bar.innerHTML =
+    `<span class="demo-tag">데모</span><span class="demo-note">가상 자료로 만든 미리보기입니다. 저장은 되지 않습니다.</span>` +
+    `<span class="demo-roles">${DEMO_ROLES.map((r) => `<button type="button" data-role="${r.role}" aria-pressed="${r.role === role}">${r.label}</button>`).join("")}</span>`;
+  bar.addEventListener("click", (ev) => {
+    const b = (ev.target as HTMLElement).closest("button[data-role]") as HTMLButtonElement | null;
+    if (b && b.dataset.role && b.dataset.role !== demoRole()) setDemoRole(b.dataset.role);
+  });
+  const css = document.createElement("style");
+  css.textContent = `
+#demo-bar{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:2147483000;display:flex;align-items:center;gap:10px;
+  padding:7px 8px 7px 12px;border-radius:999px;background:#13241c;color:#e8f1ec;font:500 13px/1.3 Pretendard,system-ui,sans-serif;
+  box-shadow:0 6px 24px rgba(0,0,0,.28);max-width:calc(100vw - 24px)}
+#demo-bar .demo-tag{background:#f4c542;color:#2b2200;font-weight:800;border-radius:999px;padding:2px 9px;font-size:12px}
+#demo-bar .demo-note{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#demo-bar .demo-roles{display:flex;gap:4px;background:rgba(255,255,255,.08);border-radius:999px;padding:3px}
+#demo-bar button{all:unset;cursor:pointer;padding:5px 11px;border-radius:999px;font-weight:700;font-size:12.5px;color:#cfe0d6}
+#demo-bar button[aria-pressed="true"]{background:#e8f1ec;color:#13241c}
+#demo-bar button:focus-visible{outline:2px solid #f4c542;outline-offset:1px}
+@media (max-width:720px){#demo-bar .demo-note{display:none}#demo-bar{bottom:calc(76px + env(safe-area-inset-bottom))}}
+@media print{#demo-bar{display:none}}`;
+  document.head.appendChild(css);
+  document.body.appendChild(bar);
+}
+
+if (DEMO && typeof window !== "undefined") {
+  fixClock();
+  try {
+    const s = demoSession();
+    if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+  } catch {
+    /* 저장소 없음 */
+  }
+  const real = window.fetch.bind(window);
+  window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const u = new URL(url, window.location.href);
+    if (u.origin === window.location.origin && u.pathname.startsWith("/api/")) return answer(real, input, init);
+    return real(input, init);
+  }) as typeof fetch;
+  index(real);
+  const start = () => {
+    fixLinks();
+    banner();
+  };
+  // 화면이 다 붙은(하이드레이션) 뒤에 손댄다
+  if (document.readyState === "complete") setTimeout(start, 600);
+  else window.addEventListener("load", () => setTimeout(start, 600));
+}

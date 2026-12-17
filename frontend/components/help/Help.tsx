@@ -1,4 +1,5 @@
 "use client";
+import { stripBase } from "@/lib/base";
 
 /* 사용법: 화면 옆에서 열리는 도움말 창, 여는 버튼(PC 메뉴·휴대폰 떠 있는 버튼·? 키), 용어 툴팁(Tip).
    어느 화면에서든 openHelp()나 openHelp("주제 id")로 연다. */
@@ -46,7 +47,7 @@ function markSeen(id: string) {
 export function useCurrentTopic(): HelpTopic | undefined {
   const [loc, setLoc] = useState("");
   useEffect(() => {
-    const upd = () => setLoc(window.location.pathname + window.location.search);
+    const upd = () => setLoc(stripBase(window.location.pathname) + window.location.search);
     upd();
     const id = window.setInterval(upd, 800); // 탭 전환은 history.replaceState라 이벤트가 없다
     window.addEventListener("popstate", upd);

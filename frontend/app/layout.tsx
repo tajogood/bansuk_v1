@@ -5,11 +5,13 @@ import "./help.css";
 import BansukFrame from "@/components/BansukFrame";
 import { HelpCenter, HelpFab } from "@/components/help/Help";
 
+const BASE = (process.env.NEXT_PUBLIC_BASE_PATH ?? "").replace(/\/$/, "");
+
 export const metadata: Metadata = {
-  title: "반석 생산 기록",
+  title: process.env.NEXT_PUBLIC_APP_TITLE ?? "반석 생산 기록",
   description: "농장 일일 생산 기록 입력",
-  manifest: "/manifest.webmanifest",
-  icons: { icon: "/icon.svg", apple: "/icon-192.png" },
+  manifest: `${BASE}/manifest.webmanifest`,
+  icons: { icon: `${BASE}/icon.svg`, apple: `${BASE}/icon-192.png` },
   appleWebApp: { capable: true, title: "생산 기록", statusBarStyle: "default" },
 };
 

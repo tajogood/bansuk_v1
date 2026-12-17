@@ -1,4 +1,5 @@
 "use client";
+import { go } from "@/lib/base";
 
 /* 반석 첫 화면 (데스크탑)
    위: 농장별 산란율 추이(인터랙티브) + 지금 볼 것
@@ -279,7 +280,7 @@ export default function BansukHome({ token }: { token: string }) {
             label={t("농장 위치")}
             highlight={focus}
             onHover={(id) => pinned === null && setHi(id)}
-            onSelect={(id) => (window.location.href = `/?farm=${id}`)}
+            onSelect={(id) => go(`/?farm=${id}`)}
             points={d.farms
               .filter((f) => f.lat !== null && f.lng !== null)
               .map((f) => {
@@ -417,7 +418,7 @@ export default function BansukHome({ token }: { token: string }) {
                   className={focus === f.id ? "is-hi" : ""}
                   onMouseEnter={() => pinned === null && setHi(f.id)}
                   onMouseLeave={() => pinned === null && setHi(null)}
-                  onClick={() => (window.location.href = `/?farm=${f.id}`)}
+                  onClick={() => go(`/?farm=${f.id}`)}
                 >
                   <td>
                     <a href={`/?farm=${f.id}`} className="farm-link" onClick={(e) => e.stopPropagation()}>

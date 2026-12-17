@@ -1,4 +1,5 @@
 "use client";
+import { go } from "@/lib/base";
 
 import { Tip } from "@/components/help/Help";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -465,7 +466,7 @@ function LabView({ session, id }: { session: Session; id: number }) {
               {d.can_issue && !d.order_id && (
                 <button type="button" className="cs-danger" disabled={busy} onClick={async () => {
                   if (!window.confirm(tr("이 검사 결과를 지울까요?"))) return;
-                  await labApi.remove(session.token, d.id).then(() => (window.location.href = "/lab/")).catch((e) => setError(e.message));
+                  await labApi.remove(session.token, d.id).then(() => go("/lab/")).catch((e) => setError(e.message));
                 }}>
                   {t("지우기")}
                 </button>
@@ -692,7 +693,7 @@ function LabEdit({ session, id, caseId, farmId }: { session: Session; id: number
       }
       if (complete) await labApi.complete(session.token, saved.id);
       const o = orderParam();
-      window.location.href = complete && o ? `/desk/?order=${o}` : withO(`/lab/?id=${saved.id}`);
+      go(complete && o ? `/desk/?order=${o}` : withO(`/lab/?id=${saved.id}`));
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);

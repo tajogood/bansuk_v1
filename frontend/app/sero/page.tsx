@@ -1,4 +1,5 @@
 "use client";
+import { withBase } from "@/lib/base";
 
 /* 혈청 패턴: 농장과 상관없이 항원 하나의 항체가가 일령에 따라 어떻게 움직이는지.
    - 일령별 평균 역가군: 검사 하나가 점 하나, 4주 구간의 중앙값 선과 가운데 50% 띠 (보통 이 범위)
@@ -62,7 +63,7 @@ function TestTip({ t }: { t: SeroTest }) {
   );
 }
 
-const open = (sid: number) => window.open(`/lab/?id=${sid}`, "_blank");
+const open = (sid: number) => window.open(withBase(`/lab/?id=${sid}`), "_blank");
 
 /* ── 일령별 평균 역가군 ─────────────────────────────────────────── */
 function AgeScatter({ tests, bins, flagged, top }: { tests: SeroTest[]; bins: Bin[]; flagged: Set<number>; top: number }) {

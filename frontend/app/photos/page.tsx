@@ -1,4 +1,5 @@
 "use client";
+import { go } from "@/lib/base";
 
 import { useCallback, useEffect, useState } from "react";
 import LangToggle from "@/components/LangToggle";
@@ -272,7 +273,7 @@ function Editor({ session, id, queue }: { session: Session; id: number; queue: s
               setSaved(b.status === "done" ? tr("저장했습니다. 다음 사진입니다.") : tr("건너뛰었습니다. 다음 사진입니다."));
               open(next);
             } else {
-              window.location.href = `/photos/?q=${queue}`;
+              go(`/photos/?q=${queue}`);
             }
           } catch (e) {
             setError((e as Error).message);

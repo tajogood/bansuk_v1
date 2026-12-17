@@ -1,4 +1,5 @@
 "use client";
+import { go, withBase } from "@/lib/base";
 
 import PlatformConsole from "@/components/PlatformConsole";
 import { pickFarm } from "@/lib/currentFarm";
@@ -74,7 +75,7 @@ export default function Page() {
         setSession(next);
       }, () => undefined);
     }
-    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+    if ("serviceWorker" in navigator && process.env.NEXT_PUBLIC_DEMO !== "1") navigator.serviceWorker.register(withBase("/sw.js")).catch(() => {});
   }, []);
 
   const showToast = (msg: string) => {
@@ -267,7 +268,7 @@ export default function Page() {
     );
   if (session.user.role === "lab_researcher") {
     // 연구원: 첫 화면은 검사 접수함
-    if (typeof window !== "undefined") window.location.replace("/desk/");
+    go("/desk/", true);
     return null;
   }
   const isBansukUser = ["bansuk_vet", "bansuk_staff", "admin"].includes(session.user.role);

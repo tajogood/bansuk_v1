@@ -1,4 +1,5 @@
 "use client";
+import { go } from "@/lib/base";
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
@@ -132,7 +133,7 @@ export default function NotificationBell({ token }: { token: string }) {
                       if (n.read) return;
                       e.preventDefault();
                       const href = notificationHref(n);
-                      notificationsApi.read(token, n.id).catch(() => {}).finally(() => { window.location.href = href; });
+                      notificationsApi.read(token, n.id).catch(() => {}).finally(() => { go(href); });
                     }}
                   >
                     <span>{notificationText(n.kind, n.data)}</span>

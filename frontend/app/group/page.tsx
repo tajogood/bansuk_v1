@@ -1,4 +1,5 @@
 "use client";
+import { go } from "@/lib/base";
 
 /* 그룹(회사) 현황: 한 회사의 농장들을 한 화면에서 나란히. 사장·본사가 보는 첫 화면. */
 import SimpleBoard from "@/components/dash/SimpleBoard";
@@ -63,7 +64,7 @@ export default function GroupPage() {
   const vsStd = (w: GroupWeek) => w.std_gap ?? null; // 기준이 있는 계군끼리 비교한 차이
   const open = (fid: number, path = "/") => {
     rememberFarm(fid);
-    window.location.href = `${path}?farm=${fid}`;
+    go(`${path}?farm=${fid}`);
   };
 
   return (

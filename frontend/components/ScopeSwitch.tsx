@@ -1,4 +1,5 @@
 "use client";
+import { go } from "@/lib/base";
 
 /* 제목 옆 전환: [전체 농장] ↔ [농장 하나]. 농장을 고르면 그 농장 현황으로, '전체 농장'을 누르면 전체 현황으로. */
 import { useT } from "@/lib/i18n";
@@ -24,7 +25,7 @@ export default function ScopeSwitch({ farms, current }: { farms: { id: number; n
           value={current ?? ""}
           aria-label={t("농장 선택")}
           onChange={(e) => {
-            if (e.target.value) window.location.href = `/?farm=${e.target.value}`;
+            if (e.target.value) go(`/?farm=${e.target.value}`);
           }}
         >
           {current === null && <option value="">{t("농장 선택")}</option>}
