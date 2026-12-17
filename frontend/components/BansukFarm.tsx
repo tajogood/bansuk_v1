@@ -12,6 +12,7 @@ import Dashboard from "./Dashboard";
 import HomeCases from "./HomeCases";
 import UpcomingVaccinations from "./UpcomingVaccinations";
 import HouseSignalMap from "./HouseSignalMap";
+import ConsultationPanel from "./ConsultationPanel";
 import LineChart from "./viz/LineChart";
 import { rolling7Padded } from "@/lib/rolling";
 import SmoothToggle, { useSmooth } from "./viz/SmoothToggle";
@@ -335,6 +336,7 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk", embed
     return (
       <div className="bh bf is-embedded">
         {stale && <p className="bf-stale">{t("마지막 기록이 {d}이라 그날 기준으로 보여 줍니다", { d: asOf! })}</p>}
+      <ConsultationPanel key={farmId} farmId={farmId} token={token} name={name} role={myRole} />
         <Board board="farm_ops" scope={`farm:${farmId}`} token={token} farmId={farmId} catalog={cat} sections={sections} builtin={builtin} />
       </div>
     );
@@ -374,6 +376,7 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk", embed
         </div>
       </header>
 
+      <ConsultationPanel key={farmId} farmId={farmId} token={token} name={name} role={myRole} />
       <Board board="farm_ops" scope={`farm:${farmId}`} token={token} farmId={farmId} catalog={cat} sections={sections} builtin={builtin} />
     </div>
   );

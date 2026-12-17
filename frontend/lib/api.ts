@@ -111,7 +111,7 @@ export function saveSession(s: Session | null) {
 
 const OFFLINE = () => tr("서버에 연결할 수 없습니다. 서버가 켜져 있는지, 같은 네트워크인지 확인한 뒤 새로고침해 주세요");
 
-async function request<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
+export async function request<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${API_URL}${path}`, {

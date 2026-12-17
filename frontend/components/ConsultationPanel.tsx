@@ -1,0 +1,162 @@
+"use client";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { request } from "@/lib/api";
+import styles from "./ConsultationPanel.module.css";
+
+type Metrics = Record<string, number | null>;
+type Visit = {
+  id: number; provider: string; advisor: string; house_id: number | null; visited: string;
+  observation: string; action: string; outcome: string | null; followed: string | null;
+  issue: string; private_note?: string; source_key?: string; shared: boolean; external: boolean;
+  at: Metrics; later: Metrics; signals: string[];
+};
+type Signal = { house_id: number; date: string; code: string; message: string; metrics: Metrics;
+  matches: { id: number; reason: string[] }[] };
+type History = {
+  staff: boolean; writable: boolean; advisor: string; today: string;
+  houses: { id: number; name: string }[]; issues: Record<string,string>;
+  visits: Visit[]; signals: Signal[];
+};
+type Source = { title: string; note_id: string; document_id: string; date_hint: string; transcription: string };
+type Props = { farmId: number; name: string; token: string; role: string };
+
+export default function ConsultationPanel(props: Props) {
+  if (props.token.startsWith("demo_") || !["farm_owner","farm_manager","farm_viewer","admin","bansuk_staff","bansuk_vet"].includes(props.role)) return null;
+  return <Panel key={props.token + props.farmId} {...props}/>;
+}
+
+function Panel({ farmId, name, token }: Props) {
+  const path = "/api/farms/" + farmId + "/consultations";
+  const [data, setData] = useState<History>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<Partial<Signal>>();
+  const [provider, setProvider] = useState("");
+  const [advisor, setAdvisor] = useState("");
+  const [query, setQuery] = useState("");
+  const [sources, setSources] = useState<Source[]>([]);
+  const [source, setSource] = useState<Source>();
+  const load = useCallback(async () => {
+    try {
+      setData(await request<History>(path, {cache:"no-store"}, token));
+      setError("");
+    } catch (err) { setError((err as Error).message); }
+  }, [path, token]);
+  useEffect(() => {
+    load();
+    const refresh = () => { if (document.visibilityState === "visible") load(); };
+    window.addEventListener("focus",refresh);
+    const timer = setInterval(refresh, 120000);
+    return () => { window.removeEventListener("focus",refresh); clearInterval(timer); };
+  }, [load]);
+  if (!data) return error ? <p role="alert">컨설팅 이력 · {error} <button onClick={load}>다시 조회</button></p> : null;
+  const { visits, houses, staff, issues, writable } = data;
+  const house = (id: number|null) => id == null ? "농장 전체" : houses.find(h=>h.id===id)?.name || "이전 계사";
+  const list = visits.filter(v=>(!provider || v.provider===provider) && (!advisor || v.advisor===advisor)
+    && [v.visited,house(v.house_id),v.observation,v.action,v.outcome,issues[v.issue],v.private_note].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+  function start(s:Partial<Signal>) {
+    setDraft(s); setSource(undefined); setSources([]); setOpen(true); setError("");
+  }
+  async function submit(body: object, id?: number) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await request(path+(id ? "/"+id : ""), {method:id ? "PATCH":"POST",body:JSON.stringify(body)},token);
+      setDraft(undefined); setSource(undefined); setSources([]); setQuery(""); setAdvisor(""); setProvider("");
+      await load();
+    } catch (e) {setError((e as Error).message);}
+    finally { setBusy(false); }
+  }
+  function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    submit({...Object.fromEntries(f),house_id:Number(f.get("house_id"))||null,
+      source_key:source ? source.note_id+":"+source.document_id : null});
+  }
+  const matchCount = data.signals.filter(s=>s.matches.length).length;
+  return <section className={styles.panel}>
+    <div className={styles.bar}>
+      <strong>컨설팅 이력 · {visits.length}건</strong>
+      <span>{matchCount ? "현재 경고와 관련된 이력 있음" : "최근 3일 이내 최신 일보 기준"}</span>
+      <button onClick={()=>setOpen(!open)} aria-expanded={open}>{open?"접기":"이력 보기"}</button>
+      {writable && <button className={styles.primary} onClick={()=>start({})}>{staff?"방문 기록 작성":"받은 상담 기록"}</button>}
+    </div>
+    {error && <p role="alert">{error}</p>}
+    {data.signals.map(s=><div className={styles.signal} key={s.house_id+s.code}>
+      <b>{house(s.house_id)} · {s.date}</b>　{s.message}
+      {writable && <button onClick={()=>start(s)}>이 이슈 기록</button>}
+      {!s.matches.length && <small>유사 이력이 없습니다.</small>}
+      {s.matches.map((m,i)=>{
+        const v=visits.find(x=>x.id===m.id)!;
+        return <details key={v.id} open={i===0}>
+          <summary>{v.visited} · {v.provider} / {v.advisor} · {house(v.house_id)} — {m.reason.join(" · ")}</summary>
+          <p>당시 상황　{v.observation}</p><p>당시 조치　{v.action}</p>
+          <p>후속 결과　{v.outcome||"미확인"}</p>
+          <Comparison v={v} current={s.metrics}/>
+        </details>;
+      })}
+    </div>)}
+    {open && <>
+      {draft && <form className={styles.form} onSubmit={save}>
+        <b>{name} · {staff?"내부 초안으로 저장 후 직접 공유":"농장 계정에서만 열람"}</b>
+        {staff && <details><summary>에버노트 부분판독.json에서 한 장 선택</summary>
+          <input type="file" accept=".json" onChange={async e=>{
+            const f=e.target.files?.[0]; setSource(undefined); setSources([]); if(!f)return;
+            try {
+              const rows=JSON.parse(await f.text());
+              if(!Array.isArray(rows)||!rows.every(x=>x?.status==="partial" && typeof x.transcription==="string" && x.document_id && x.note_id))throw Error();
+              setSources(rows); setError("");
+            } catch {setError("부분판독.json을 선택해 주세요.");}
+          }}/>
+          <select aria-label="원본 노트" value={source?.document_id||""} onChange={e=>setSource(sources.find(x=>x.document_id===e.target.value))}>
+            <option value="">직접 작성</option>
+            {sources.map(x=><option key={x.document_id} value={x.document_id}>{x.title} · {x.document_id}</option>)}
+          </select>
+          {source && <p>{source.transcription}</p>}
+        </details>}
+        <div key={source?.document_id||JSON.stringify(draft)}>
+          <div className={styles.bar}>
+            <label>방문일 <input required type="date" name="visited" max={data.today} defaultValue={source?.date_hint||draft.date||data.today}/></label>
+            {!staff && <input name="provider" required placeholder="업체명" maxLength={100}/>}
+            <input name="advisor" required placeholder="수의사 또는 담당자" defaultValue={staff&&!source?data.advisor:""} maxLength={100}/>
+            <select aria-label="계사" name="house_id" defaultValue={draft.house_id||""}><option value="">농장 전체</option>{houses.map(h=><option key={h.id} value={h.id}>{h.name}</option>)}</select>
+            <select aria-label="이슈" name="issue" defaultValue={draft.code||"other"}>{Object.entries(issues).map(([k,v])=><option value={k} key={k}>{v}</option>)}</select>
+          </div>
+          <textarea name="observation" required placeholder="관찰한 상황과 판단 근거" defaultValue={source?.transcription||draft.message||""}/>
+          <textarea name="action" required placeholder="권고 또는 실시한 조치와 후속 확인 사항"/>
+          {staff && <textarea name="private_note" placeholder="컨설팅사 내부 메모 · 농장 비공개"/>}
+          {source && <label><input type="checkbox" required/> 원본과 농장, 방문일, 판독 내용을 대조했습니다.</label>}
+        </div>
+        <button disabled={busy} className={styles.primary}>저장</button> <button type="button" onClick={()=>setDraft(undefined)}>취소</button>
+      </form>}
+      <div className={styles.bar}>
+        <select aria-label="업체" value={provider} onChange={e=>{setProvider(e.target.value);setAdvisor("");}}><option value="">전체 업체</option>
+          {Array.from(new Set(visits.map(v=>v.provider))).map(x=><option key={x}>{x}</option>)}</select>
+        <select aria-label="담당자" value={advisor} onChange={e=>setAdvisor(e.target.value)}><option value="">전체 담당자</option>
+          {Array.from(new Set(visits.filter(v=>!provider||v.provider===provider).map(v=>v.advisor))).map(x=><option key={x}>{x}</option>)}</select>
+        <input type="search" placeholder="날짜, 계사, 이슈, 조치 검색" value={query} onChange={e=>setQuery(e.target.value)}/>
+      </div>
+      {!list.length && <p>표시할 기록이 없습니다.</p>}
+      {list.map(v=><details key={v.id}>
+        <summary>{v.visited}　{v.provider} / {v.advisor}　{house(v.house_id)} · {issues[v.issue]}　{v.external?"농장 등록":v.shared?"공유됨":"내부"} · {v.outcome?"결과 등록":"결과 대기"}</summary>
+        <p>{v.observation}</p><p>조치　{v.action}</p>
+        {v.signals.length>0 && <p>방문일 경고　{v.signals.map(a=>issues[a]).join(", ")}</p>}
+        <Comparison v={v}/>
+        {v.source_key && <small>출처 {v.source_key}</small>}
+        {staff && v.private_note && <p>내부 메모　{v.private_note}</p>}
+        {staff && !v.shared && <button disabled={busy} onClick={()=>confirm("내부 메모와 원본 번호를 제외한 기록 및 후속 결과가 농장에 계속 남습니다. 공유할까요?")&&submit({op:"share"},v.id)}>농장에 공유</button>}
+        {v.outcome ? <p>{v.followed} · 후속 결과　{v.outcome}</p> : writable && <form onSubmit={e=>{e.preventDefault();submit({op:"follow",outcome:new FormData(e.currentTarget).get("result")},v.id);}}>
+          <input name="result" required placeholder={v.external?"농장 보관용 결과":"농장과 공유할 조치 결과"}/><button disabled={busy}>결과 확정</button></form>}
+      </details>)}
+    </>}
+  </section>;
+}
+
+function Comparison({v,current}:{v:Visit;current?:Metrics}) {
+  const keys=Object.keys(v.at);
+  if(!keys.length)return <small>해당 계사 방문일의 일보가 연결되지 않았습니다.</small>;
+  return <div className={styles.compare}><table><thead><tr><th>지표</th><th>방문일</th><th>7일 뒤</th>{current&&<th>이번 경고일</th>}</tr></thead>
+    <tbody>{keys.map(k=><tr key={k}><td>{k}</td><td>{v.at[k]??"—"}</td><td>{v.later[k]??"—"}</td>{current&&<td>{current[k]??"—"}</td>}</tr>)}</tbody></table>
+    <small>7일 뒤 수치는 동일 계군이 확인될 때만 표시합니다. 변화만으로 조치 효과를 판단할 수 없습니다.</small></div>;
+}

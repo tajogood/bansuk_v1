@@ -1453,3 +1453,27 @@ from sqlalchemy import event, select  # noqa: E402
 def _lab_submission_cid(_mapper, conn, target: LabSubmission) -> None:
     if target.consultancy_id is None and target.farm_id is not None:
         target.consultancy_id = conn.execute(select(Farm.consultancy_id).where(Farm.id == target.farm_id)).scalar()
+
+
+class ConsultationVisit(Base):
+    """방문 당시 소속과 공유 이력을 보존한다. farm_id로 소유 농장을 고정한다."""
+    __tablename__ = "consultation_visit"
+    __table_args__ = (UniqueConstraint("farm_id", "source_key", name="uq_visit_source"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farm.id"), index=True)
+    house_id: Mapped[int | None] = mapped_column(ForeignKey("house.id"))
+    consultancy_id: Mapped[int | None] = mapped_column(ForeignKey("consultancy.id"))
+    author_id: Mapped[int] = mapped_column(ForeignKey("app_user.id"))
+    provider: Mapped[str] = mapped_column(String(100))
+    advisor: Mapped[str] = mapped_column(String(100))
+    visited: Mapped[dt.date] = mapped_column(Date)
+    issue: Mapped[str] = mapped_column(String(50))
+    observation: Mapped[str] = mapped_column(Text)
+    action: Mapped[str] = mapped_column(Text)
+    private_note: Mapped[str] = mapped_column(Text)
+    source_key: Mapped[str | None] = mapped_column(String(120))
+    shared: Mapped[bool] = mapped_column(Boolean, default=False)
+    external: Mapped[bool] = mapped_column(Boolean, default=False)
+    outcome: Mapped[str | None] = mapped_column(Text)
+    followed: Mapped[dt.date | None] = mapped_column(Date)
