@@ -13,6 +13,15 @@ EC2 등 Ubuntu 서버에서 (EC2 콘솔의 "연결 → EC2 Instance Connect" 브
 - 상태: `sudo systemctl status farm` · 기록: `sudo -u app /opt/app/server/start.sh logs`
 - 수동 백업: `sudo farm-backup` (매일 03:00 자동, `/opt/app/backups`, 14일 보관)
 
+## 농장 데모 둘러보기
+
+로그인 화면의 '농장 데모 둘러보기'는 실제 DB와 떨어진 데모 DB(`farm_demo`)의 가상 농장을 농장주 화면으로 보여 준다.
+데모 요청은 데모 DB와 데모 파일 폴더만 쓰고, 저장하는 요청은 막는다. 데모 자료는 서버를 다시 띄울 때와 매일 새벽 3시 40분에 오늘 날짜로 새로 만든다.
+
+    sudo bash deploy/demo-setup.sh && sudo systemctl restart farm
+
+`DEMO_DATABASE_URL` 이 없으면(맥 등) 버튼이 나오지 않는다.
+
 ## 도메인·HTTPS
 도메인의 A 레코드를 서버 IP로 맞춘 뒤 `/etc/caddy/Caddyfile` 의 `:80` 을 도메인으로 바꾸고 `sudo systemctl reload caddy`.
 

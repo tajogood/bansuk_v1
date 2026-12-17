@@ -127,6 +127,8 @@ say "매일 새벽 3시 백업 (14일 보관)"
 install -m 755 "$APP_DIR/deploy/backup.sh" /usr/local/bin/farm-backup
 echo "0 3 * * * root /usr/local/bin/farm-backup >> /var/log/farm-backup.log 2>&1" > /etc/cron.d/farm-backup
 
+bash "$APP_DIR/deploy/demo-setup.sh" >/dev/null && systemctl restart farm || true
+
 IP="$(curl -fsS --max-time 3 https://checkip.amazonaws.com 2>/dev/null || hostname -I | awk '{print $1}')"
 say "끝났습니다"
 echo "  주소: http://$IP"

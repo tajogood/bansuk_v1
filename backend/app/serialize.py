@@ -43,14 +43,17 @@ def config_dict(farm: Farm) -> dict:
     }
 
 
-_names: dict[int, str] = {}
+_names: dict[tuple[bool, int], str] = {}  # (데모 DB인지, 사용자 번호) — 데모와 실제 DB의 번호가 겹칠 수 있다
 
 
 def _user_name(r: DailyRecord) -> str | None:
     """마지막으로 입력·수정한 사람 이름 (엑셀 올리기는 올린 사람)."""
     if not r.entered_by:
         return None
-    if r.entered_by not in _names:
+    from .demo_mode import is_demo
+
+    k = (is_demo(), r.entered_by)
+    if k not in _names:
         from sqlalchemy.orm import object_session
 
         from .models import User
@@ -59,5 +62,5 @@ def _user_name(r: DailyRecord) -> str | None:
         u = sess.get(User, r.entered_by) if sess else None
         if not u:
             return None
-        _names[r.entered_by] = u.name
-    return _names[r.entered_by]
+        _names[k] = u.name
+    return _names[k]

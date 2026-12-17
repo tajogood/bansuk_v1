@@ -28,7 +28,9 @@ def summary(user: User = Depends(current_user), db: Session = Depends(get_db)):
     _need(user)
     cid = current_cid()
     out = library.summary(db, cid)
-    key = (cid, out["total"], out["excluded"])
+    from ..demo_mode import is_demo
+
+    key = (is_demo(), cid, out["total"], out["excluded"])
     hit = _EVAL.get(key)
     if not hit or time.time() - hit[0] > 3600:
         r = evaluate.run(db, cid)

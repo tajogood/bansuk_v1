@@ -136,9 +136,10 @@ def benchmark(db: Session, today: dt.date, window: int = 28, farm_ids: list[int]
         why = []
         if r.get("quartile") == 4 and n >= 4:
             why.append(f"산란율 기준 대비 {r['lay_dev']:+.1f}%p (하위 25%)")
-        if off("mort_trend", r.get("mort_trend"), False):
+        # 늘었을 때만(줄어든 것을 '증가'로 적지 않게), 산란은 나빠졌을 때만
+        if (r.get("mort_trend") or 0) > 0 and off("mort_trend", r.get("mort_trend"), False):
             why.append(f"주간 폐사율 {r['mort_trend']:+.2f}%p 증가 (다른 농장보다 큼)")
-        if off("lay_dev_trend", r.get("lay_dev_trend"), True):
+        if (r.get("lay_dev_trend") or 0) < 0 and off("lay_dev_trend", r.get("lay_dev_trend"), True):
             why.append(f"기준 대비 산란 {r['lay_dev_trend']:+.1f}%p 악화 (다른 농장보다 큼)")
         if off("mort_week", r.get("mort_week"), False):
             why.append(f"주간 폐사율 {r['mort_week']:.2f}% (다른 농장보다 높음)")

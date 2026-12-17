@@ -18,21 +18,7 @@ import { useT } from "@/lib/i18n";
 import { GradesWidget, HousesWidget, KpiWidget, TextsWidget, TrendWidget, WeeklyWidget } from "./widgets";
 import FlowWidget from "./FlowWidget";
 import HouseTreemap from "./HouseTreemap";
-import { DEMO } from "@/lib/demo";
-import { COVER_LABEL, coverOf } from "@/lib/demoCoverage";
 import "./board.css";
-
-/** 데모 전용: 이 카드를 실제 농장 사양관리 엑셀만으로 볼 수 있는지 */
-function DemoCover({ board, it }: { board: string; it: DashItem }) {
-  const c = coverOf(board, it);
-  if (!c) return null;
-  return (
-    <span className={`dw-cover is-${c.level}`} title={c.note} tabIndex={0} aria-label={`${COVER_LABEL[c.level]}: ${c.note}`}>
-      {COVER_LABEL[c.level]}
-      <span className="dw-cover-tip" role="tooltip">{c.note}</span>
-    </span>
-  );
-}
 
 export type Section = { title: string; render: () => ReactNode; w?: number; h?: number; minW?: number };
 export type BuiltIn = (cat: MetricCatalog | null) => DashItem[];
@@ -274,14 +260,12 @@ export default function Board({ board, scope, token, farmId, sections, builtin, 
                 <div key={g[0].i} className="dboard-kpis">
                   {g.map((it) => (
                     <div key={it.i} className={`dw dwt-${it.type} is-auto`}>
-                      {DEMO && <DemoCover board={board} it={it} />}
                       <div className="dw-body is-free">{render(it, toPx(it.h))}</div>
                     </div>
                   ))}
                 </div>
               ) : (
                 <div key={g[0].i} className={`dw dwt-${g[0].type} is-auto`}>
-                  {DEMO && <DemoCover board={board} it={g[0]} />}
                   <div className="dw-body is-free">{render(g[0], toPx(g[0].h))}</div>
                 </div>
               ),
@@ -328,7 +312,6 @@ export default function Board({ board, scope, token, farmId, sections, builtin, 
                     <button type="button" className="dw-x" onMouseDown={(e) => e.stopPropagation()} onClick={() => remove(it.i)} aria-label={t("{x} 빼기", { x: titleOf(it) })}>×</button>
                   </div>
                 )}
-                {DEMO && !editing && <DemoCover board={board} it={it} />}
                 <div className="dw-body" ref={(el) => { bodies.current[it.i] = el; }}>
                   <div className="dw-inner">{render(it, toPx(it.h))}</div>
                 </div>

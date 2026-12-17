@@ -51,13 +51,17 @@ def save_image(cid: int, which: str, data: bytes) -> str:
 
 
 def _sig(cid: int, which: str, key: str, exp: int) -> str:
-    return hmac.new(_keys()[1], f"lh:{cid}:{which}:{key}:{exp}".encode(), hashlib.sha256).hexdigest()[:32]
+    from .demo_mode import sig_tag
+
+    return hmac.new(_keys()[1], f"{sig_tag()}lh:{cid}:{which}:{key}:{exp}".encode(), hashlib.sha256).hexdigest()[:32]
 
 
 def signed_url(cid: int, which: str, key: str) -> str:
     # 한 시간 단위로 같은 주소 (브라우저가 다시 받지 않게), 그림을 바꾸면 key가 바뀐다
     exp = (int(time.time()) // 3600 + 2) * 3600
-    return f"/api/lab/letterhead/file/{cid}/{which}?exp={exp}&sig={_sig(cid, which, key, exp)}"
+    from .demo_mode import url_suffix
+
+    return f"/api/lab/letterhead/file/{cid}/{which}?exp={exp}&sig={_sig(cid, which, key, exp)}{url_suffix()}"
 
 
 def check_sig(cid: int, which: str, key: str, exp: int, sig: str) -> bool:

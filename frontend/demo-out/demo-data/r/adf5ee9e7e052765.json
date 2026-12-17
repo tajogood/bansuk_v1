@@ -1,0 +1,1 @@
+{"user": {"id": 3, "name": "박햇살 농장주", "role": "farm_owner", "role_label": "농장주", "must_change_pin": false, "pin_rule": {"kind": "digits6", "rule": "숫자 6자리"}, "email": "owner@demo.test", "needs_email": false}, "farms": [{"id": 1, "name": "햇살농장", "region": "충북", "group": null}], "consultancy": {"id": 1, "name": "그린필드"}}

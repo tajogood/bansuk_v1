@@ -21,14 +21,13 @@ import "../cases.css";
 import "../lab.css";
 import NeedLogin from "@/components/NeedLogin";
 
-// 입력·소견 작성·발행용 도구는 직원 화면 전용: 농장주 전용 데모 빌드에서는 넣지 않는다
-const Nothing = () => null;
-const ElisaEditor = process.env.NEXT_PUBLIC_DEMO === "1" ? Nothing : dynamic(() => import("@/components/lab/Editors").then((m) => m.ElisaEditor));
-const PcrEditor = process.env.NEXT_PUBLIC_DEMO === "1" ? Nothing : dynamic(() => import("@/components/lab/Editors").then((m) => m.PcrEditor));
-const ImageManager = process.env.NEXT_PUBLIC_DEMO === "1" ? Nothing : dynamic(() => import("@/components/lab/ImageManager"));
-const ImportDialog = process.env.NEXT_PUBLIC_DEMO === "1" ? Nothing : dynamic(() => import("@/components/lab/ImportDialog"));
-const EpiPanel = process.env.NEXT_PUBLIC_DEMO === "1" ? Nothing : dynamic(() => import("@/components/lab/EpiPanel"));
-const OpinionDesk = process.env.NEXT_PUBLIC_DEMO === "1" ? Nothing : dynamic(() => import("@/components/lab/OpinionDesk"));
+// 입력·소견 작성·발행용 도구는 필요할 때만 불러온다
+const ElisaEditor = dynamic(() => import("@/components/lab/Editors").then((m) => m.ElisaEditor));
+const PcrEditor = dynamic(() => import("@/components/lab/Editors").then((m) => m.PcrEditor));
+const ImageManager = dynamic(() => import("@/components/lab/ImageManager"));
+const ImportDialog = dynamic(() => import("@/components/lab/ImportDialog"));
+const EpiPanel = dynamic(() => import("@/components/lab/EpiPanel"));
+const OpinionDesk = dynamic(() => import("@/components/lab/OpinionDesk"));
 
 const BANSUK = new Set(["bansuk_vet", "bansuk_staff", "admin"]);
 const STAFF = new Set([...BANSUK, "lab_researcher"]);

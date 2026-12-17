@@ -341,13 +341,16 @@ def model(db: Session, cid) -> Model:
     n, mx = db.query(func.count(LabOpinionCase.id), func.max(LabOpinionCase.id)).filter(
         LabOpinionCase.consultancy_id == cid, LabOpinionCase.kind == "serology").one()
     ex = [r.text for r in db.query(OpinionExclude).filter(OpinionExclude.consultancy_id == cid, OpinionExclude.kind == "phrase")]
+    from ..demo_mode import is_demo
+
+    ck = (is_demo(), cid)  # 데모 DB와 실제 DB의 컨설팅사 번호가 겹칠 수 있다
     key = (cid, n, mx, len(ex))
-    hit = _CACHE.get(cid)
+    hit = _CACHE.get(ck)
     if hit and hit[0] == key and time.time() - hit[1] < 3600:
         return hit[2]
     cases = db.query(LabOpinionCase).filter(LabOpinionCase.consultancy_id == cid, LabOpinionCase.kind == "serology").all()
     m = Model([c for c in cases if c.features], ex)
-    _CACHE[cid] = (key, time.time(), m)
+    _CACHE[ck] = (key, time.time(), m)
     return m
 
 

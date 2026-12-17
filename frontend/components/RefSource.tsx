@@ -31,7 +31,7 @@ export default function RefSource({ refs, detail = false, manageLink = false }: 
         // 누르면 이 기준이 무엇이고 어디서 왔는지, 왜 이 기준을 썼는지 설명 창 (RefInfo)
         <RefInfo key={r.id} refs={[r]} manageLink={manageLink} className={`ref-chip k-${r.kind}`}>
           <b>{t(r.kind_label)}</b>
-          <span>{r.name.startsWith(`${r.kind_label} · `) ? r.name.slice(r.kind_label.length + 3) : r.name}</span>
+          <span>{r.name.startsWith(`${r.kind_label} · `) ? t(r.name.slice(r.kind_label.length + 3)) : r.name}</span>
           {detail && r.source && <small>{r.source}</small>}
           <i className="ri-mark" aria-hidden>ⓘ</i>
         </RefInfo>

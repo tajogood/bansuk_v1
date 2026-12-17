@@ -1,4 +1,3 @@
-import { DEMO, demoSession } from "./demo";
 import { go, stripBase } from "@/lib/base";
 import { reportNetwork } from "./monitor";
 import type {
@@ -76,7 +75,7 @@ import type {
   Widget, EngineRules, RuleChange, RulePreview, VaccineFit, LabPreview, SpreadAntigen } from "./types";
 import { setOrg, storedLang, tr } from "./i18n";
 
-export const API_URL = DEMO ? "" : process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 const SESSION_KEY = "bansuk.session";
 
 export class ApiError extends Error {
@@ -85,8 +84,12 @@ export class ApiError extends Error {
   }
 }
 
+/** 데모 둘러보기로 들어온 로그인인지 (토큰이 demo_ 로 시작) */
+export function isDemoSession(s: { token: string } | null | undefined): boolean {
+  return !!s && s.token.startsWith("demo_");
+}
+
 export function loadSession(): Session | null {
-  if (DEMO) return demoSession() as Session | null;
   try {
     const raw = localStorage.getItem(SESSION_KEY);
     return raw ? (JSON.parse(raw) as Session) : null;
@@ -96,7 +99,6 @@ export function loadSession(): Session | null {
 }
 
 export function saveSession(s: Session | null) {
-  if (DEMO) return; // 데모는 역할 단추로만 바꾼다
   try {
     if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
     else localStorage.removeItem(SESSION_KEY);
@@ -204,6 +206,9 @@ export const api = {
   /** login: 이메일 (이메일을 아직 등록하지 않은 예전 계정은 휴대폰 번호) */
   login: (login: string, pin: string) =>
     request<Session>("/api/auth/login", { method: "POST", body: JSON.stringify({ login, pin }) }),
+  /** '농장 데모 둘러보기': 서버에 데모 DB가 있는지, 데모 농장주로 들어가기 (가상 자료, 저장 안 됨) */
+  demoAvailable: () => request<{ available: boolean }>("/api/demo"),
+  demoStart: () => request<Session>("/api/demo/start", { method: "POST" }),
   me: (token: string) => request<{ user: SessionUser; farms: Session["farms"]; consultancy?: Session["consultancy"] }>("/api/me", {}, token),
   /** 내 로그인 이메일 등록·변경 (지금 비밀번호로 본인 확인) */
   setEmail: (token: string, email: string, pin: string) =>

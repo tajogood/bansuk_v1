@@ -1,4 +1,4 @@
-"""공개 데모(정적 웹 페이지)용 가상 자료를 만든다. 실제 농장 자료는 하나도 쓰지 않는다.
+"""'농장 데모 둘러보기'용 데모 DB에 가상 자료를 만든다. 실제 농장 자료는 하나도 쓰지 않는다 (app.demo_rebuild 가 부른다).
 
     DATABASE_URL=postgresql+psycopg://.../bansuk_demo python -m app.demo_static
 
@@ -91,6 +91,9 @@ def body_w(w: float) -> float:
 # ---------------------------------------------------------------- 만들기
 
 def build() -> None:
+    # 이 작업은 DB를 통째로 지우고 다시 만든다. 이름에 demo가 든 DB에서만 (실제 DB를 지우는 사고 방지)
+    if "demo" not in os.environ.get("DATABASE_URL", "").rsplit("/", 1)[-1]:
+        raise SystemExit("데모 DB(이름에 demo가 든 DB)에서만 실행합니다. DATABASE_URL을 확인하세요")
     os.environ["BANSUK_CONSULTANCY_NAME"] = CONSULTANCY
     from . import seed as S
     from .db import SessionLocal

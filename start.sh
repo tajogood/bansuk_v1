@@ -212,6 +212,13 @@ if [[ "${DATABASE_URL:-}" == postgresql* ]]; then
   fi
 fi
 
+# ---------- 3-2. 데모 DB ('농장 데모 둘러보기', DEMO_DATABASE_URL 이 있을 때만) ----------
+# 실제 DB와 떨어진 데모 DB를 오늘 날짜로 새로 만든다 (새 코드의 DB 구조도 함께 맞춰짐). 실패해도 서버는 띄운다.
+if [[ -n "${DEMO_DATABASE_URL:-}" ]]; then
+  say "데모 자료를 새로 만듭니다"
+  (cd "$BACK" && "$VENV/bin/python" -m app.demo_rebuild >>"$LOG_FILE" 2>&1) || echo "  ! 데모 자료를 만들지 못했습니다 (기록: ./start.sh logs)"
+fi
+
 # ---------- 4. 화면 빌드 (코드가 바뀐 경우만) ----------
 FRONT_REV="$( (git -C "$ROOT" rev-parse HEAD:frontend 2>/dev/null) || echo none)"
 [[ -n "$(git -C "$ROOT" status --porcelain -- frontend 2>/dev/null)" ]] && FRONT_REV="dirty-$(date +%s)"

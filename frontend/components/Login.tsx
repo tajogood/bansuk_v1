@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import LangToggle from "@/components/LangToggle";
 import { api } from "@/lib/api";
 import { useT } from "@/lib/i18n";
@@ -18,7 +18,22 @@ export default function Login({ onLogin }: { onLogin: (s: Session, pin: string) 
   const t = useT();
   const [id, setId] = useState("");
   const [pin, setPin] = useState("");
-  const [letters, setLetters] = useState(false);
+  const [demo, setDemo] = useState(false);
+  const [demoBusy, setDemoBusy] = useState(false);
+  useEffect(() => {
+    api.demoAvailable().then((r) => setDemo(r.available), () => setDemo(false));
+  }, []);
+  const tryDemo = async () => {
+    setDemoBusy(true);
+    setError(null);
+    try {
+      onLogin(await api.demoStart(), "");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("데모를 열지 못했습니다"));
+    } finally {
+      setDemoBusy(false);
+    }
+  };
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -43,10 +58,9 @@ export default function Login({ onLogin }: { onLogin: (s: Session, pin: string) 
             <ellipse cx="16" cy="17" rx="10" ry="12.5" fill="#f6f2e4" />
             <circle cx="16" cy="19" r="5.2" fill="#e8a900" />
           </svg>
-          <strong>반석LTC</strong>
         </div>
         <div className="auth-copy">
-          <p className="auth-lead">{t("농장의 매일 기록과 반석의 진단을 한곳에서 봅니다.")}</p>
+          <p className="auth-lead">{t("농장의 매일 기록과 수의 진단을 한곳에서 봅니다.")}</p>
           <p>{t("산란율, 폐사, 접종, 부검 결과까지 계군 하나의 이력으로 이어집니다.")}</p>
         </div>
         <svg className="auth-curve" viewBox="0 0 600 260" preserveAspectRatio="none">
@@ -71,7 +85,6 @@ export default function Login({ onLogin }: { onLogin: (s: Session, pin: string) 
     <form className="login" onSubmit={submit}>
       <div className="brand">
         <span className="brand-mark" aria-hidden><svg viewBox="0 0 32 32" width="24" height="24"><ellipse cx="16" cy="17" rx="10" ry="12.5" fill="#f6f2e4" /><circle cx="16" cy="19" r="5.2" fill="#e8a900" /></svg></span>
-        <span>{t("반석LTC")}</span>
         <span className="an-spacer" />
         <LangToggle />
       </div>
@@ -92,15 +105,9 @@ export default function Login({ onLogin }: { onLogin: (s: Session, pin: string) 
         />
       </label>
       <label>
-        <span className="label-row">
-          {t("비밀번호")}
-          <button type="button" className="link-btn" onClick={() => setLetters(!letters)}>
-            {letters ? t("숫자 키패드로") : t("영문이 들어 있어요")}
-          </button>
-        </span>
+        {t("비밀번호")}
         <input
           type="password"
-          inputMode={letters ? "text" : "numeric"}
           autoComplete="current-password"
           maxLength={64}
           value={pin}
@@ -112,10 +119,12 @@ export default function Login({ onLogin }: { onLogin: (s: Session, pin: string) 
       <button className="btn-primary" type="submit" disabled={busy || id.trim().length < 3 || !pin}>
         {busy ? t("확인 중") : t("로그인")}
       </button>
-      <p className="login-help">
-        {t("계정은 반석에서 만들어 드립니다. 비밀번호를 잊었으면 반석 담당자에게 초기화를 요청하세요.")}
-      </p>
-      <p className="login-help">{t("아이디를 아직 정하지 않은 예전 계정은 휴대폰 번호로 로그인한 뒤 아이디를 정합니다.")}</p>
+      {demo && (
+        <button className="btn-ghost login-demo" type="button" onClick={tryDemo} disabled={demoBusy}>
+          {demoBusy ? t("여는 중") : t("농장 데모 둘러보기")}
+        </button>
+      )}
+      {demo && <p className="login-help">{t("가상 농장의 농장주 화면을 봅니다. 자료는 모두 가짜이고 저장되지 않습니다.")}</p>}
     </form>
     </div>
   );

@@ -29,7 +29,15 @@ MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 
 class LocalStorage:
     def __init__(self, root: Path):
-        self.root = root
+        self._root = root
+
+    @property
+    def root(self) -> Path:
+        from .demo_mode import is_demo
+
+        if is_demo():  # 데모는 따로 된 파일 폴더 (app.demo_mode)
+            return Path(os.environ.get("DEMO_STORAGE_DIR") or self._root.parent / "demo-uploads")
+        return self._root
 
     def put(self, key: str, data: bytes) -> None:
         p = self.root / key
@@ -98,13 +106,17 @@ def save_photo(case_id: int | str, data: bytes) -> dict:
 
 
 def _sig(photo_id: int, size: str, exp: int) -> str:
-    msg = f"{photo_id}:{size}:{exp}".encode()
+    from .demo_mode import sig_tag
+
+    msg = f"{sig_tag()}{photo_id}:{size}:{exp}".encode()
     return hmac.new(_keys()[1], msg, hashlib.sha256).hexdigest()[:32]
 
 
 def signed_url(photo_id: int, size: str = "full") -> str:
     exp = int(time.time()) + LINK_SECONDS
-    return f"/api/photos/{photo_id}/{size}?exp={exp}&sig={_sig(photo_id, size, exp)}"
+    from .demo_mode import url_suffix
+
+    return f"/api/photos/{photo_id}/{size}?exp={exp}&sig={_sig(photo_id, size, exp)}{url_suffix()}"
 
 
 def check_sig(photo_id: int, size: str, exp: int, sig: str) -> bool:
@@ -156,12 +168,16 @@ def save_lab_file(name: str, data: bytes) -> str:
 
 
 def _lab_sig(img_id: int, size: str, exp: int) -> str:
-    return hmac.new(_keys()[1], f"lab:{img_id}:{size}:{exp}".encode(), hashlib.sha256).hexdigest()[:32]
+    from .demo_mode import sig_tag
+
+    return hmac.new(_keys()[1], f"{sig_tag()}lab:{img_id}:{size}:{exp}".encode(), hashlib.sha256).hexdigest()[:32]
 
 
 def signed_lab_url(img_id: int, size: str = "full") -> str:
     exp = int(time.time()) + LINK_SECONDS
-    return f"/api/lab/images/{img_id}/{size}?exp={exp}&sig={_lab_sig(img_id, size, exp)}"
+    from .demo_mode import url_suffix
+
+    return f"/api/lab/images/{img_id}/{size}?exp={exp}&sig={_lab_sig(img_id, size, exp)}{url_suffix()}"
 
 
 def check_lab_sig(img_id: int, size: str, exp: int, sig: str) -> bool:

@@ -29,6 +29,37 @@ def pick_lang(header: str | None) -> str:
 
 
 EXACT: dict[str, str] = {
+    # 운영 화면 문구
+    '생산·사료 기록이 멈췄습니다': 'Production and feed records have stopped',
+    "출하했다면 '출하' 화면에서 노계 출하로 등록해 계군을 종료하세요": 'If the flock was shipped, record a spent-hen shipment on the Shipping screen to close the flock',
+    '산란수가 수수보다 많습니다. 수수(분모)에 빠진 닭이 있거나 산란수 집계 시점이 다른지 확인하세요': 'More eggs than birds. Check whether birds are missing from the bird count, or eggs were counted at a different time',
+    '고온 스트레스 주의': 'Watch for heat stress',
+    '저온: 사료 섭취·급수 상태와 환기량을 확인하세요': 'Cold: check feed intake, water and ventilation',
+    '손익분기 아래': 'Below break-even',
+    '부검 건 답변 필요': 'Necropsy case needs a reply',
+    '부검 결과 확인': 'Check the necropsy result',
+    ' 외': ' and more',
+    '산란율이 서서히 떨어지고 있습니다': 'Lay rate is slowly declining',
+    ' 급수 감소는 질병의 첫 신호일 수 있습니다.': ' A drop in water intake can be the first sign of disease.',
+    '매우 낮음': 'very low',
+    '100만 분의 1 미만': 'under 1 in a million',
+    '다른 동 중앙값': 'the median of other houses',
+    '품종 일치 품종사 기준표': 'Breeder table for the same breed',
+    '같은 품종 자체 데이터': 'Own data for the same breed',
+    '자체 데이터 (품종 구분 없음)': 'Own data (all breeds)',
+    '계군에 고른 기준': 'Reference chosen for the flock',
+    '농장 기본 기준': 'Farm default reference',
+    '이 농장 예측 모델': "This farm's model",
+    '끝난 사이클이 2개 미만이라 검증할 수 없음': 'Fewer than 2 finished cycles, so it cannot be validated',
+    '엑셀 기록 (거래처 미기재)': 'Excel record (no buyer given)',
+    '혼합': 'Mixed',
+    '농장별': 'By farm',
+    '계사별': 'By house',
+    '프로그램 적용 여부': 'On a vaccine program',
+    '하이라인브라운': 'Hy-Line Brown',
+    '로만브라운': 'Lohmann Brown',
+    '이사브라운': 'ISA Brown',
+    '하이섹스브라운': 'Hisex Brown',
     # 사진 태깅
     "지난 부검 사진 올림": "Past necropsy photos uploaded", "사진 학습 데이터 내보냄": "Photo training data exported",
     "반석 계정만 쓸 수 있습니다": "Only Bansuk accounts can use this", "사진을 찾을 수 없습니다": "Photo not found",
@@ -270,21 +301,124 @@ PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"^비교 구간 중 (\d+)%의 날에 기록이 없습니다\.$"), "{0}% of days in the comparison period have no records."),
     (re.compile(r"^산란율이 (\d+)%를 넘은 (\d+)일은 집란 시점 문제로 보고 곡선에서 뺐습니다\.$"),
      "{1} days with lay rate over {0}% were treated as egg collection timing issues and left out of the curve."),
+    # ---- 운영 화면(브리핑·계군·성적 비교·계사 신호·비교 기준·가져오기) ----
+    (re.compile('^사료 약 ([-+±]?[\\d,]+(?:\\.\\d+)?)일분 남음$'), 'About {0} days of feed left'),
+    (re.compile('^추정 재고 ([-+±]?[\\d,]+(?:\\.\\d+)?)kg, 하루 ([-+±]?[\\d,]+(?:\\.\\d+)?)kg 소비\\. 주문을 확인하세요$'), 'Estimated stock {0} kg, using {1} kg a day. Check your feed order'),
+    (re.compile('^마지막 기록 (.+)$'), 'Last record {0}'),
+    (re.compile('^산란율 ([-+±]?[\\d,]+(?:\\.\\d+)?)% \\(100% 초과\\)$'), 'Lay rate {0}% (over 100%)'),
+    (re.compile('^산란율이 기준 범위보다 낮음 \\(([-+±]?[\\d,]+(?:\\.\\d+)?)%\\)$'), 'Lay rate below the reference range ({0}%)'),
+    (re.compile('^(\\d+)주령 (.+): 아래쪽 ([-+±]?[\\d,]+(?:\\.\\d+)?)%, 가운데 ([-+±]?[\\d,]+(?:\\.\\d+)?)% \\((.+)\\)$'), 'Week {0}, {1}: lower {2}%, middle {3}% ({4})'),
+    (re.compile('^파란·오란 ([-+±]?[\\d,]+(?:\\.\\d+)?)%$'), 'Broken and dirty eggs {0}%'),
+    (re.compile('^지난 7일 평균 ([-+±]?[\\d,]+(?:\\.\\d+)?)%\\. 난각 품질\\(칼슘·주령\\)과 집란 장비를 확인하세요$'), '7-day average {0}%. Check shell quality (calcium, age) and the egg collection equipment'),
+    (re.compile('^계사 최고 ([-+±]?[\\d,]+(?:\\.\\d+)?)℃$'), 'House high {0}℃'),
+    (re.compile('^계사 최저 ([-+±]?[\\d,]+(?:\\.\\d+)?)℃$'), 'House low {0}℃'),
+    (re.compile('^약 ([-+±]?[\\d,]+(?:\\.\\d+)?)일 뒤 손익분기$'), 'Break-even in about {0} days'),
+    (re.compile('^손익분기 산란율 ([-+±]?[\\d,]+(?:\\.\\d+)?)%, 지금 추세 주당 ([-+±]?[\\d,]+(?:\\.\\d+)?)%p\\. 출하 시점을 검토하세요$'), 'Break-even lay rate {0}%, current trend {1} pts a week. Review when to ship the flock'),
+    (re.compile('^(\\d\\d/\\d\\d)까지 이 동의 계란은 출고하지 마세요$'), 'Do not ship eggs from this house until {0}'),
+    (re.compile('^마지막 (\\d\\d/\\d\\d)$'), 'Last {0}'),
+    (re.compile('^(\\d+)/(\\d+)동 입력$'), '{0}/{1} houses entered'),
+    (re.compile('^수익·손익분기는 단가를 넣어야 계산합니다: (.+?)( 외)?$'), 'Profit and break-even need prices: {0}{1}'),
+    (re.compile('^(.+) (투약 중|휴약 중)$'), '{0}: {1}'),
+    (re.compile('^산란율 ([-+±]?[\\d,]+(?:\\.\\d+)?)% \\(기준 가운데 ([-+±]?[\\d,]+(?:\\.\\d+)?)%, 아래쪽 ([-+±]?[\\d,]+(?:\\.\\d+)?)%\\)$'), 'Lay rate {0}% (reference middle {1}%, lower {2}%)'),
+    (re.compile('^누적 산란 ([-+±]?[\\d,]+(?:\\.\\d+)?)개 \\(기준 ([-+±]?[\\d,]+(?:\\.\\d+)?)개\\)$'), 'Cumulative eggs per hen {0} (reference {1})'),
+    (re.compile('^누적 폐사 ([-+±]?[\\d,]+(?:\\.\\d+)?)% \\(기준 ([-+±]?[\\d,]+(?:\\.\\d+)?)%, 위쪽 ([-+±]?[\\d,]+(?:\\.\\d+)?)%\\)$'), 'Cumulative mortality {0}% (reference {1}%, upper {2}%)'),
+    (re.compile('^이번 주 폐사율 ([-+±]?[\\d,]+(?:\\.\\d+)?)% \\(기준 위쪽 ([-+±]?[\\d,]+(?:\\.\\d+)?)%\\)$'), 'Mortality this week {0}% (reference upper {1}%)'),
+    (re.compile('^휴약 중 ~(\\d\\d/\\d\\d)$'), 'In withdrawal until {0}'),
+    (re.compile('^산란율 기준 대비 ([-+±]?[\\d,]+(?:\\.\\d+)?)%p \\(하위 25%\\)$'), 'Lay rate {0} pts vs reference (bottom 25%)'),
+    (re.compile('^주간 폐사율 ([-+±]?[\\d,]+(?:\\.\\d+)?)%p 증가 \\(다른 농장보다 큼\\)$'), 'Weekly mortality up {0} pts (more than other farms)'),
+    (re.compile('^기준 대비 산란 ([-+±]?[\\d,]+(?:\\.\\d+)?)%p 악화 \\(다른 농장보다 큼\\)$'), 'Lay vs reference worse by {0} pts (more than other farms)'),
+    (re.compile('^주간 폐사율 ([-+±]?[\\d,]+(?:\\.\\d+)?)% \\(다른 농장보다 높음\\)$'), 'Weekly mortality {0}% (higher than other farms)'),
+    (re.compile('^(.+)\\. 오늘은 ([-+±]?[\\d,]+(?:\\.\\d+)?)%p 낮음$'), '{0}. {1} pts lower today'),
+    (re.compile('^(\\d\\d/\\d\\d)부터 2~6주 전 성적\\(주령 보정\\)보다 낮게 이어집니다$'), 'Since {0}, below the age-adjusted results of 2–6 weeks earlier'),
+    (re.compile('^최근부터 2~6주 전 성적\\(주령 보정\\)보다 낮게 이어집니다$'), 'Recently below the age-adjusted results of 2–6 weeks earlier'),
+    (re.compile('^산란율 ([-+±]?[\\d,]+(?:\\.\\d+)?)% · 예상보다 ([-+±]?[\\d,]+(?:\\.\\d+)?)%p 낮음$'), 'Lay rate {0}%, {1} pts below expected'),
+    (re.compile('^지난 7일 평균 ([-+±]?[\\d,]+(?:\\.\\d+)?)%, 설정 기준 ([-+±]?[\\d,]+(?:\\.\\d+)?)%p$'), '7-day average {0}%, set limit {1} pts'),
+    (re.compile('^예상 ([-+±]?[\\d,]+(?:\\.\\d+)?)%\\. 이 동의 평소 흔들림은 ±([-+±]?[\\d,]+(?:\\.\\d+)?)%p 입니다$'), 'Expected {0}%. This house usually varies by ±{1} pts'),
+    (re.compile('^(수당 음수|수당 사료) ([-+±]?[\\d,]+(?:\\.\\d+)?)(ml|g) · 예상보다 ([-+±]?[\\d,]+(?:\\.\\d+)?)% 적음$'), '{0} {1} {2}, {3}% below expected'),
+    (re.compile('^지난 7일 평균 ([-+±]?[\\d,]+(?:\\.\\d+)?)(ml|g)\\.( 급수 감소는 질병의 첫 신호일 수 있습니다\\.)?$'), '7-day average {0} {1}.{2}'),
+    (re.compile('^예상 ([-+±]?[\\d,]+(?:\\.\\d+)?)(ml|g), 이 동의 평소 흔들림 ±([-+±]?[\\d,]+(?:\\.\\d+)?)%\\.( 급수 감소는 질병의 첫 신호일 수 있습니다\\.)?$'), 'Expected {0} {1}; this house usually varies by ±{2}%.{3}'),
+    (re.compile('^수수 대비 ([-+±]?[\\d,]+(?:\\.\\d+)?)%$'), '{0}% of birds'),
+    (re.compile('^평소라면 하루 ([-+±]?[\\d,]+(?:\\.\\d+)?)수 안팎, 이만큼 나올 확률은 (.+)$'), 'Usually about {0} a day; chance of this many: {1}'),
+    (re.compile('^평소라면 하루 ([-+±]?[\\d,]+(?:\\.\\d+)?)수 안팎$'), 'Usually about {0} a day'),
+    (re.compile('^약 ([-+±]?[\\d,]+(?:\\.\\d+)?)분의 1$'), 'about 1 in {0}'),
+    (re.compile('^폐사 ([-+±]?[\\d,]+(?:\\.\\d+)?)수$'), '{0} deaths'),
+    (re.compile('^([-+±]?[\\d,]+(?:\\.\\d+)?)수 \\(평소 ([-+±]?[\\d,]+(?:\\.\\d+)?)\\)$'), '{0} birds (usual {1})'),
+    (re.compile('^([-+±]?[\\d,]+(?:\\.\\d+)?)수$'), '{0} birds'),
+    (re.compile('^산란율이 (.+)보다 ([-+±]?[\\d,]+(?:\\.\\d+)?)%p 낮음$'), 'Lay rate {1} pts below {0}'),
+    (re.compile('^(수당 사료|수당 음수)가 (.+)보다 ([-+±]?[\\d,]+(?:\\.\\d+)?)% 많음$'), '{0} {2}% higher than {1}'),
+    (re.compile('^(수당 사료|수당 음수)가 (.+)보다 ([-+±]?[\\d,]+(?:\\.\\d+)?)% 적음$'), '{0} {2}% lower than {1}'),
+    (re.compile('^최근 28일 폐사가 (.+)의 ([-+±]?[\\d,]+(?:\\.\\d+)?)배$'), 'Deaths in the last 28 days are {1}× {0}'),
+    (re.compile('^(\\d{4}-\\d\\d(?:-\\d\\d)?) 발행$'), 'published {0}'),
+    (re.compile('^(\\d{4}-\\d\\d-\\d\\d) 받음$'), 'retrieved {0}'),
+    (re.compile('^계군 ([-+±]?[\\d,]+(?:\\.\\d+)?)개$'), '{0} flocks'),
+    (re.compile('^끝난 사이클 ([-+±]?[\\d,]+(?:\\.\\d+)?)개로 학습$'), 'trained on {0} finished cycles'),
+    (re.compile('^검증 오차 산란율 ±([-+±]?[\\d,]+(?:\\.\\d+)?)%p \\(바탕 곡선 ±([-+±]?[\\d,]+(?:\\.\\d+)?)%p\\)$'), 'validation error, lay rate ±{0} pts (base curve ±{1} pts)'),
+    (re.compile('^우리 계군 기록, 주령별 중앙값 \\(범위: 하위~상위 25%, 주령마다 계군 (\\d+)개 이상\\)$'), 'Our flock records, median by week of age (range: bottom to top 25%, at least {0} flocks per week)'),
+    (re.compile('^검증 오차 산란율 ([-+±]?[\\d,]+(?:\\.\\d+)?)%p 가 바탕 곡선 ([-+±]?[\\d,]+(?:\\.\\d+)?)%p 보다 작지 않음$'), "Validation error for lay rate ({0} pts) is not smaller than the base curve's ({1} pts)"),
+    (re.compile('^이 농장 끝난 사이클 ([-+±]?[\\d,]+(?:\\.\\d+)?)개로 학습했지만 쓰지 않음: (.+)$'), 'Trained on {0} finished cycles of this farm but not used: {1}'),
+    (re.compile('^이 농장 끝난 사이클 ([-+±]?[\\d,]+(?:\\.\\d+)?)개로 학습 \\(바탕: 전체 계군 주령별 중앙값 \\+ 이 농장 차이, 사이클이 적으면 바탕 쪽으로 줄여 잡음\\)\\. 검증: 사이클 하나씩 빼고 맞히기, 산란율 평균 오차 ([-+±]?[\\d,]+(?:\\.\\d+)?)%p \\(바탕만 ([-+±]?[\\d,]+(?:\\.\\d+)?)%p\\)$'), "Trained on {0} finished cycles of this farm (base: median of all flocks by week of age plus this farm's difference, pulled toward the base when there are few cycles). Validation: leave one cycle out, mean lay rate error {1} pts (base only {2} pts)"),
+    (re.compile('^엑셀 종합 출고 \\((.+)동\\) #(\\d+)$'), 'Excel combined shipments (houses {0}) #{1}'),
+    (re.compile('^엑셀 종합 출고 \\((.+)동\\)$'), 'Excel combined shipments (houses {0})'),
+    (re.compile('^([^:]+): 입식 암탉 수가 정수가 아님 \\(([\\d.]+)\\)\\. 원본을 확인하세요$'), '{0}: placed hen count is not a whole number ({1}). Check the source file'),
+    (re.compile('^([^:]+): 생존 수수가 소수인 날 (\\d+)일 \\(반올림해 저장\\)\\. 원본 입식 수수를 확인하세요$'), '{0}: {1} days with a fractional live bird count (rounded when saved). Check the placed bird count in the source file'),
     (re.compile(r"^(\d\d\.\d\d\.\d\d) 입추 \((.+)\)( ★)?$"), "placed {0} ({1}){2}"),
     (re.compile(r"^(.+) (\d\d\.\d\d\.\d\d) 입추 \((.+)\)( ★)?$"), "{0} placed {1} ({2}){3}"),
 ]
 
 
-def translate(text: str) -> str:
+def _load_front_en() -> dict[str, str]:
+    """화면 사전(frontend/lib/en.ts)도 함께 쓴다 — 화면과 서버가 같은 문구를 같은 영어로 보여 주도록.
+    서버 사전(EXACT)이 먼저다. 파일이 없으면(백엔드만 배포) 서버 사전만 쓴다."""
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[2] / "frontend" / "lib" / "en.ts"
+    try:
+        src = path.read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    pair = re.compile(r'"((?:[^"\\]|\\.)*)"\s*:\s*"((?:[^"\\]|\\.)*)"')
+    out: dict[str, str] = {}
+    for k, v in pair.findall(src):
+        try:
+            out[json.loads(f'"{k}"')] = json.loads(f'"{v}"')
+        except ValueError:
+            continue
+    return out
+
+
+FRONT_EN = _load_front_en()
+
+# 여러 조각을 이어 붙인 문구(" · " 또는 ", ")는 조각마다 번역한다
+_SPLITS = (" · ", ", ")
+
+
+def _exact(text: str) -> str | None:
     if text in EXACT:
         return EXACT[text]
+    v = FRONT_EN.get(text)
+    return v if v is not None and "{" not in v else None
+
+
+def translate(text: str, free: bool = False) -> str:
+    """free=True: 사람이 적은 글일 수 있는 값. 사전 낱말 바꾸기는 하지 않고, 시스템이 만든 문장 틀(PATTERNS)만 번역한다."""
     if not text or not any("가" <= ch <= "힣" for ch in text):
         return text
+    if not free:
+        e = _exact(text)
+        if e is not None:
+            return e
     for pat, tmpl in PATTERNS:
+        if free and pat.pattern.startswith("^(.+)"):
+            continue
         m = pat.match(text)
         if m:
-            parts = [translate(g) if g and pat.pattern.startswith("^(.+) 비율") else (g or "") for g in m.groups()]
-            return tmpl.format(*parts)
+            return tmpl.format(*[translate(g) if g else "" for g in m.groups()])
+    for sep in _SPLITS:
+        if sep in text:
+            parts = text.split(sep)
+            done = [translate(x, free) for x in parts]
+            if done != parts:
+                return sep.join(done)
     return text
 
 
@@ -297,13 +431,21 @@ FREE_TEXT_KEYS = {
 }
 
 
+def _free(v: Any) -> Any:
+    if isinstance(v, str):
+        return translate(v, free=True)
+    if isinstance(v, list):
+        return [_free(x) for x in v]
+    return v
+
+
 def translate_obj(obj: Any) -> Any:
     if isinstance(obj, str):
         return translate(obj)
     if isinstance(obj, list):
         return [translate_obj(v) for v in obj]
     if isinstance(obj, dict):
-        return {k: (v if k in FREE_TEXT_KEYS else translate_obj(v)) for k, v in obj.items()}
+        return {k: (_free(v) if k in FREE_TEXT_KEYS else translate_obj(v)) for k, v in obj.items()}
     return obj
 
 

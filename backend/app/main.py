@@ -79,6 +79,10 @@ app.add_middleware(
 app.add_middleware(AliasMiddleware)
 # 가장 바깥: 처리하지 못한 예외·5xx를 플랫폼 관리자 콘솔(상태 감시)에 기록
 app.add_middleware(monitor.MonitorMiddleware)
+# 그보다 바깥: '농장 데모 둘러보기' 요청은 따로 된 데모 DB로 (app/demo_mode.py)
+from .demo_mode import DemoMiddleware  # noqa: E402
+
+app.add_middleware(DemoMiddleware)
 
 
 @app.exception_handler(RequestValidationError)
@@ -93,6 +97,9 @@ def health():
 
 
 app.include_router(auth.router)
+from .routers import demo as demo_router  # noqa: E402
+
+app.include_router(demo_router.router)
 app.include_router(daily.router)
 app.include_router(reports.router)
 app.include_router(analysis.router)

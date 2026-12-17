@@ -3578,4 +3578,12 @@ export const EN: Record<string, string> = {
   "엑셀 양식 다시 점검": "Excel layout re-checked",
   "전체 메뉴": "All menus",
   "화면 이동": "Navigation",
+  "데모": "Demo",
+  "가상 자료 · 저장되지 않음": "Sample data, nothing is saved",
+  "나가기": "Leave",
+  "데모를 열지 못했습니다": "Could not open the demo",
+  "농장의 매일 기록과 수의 진단을 한곳에서 봅니다.": "Daily farm records and veterinary diagnoses in one place.",
+  "여는 중": "Opening",
+  "농장 데모 둘러보기": "Try the farm demo",
+  "가상 농장의 농장주 화면을 봅니다. 자료는 모두 가짜이고 저장되지 않습니다.": "See the farm owner screens of a sample farm. All data is made up and nothing is saved.",
 };

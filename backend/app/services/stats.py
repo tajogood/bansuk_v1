@@ -682,7 +682,9 @@ def farm_signals(db: Session, farm: Farm, breed, cfg: dict, today: dt.date, days
     import time
 
     last = db.query(func.max(DailyRecord.updated_at), func.count(DailyRecord.id)).filter(DailyRecord.farm_id == farm.id).one()
-    key = (farm.id, today, days, json.dumps(cfg, sort_keys=True), str(last))
+    from ..demo_mode import is_demo
+
+    key = (is_demo(), farm.id, today, days, json.dumps(cfg, sort_keys=True), str(last))
     hit = _cache.get(key)
     if hit and time.time() - hit[0] < 60:
         return hit[1]

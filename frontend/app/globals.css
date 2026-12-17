@@ -197,6 +197,11 @@ main {
 .link-btn.center {
   align-self: center;
 }
+.login-demo {
+  width: 100%;
+  color: var(--barn);
+  font-size: 17px;
+}
 .login-help {
   margin: 0 !important;
   font-size: 14px;
@@ -1231,7 +1236,7 @@ main:has(.auth) { max-width: none; }
   .auth .login { width: 100%; max-width: 420px; align-self: center; padding: 48px 32px; }
   .auth .login h1 { font-size: 32px; }
   .auth .login input { min-height: 52px; font-size: 18px; border-radius: 8px; }
-  .auth .login .btn-primary { border-radius: 8px; }
+  .auth .login .btn-primary, .auth .login .login-demo { border-radius: 8px; }
 }
 @keyframes auth-draw { to { stroke-dashoffset: 0; } }
 @keyframes auth-fade { to { opacity: 1; } }
@@ -1343,3 +1348,50 @@ body.bs-on .bell-panel.is-float .bell-all { color: var(--bs-barn); border-color:
   backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
 .fm-top a { font-size: 15px; font-weight: 700; color: var(--ink); text-decoration: none; padding: 6px 4px; }
 .fm-top a:last-child { color: var(--ink-2); font-weight: 600; }
+
+/* ---------- 농장 데모 둘러보기 표시 ---------- */
+.demo-bar {
+  position: fixed;
+  right: 12px;
+  bottom: calc(96px + var(--safe-bottom, 0px));
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+  border-radius: 999px;
+  background: rgba(20, 40, 31, 0.92);
+  color: #fff;
+  font-size: 13px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+}
+.demo-bar b {
+  color: #f0c24b;
+}
+.demo-bar span {
+  opacity: 0.85;
+}
+.demo-bar button {
+  border: 0;
+  border-radius: 999px;
+  padding: 6px 12px;
+  background: #fff;
+  color: #14281f;
+  font-size: 13px;
+  font-weight: 700;
+}
+@media (min-width: 900px) {
+  .demo-bar {
+    bottom: 16px;
+  }
+}
+@media (max-width: 520px) {
+  .demo-bar {
+    left: 12px;
+    right: auto;
+    bottom: calc(16px + var(--safe-bottom, 0px));
+  }
+  .demo-bar span {
+    display: none;
+  }
+}

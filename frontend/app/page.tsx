@@ -11,16 +11,14 @@ import Login from "@/components/Login";
 import SetEmail from "@/components/SetEmail";
 import SetPin from "@/components/SetPin";
 import { useLang, useT } from "@/lib/i18n";
-import { api, ApiError, loadSession, saveSession } from "@/lib/api";
+import { api, ApiError, isDemoSession, loadSession, saveSession } from "@/lib/api";
 import { todayISO } from "@/lib/format";
 import { getViewMode, type ViewMode } from "@/lib/viewMode";
 import { enqueue, flush, isNetworkError, pending } from "@/lib/queue";
 import type { DayView, HouseView, Session, Warning } from "@/lib/types";
 
-// 농장주 전용 데모 빌드에서는 컨설팅사·플랫폼 화면 코드를 넣지 않는다 (빌드 때 조건이 정해져 불러오기 자체가 빠진다)
-const Nothing = () => null;
-const PlatformConsole = process.env.NEXT_PUBLIC_DEMO === "1" ? Nothing : dynamic(() => import("@/components/PlatformConsole"));
-const BansukHome = process.env.NEXT_PUBLIC_DEMO === "1" ? Nothing : dynamic(() => import("@/components/BansukHome"));
+const PlatformConsole = dynamic(() => import("@/components/PlatformConsole"));
+const BansukHome = dynamic(() => import("@/components/BansukHome"));
 
 type Sheet = { houseName: string; houseId: number; dead: number | null; warnings: Warning[]; nextId: number | null };
 
@@ -41,8 +39,7 @@ export default function Page() {
   const [pendingCount, setPendingCount] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const [sheet, setSheet] = useState<Sheet | null>(null);
-  // 데모는 대시보드부터 보여 준다 (실제 휴대폰 화면은 입력부터)
-  const [tab, setTab] = useState<HomeTab>(process.env.NEXT_PUBLIC_DEMO === "1" ? "status" : "input");
+  const [tab, setTab] = useState<HomeTab>("input"); // 휴대폰 화면은 입력부터 (데모 둘러보기는 대시보드부터)
   const [tempPin, setTempPin] = useState<string | null>(null);
   const [view, setView] = useState<ViewMode>(() => (typeof window === "undefined" ? "mobile" : getViewMode()));
   useEffect(() => {
@@ -71,6 +68,7 @@ export default function Page() {
       const q = new URLSearchParams(window.location.search);
       setTab(q.get("mode") === "input" ? "input" : q.get("tab") === "menu" ? "menu" : "status");
     } else if (s?.farms.length) setFarmId(pickFarm(s));
+    if (!qFarm && isDemoSession(s)) setTab("status");
     setPendingCount(pending().length);
     setReady(true);
     // 저장된 로그인의 계정 상태(이메일 등록 필요 등)를 서버 기준으로 맞춘다
@@ -81,7 +79,7 @@ export default function Page() {
         setSession(next);
       }, () => undefined);
     }
-    if ("serviceWorker" in navigator && process.env.NEXT_PUBLIC_DEMO !== "1") navigator.serviceWorker.register(withBase("/sw.js")).catch(() => {});
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register(withBase("/sw.js")).catch(() => {});
   }, []);
 
   const showToast = (msg: string) => {
@@ -231,6 +229,7 @@ export default function Page() {
           setTempPin(s.user.must_change_pin ? pin : null);
           setKnownPin(pin);
           setFarmId(pickFarm(s) || null);
+          if (isDemoSession(s)) setTab("status"); // 데모는 대시보드부터
         }}
       />
     );
