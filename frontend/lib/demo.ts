@@ -16,15 +16,24 @@ function meta() {
   if (!DEMO || typeof window === "undefined") return META;
   try {
     const x = new XMLHttpRequest();
-    x.open("GET", withBase("/demo-data/meta.json"), false);
+    x.open("GET", withBase(`/demo-data/meta.json?v=${BUILD}`), false);
     x.send();
     if (x.status === 200) META = JSON.parse(x.responseText);
   } catch {
     /* 없음 */
   }
+  // 파일을 못 받으면(배포 중 등) 빌드에 넣어 둔 값으로: 로그인 화면이 뜨지 않게
+  if (!META?.sessions) {
+    try {
+      META = JSON.parse(process.env.NEXT_PUBLIC_DEMO_META ?? "{}");
+    } catch {
+      META = {};
+    }
+  }
   return META!;
 }
 const ROLE_KEY = "demo.role";
+const BUILD = process.env.NEXT_PUBLIC_DEMO_BUILD ?? "0";
 const SESSION_KEY = "bansuk.session";
 
 type Entry = { f: string; t: string; s: number };
@@ -82,7 +91,7 @@ function hash(s: string): string {
 
 let indexP: Promise<Index> | null = null;
 function index(real: typeof fetch): Promise<Index> {
-  if (!indexP) indexP = real(withBase("/demo-data/index.json")).then((r) => r.json()).catch(() => ({ map: {} }));
+  if (!indexP) indexP = real(withBase(`/demo-data/index.json?v=${BUILD}`)).then((r) => r.json()).catch(() => ({ map: {} }));
   return indexP;
 }
 
@@ -140,6 +149,15 @@ async function answer(real: typeof fetch, input: RequestInfo | URL, init?: Reque
     return json(404, { detail: "데모에 준비되지 않은 자료입니다." });
   }
   const r = await real(withBase(`/demo-data/r/${e.f}`));
+  if (e.t === "application/json") {
+    // 응답 속 사진 주소("/api/photos/…")는 받아 둔 정적 파일 주소로 바꿔, 그림이 서버를 찾지 않게
+    const txt = (await r.text()).replace(/"(\/api\/[^"\s]+)"/g, (m, p: string) => {
+      const pu = new URL(p, window.location.origin);
+      const hit = map[`${role}|GET ${pu.pathname}${normQuery(pu)}`];
+      return hit && hit.t.startsWith("image/") ? JSON.stringify(withBase(`/demo-data/r/${hit.f}`)) : m;
+    });
+    return new Response(txt, { status: e.s, headers: { "content-type": e.t } });
+  }
   const buf = await r.arrayBuffer();
   return new Response(e.s === 204 ? null : buf, { status: e.s, headers: { "content-type": e.t } });
 }
@@ -185,6 +203,36 @@ function guardClicks() {
   };
   document.addEventListener("click", onClick, true);
   document.addEventListener("auxclick", onClick, true);
+}
+
+/** <img src="/api/…"> (부검 사진 등)도 받아 둔 응답으로 */
+function fixImages(real: typeof fetch) {
+  const done = new WeakMap<Element, string>();
+  const fix = (img: Element) => {
+    const src = img.getAttribute("src");
+    if (!src || !src.startsWith("/api/") || done.get(img) === src) return;
+    done.set(img, src);
+    answer(real, src).then(async (r) => {
+      if (!r.ok) return;
+      const url = URL.createObjectURL(await r.blob());
+      if (img.getAttribute("src") === src) {
+        done.set(img, url);
+        img.setAttribute("src", url);
+      }
+    }).catch(() => {});
+  };
+  new MutationObserver((ms) => {
+    for (const m of ms) {
+      if (m.type === "attributes" && m.target instanceof Element && m.target.tagName === "IMG") fix(m.target);
+      m.addedNodes.forEach((n) => {
+        if (n instanceof Element) {
+          if (n.tagName === "IMG") fix(n);
+          n.querySelectorAll?.("img[src^='/api/']").forEach(fix);
+        }
+      });
+    }
+  }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["src"] });
+  document.querySelectorAll("img[src^='/api/']").forEach(fix);
 }
 
 function fixLinks() {
@@ -282,6 +330,7 @@ if (DEMO && typeof window !== "undefined") {
   }) as typeof fetch;
   index(real);
   guardClicks();
+  fixImages(real);
   // 뒤로 가기로 돌아온 화면(페이지 보관)에서도 주소를 다시 고친다
   window.addEventListener("pageshow", () => document.querySelectorAll("a[href^='/']").forEach((a) => {
     const h = a.getAttribute("href");

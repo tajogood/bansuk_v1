@@ -3,7 +3,9 @@
 set -e
 cd /home/claude/bansuk_v1/frontend
 rm -rf demo-out
-NEXT_PUBLIC_DEMO=1 NEXT_PUBLIC_BASE_PATH=/demopage NEXT_PUBLIC_APP_TITLE="가금 농장 관리 플랫폼 · 데모" NEXT_DIST_DIR=demo-out \
+BUILD=$(date +%Y%m%d%H%M%S)
+META=$(python3 -c "import json;m=json.load(open('/home/claude/demo_work/meta.json'));print(json.dumps(m,ensure_ascii=False,separators=(',',':')))")
+NEXT_PUBLIC_DEMO_BUILD=$BUILD NEXT_PUBLIC_DEMO_META="$META" NEXT_PUBLIC_DEMO=1 NEXT_PUBLIC_BASE_PATH=/demopage NEXT_PUBLIC_APP_TITLE="가금 농장 관리 플랫폼 · 데모" NEXT_DIST_DIR=demo-out \
   NEXT_TELEMETRY_DISABLED=1 npx next build > /tmp/demo-build.log 2>&1 || { tail -30 /tmp/demo-build.log; exit 1; }
 # 빌드 중간 파일은 빼고 내보낸 정적 파일만
 rm -rf demo-out/cache demo-out/server demo-out/types demo-out/*.json demo-out/trace demo-out/diagnostics 2>/dev/null || true
