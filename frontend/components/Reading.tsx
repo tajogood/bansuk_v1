@@ -1,6 +1,8 @@
 import styles from "./ConsultationPanel.module.css";
 
 export function structuredText(text:string) {
+  // "2026. 11. 17." 처럼 띄어 쓴 날짜를 먼저 붙여 써서, 문장 나누기에서 날짜가 쪼개지지 않게 한다
+  text=text.replace(/(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})(?=\.|\s|$)/g,"$1.$2.$3");
   return text.replace(/^(.*?수의 컨설팅 (?:기록|일지))\. (?:방문일자 )?(\d{4}[.년] ?\d{1,2}[.월] ?\d{1,2}일?)(?: [①②])?\. /,"$1 · $2\n")
     .replace(/\.\s+(?:\d\.\s+)?(?=\S)/g,".\n").trim();
 }

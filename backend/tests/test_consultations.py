@@ -137,3 +137,29 @@ def test_office_scope_and_import_queue():
     with pytest.raises(HTTPException):
         photo("0010-002",False,db,vet)
     db.close()
+
+
+def test_new_farm_from_visit():
+    """방문 기록 중 목록에 없는 농장을 등록하면 의뢰처로 생기고, 바로 기록을 쓸 수 있다. 이름이 겹치면 막는다."""
+    from app.routers.consultations import new_farm, NewFarm, office
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    db = Session(engine, expire_on_commit=False)
+    c = Consultancy(name="컨설팅A")
+    db.add(c); db.flush()
+    vet = User(name="수의사", role="bansuk_vet", pin_hash="x", consultancy_id=c.id)
+    owner = User(name="농장주", role="farm_owner", pin_hash="x")
+    db.add_all([vet, owner]); db.commit()
+    made = new_farm(NewFarm(name="  새농장 "), db, vet)
+    assert made["name"] == "새농장" and made["test_only"]
+    f = db.get(Farm, made["id"])
+    assert f.consultancy_id == c.id and f.contract_type == "test_only"
+    with pytest.raises(HTTPException) as e:
+        new_farm(NewFarm(name="새농장"), db, vet)
+    assert e.value.status_code == 409
+    with pytest.raises(HTTPException):
+        new_farm(NewFarm(name="다른농장"), db, owner)
+    create(f.id, Create(advisor="수의사", visited=local_today(), issue="other", observation="첫 방문", action="상담"), db, vet)
+    o = office(db, vet)
+    assert [x for x in o["farms"] if x["id"] == f.id][0]["test_only"]
+    assert o["visits"][0]["farm_id"] == f.id and o["visits"][0]["house"] is None

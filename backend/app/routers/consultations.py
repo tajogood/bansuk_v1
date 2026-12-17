@@ -11,7 +11,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import inspect, select, text
+from sqlalchemy import func, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -193,17 +193,22 @@ def office(db: Session = Depends(get_db), user: User = Depends(current_user)):
     if user.role not in BANSUK_ROLES:
         raise HTTPException(403, "컨설팅사 전용 화면입니다")
     cid = user.consultancy_id
-    farms = dict(db.execute(select(Farm.id, Farm.name).where(
+    farm_rows = db.execute(select(Farm.id, Farm.name, Farm.contract_type).where(
         Farm.id.in_(accessible_farm_ids(db, user)), Farm.active.is_(True),
-        Farm.consultancy_id == cid).order_by(Farm.name)).all())
+        Farm.consultancy_id == cid).order_by(Farm.name)).all()
+    farms = {i: name for i, name, _ in farm_rows}
     rows = db.scalars(select(Visit).where(
         Visit.farm_id.in_(list(farms)), Visit.consultancy_id == cid,
-        Visit.external.is_(False)).order_by(Visit.visited.desc(), Visit.id.desc()))
+        Visit.external.is_(False)).order_by(Visit.visited.desc(), Visit.id.desc())).all()
+    house_names = dict(db.execute(select(House.id, House.name).where(
+        House.id.in_({v.house_id for v in rows if v.house_id}))).all()) if rows else {}
     visits, used = [], set()
     for v in rows:
         visits.append(dict(id=v.id, farm_id=v.farm_id, visited=v.visited, advisor=v.advisor,
                            issue=ISSUES.get(v.issue, v.issue), observation=v.observation,
-                           action=v.action, shared=v.shared, outcome=v.outcome))
+                           action=v.action, shared=v.shared, outcome=v.outcome, followed=v.followed,
+                           house=house_names.get(v.house_id) if v.house_id else None,
+                           source=bool(v.source_key)))
         if v.source_key:
             used.add(v.source_key)
     photos = []
@@ -212,7 +217,7 @@ def office(db: Session = Depends(get_db), user: User = Depends(current_user)):
         summary = label.get("summary") if label.get("sha256") == doc["sha256"] else None
         photos.append(dict(doc, summary=summary or "상담 자료",
                            saved=doc["note_id"] + ":" + doc["document_id"] in used))
-    return {"farms":[{"id":i,"name":name} for i,name in farms.items()],
+    return {"farms":[{"id":i,"name":name,"test_only":kind=="test_only"} for i,name,kind in farm_rows],
             "visits":visits, "photos":photos,
             "pending":[d for d in photos if d["farm_id"] and d["transcription"] and not d["saved"]]}
 
@@ -260,3 +265,28 @@ def photo(document_id: str, preview: bool = False, db: Session = Depends(get_db)
             raw = buf.getvalue()
     return Response(raw, media_type="image/jpeg", headers={
         "Cache-Control":"private, no-store", "X-Content-Type-Options":"nosniff"})
+
+
+class NewFarm(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    name: str = Field(min_length=1, max_length=100)
+    region: str | None = Field(default=None, max_length=100)
+
+
+@router.post("/api/consultations/farms")
+def new_farm(data: NewFarm, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """방문 기록을 쓰다가 목록에 없는 농장을 등록한다. 사양 관리 계약 전이므로 '의뢰처'(검사만 농장)로 만든다.
+    계약이 정해지면 계정·농장 관리에서 바꾼다."""
+    if user.role not in BANSUK_ROLES or user.consultancy_id is None:
+        raise HTTPException(403, "컨설팅사 직원만 농장을 등록할 수 있습니다")
+    cid = user.consultancy_id
+    same = db.scalar(select(Farm).where(Farm.consultancy_id == cid, func.lower(Farm.name) == data.name.lower()))
+    if same:
+        raise HTTPException(409, "같은 이름의 농장이 이미 있습니다. 목록에서 고르세요")
+    f = Farm(name=data.name, consultancy_id=cid, contract_type="test_only", region=data.region or None,
+             note="컨설팅 방문 기록에서 등록")
+    db.add(f)
+    db.flush()
+    audit(db, user.id, "farm_created", target_farm_id=f.id, detail={"contract_type": "test_only", "via": "consultation"})
+    db.commit()
+    return {"id": f.id, "name": f.name, "test_only": True}

@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { request } from "@/lib/api";
 import Reading, { structuredText } from "./Reading";
 import styles from "./ConsultationPanel.module.css";
@@ -19,14 +19,14 @@ type History = {
   visits: Visit[]; signals: Signal[];
 };
 type Source = { title: string; note_id: string; document_id: string; date_hint: string; transcription: string };
-type Props = { expanded?: boolean; compose?: boolean; selected?: number; imported?: Source; onSaved?: () => void; farmId: number; name: string; token: string; role: string };
+type Props = { expanded?: boolean; compose?: boolean; selected?: number; imported?: Source; onSaved?: () => void; onChanged?: () => void; farmId: number; name: string; token: string; role: string };
 
 export default function ConsultationPanel(props: Props) {
   if (props.token.startsWith("demo_") || !["farm_owner","farm_manager","farm_viewer","admin","bansuk_staff","bansuk_vet"].includes(props.role)) return null;
   return <Panel key={props.token + props.farmId} {...props}/>;
 }
 
-function Panel({ farmId, name, token, expanded, compose, selected, imported, onSaved }: Props) {
+function Panel({ farmId, name, token, role, expanded, compose, selected, imported, onSaved, onChanged }: Props) {
   const path = "/api/farms/" + farmId + "/consultations";
   const [data, setData] = useState<History>();
   const [error, setError] = useState("");
@@ -38,6 +38,9 @@ function Panel({ farmId, name, token, expanded, compose, selected, imported, onS
   const [query, setQuery] = useState("");
   const [sources, setSources] = useState<Source[]>([]);
   const [source, setSource] = useState<Source | undefined>(imported);
+  const [sharing, setSharing] = useState<Visit>();
+  const shareDialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => { if (sharing) shareDialog.current?.showModal(); }, [sharing]);
   const load = useCallback(async () => {
     try {
       setData(await request<History>(path, {cache:"no-store"}, token));
@@ -65,7 +68,8 @@ function Panel({ farmId, name, token, expanded, compose, selected, imported, onS
     try {
       await request(path+(id ? "/"+id : ""), {method:id ? "PATCH":"POST",body:JSON.stringify(body)},token);
       setDraft(undefined); setSource(undefined); setSources([]); setQuery(""); setAdvisor(""); setProvider("");
-      await load(); onSaved?.();
+      await load();
+      if (id) onChanged?.(); else onSaved?.();
     } catch (e) {setError((e as Error).message);}
     finally { setBusy(false); }
   }
@@ -76,17 +80,17 @@ function Panel({ farmId, name, token, expanded, compose, selected, imported, onS
       source_key:source ? source.note_id+":"+source.document_id : null});
   }
   const matchCount = data.signals.filter(s=>s.matches.length).length;
-  return <section className={styles.panel}>
+  return <section className={styles.panel} data-flat={expanded ? "" : undefined} data-alert={matchCount && !open ? "" : undefined}>
     <div className={styles.bar}>
-      <strong>컨설팅 이력 · {visits.length}건</strong>
-      <span>{matchCount ? "현재 경고와 관련된 이력 있음" : "최근 3일 이내 최신 일보 기준"}</span>
-      <button onClick={()=>setOpen(!open)} aria-expanded={open}>{open?"접기":"이력 보기"}</button>
-      {writable && <button className={styles.primary} onClick={()=>start({})}>{staff?"방문 기록 작성":"받은 상담 기록"}</button>}
+      <strong>컨설팅 이력 {visits.length}건</strong>
+      <span>{matchCount ? `지금 경고 ${matchCount}건과 관련된 지난 상담이 있습니다` : data.signals.length ? `지금 경고 ${data.signals.length}건 · 관련된 지난 상담 없음` : ""}</span>
+      {!expanded && <button onClick={()=>setOpen(!open)} aria-expanded={open}>{open?"접기":"펼치기"}</button>}
+      {writable && !draft && <button className={styles.primary} onClick={()=>start({})}>{staff?"방문 기록 쓰기":"받은 상담 기록하기"}</button>}
     </div>
-    {error && <p role="alert">{error}</p>}
-    {data.signals.map(s=><div className={styles.signal} key={s.house_id+s.code}>
+    {error && <p role="alert" className={styles.error}>{error}</p>}
+    {open && data.signals.map(s=><div className={styles.signal} key={s.house_id+s.code}>
       <b>{house(s.house_id)} · {s.date}</b>　{s.message}
-      {writable && <button onClick={()=>start(s)}>이 이슈 기록</button>}
+      {writable && <button onClick={()=>start(s)}>이 경고로 기록</button>}
       {!s.matches.length && <small>유사 이력이 없습니다.</small>}
       {s.matches.map((m,i)=>{
         const v=visits.find(x=>x.id===m.id)!;
@@ -102,7 +106,7 @@ function Panel({ farmId, name, token, expanded, compose, selected, imported, onS
       {draft && <form className={styles.form} onSubmit={save}>
         <b>{name} · {staff?"내부 초안으로 저장 후 직접 공유":"농장 계정에서만 열람"}</b>
         {staff && imported && source && <p>방문 자료 · {source.title} · {source.document_id}</p>}
-        {staff && !imported && <details><summary>에버노트 부분판독.json에서 한 장 선택</summary>
+        {role === "admin" && !imported && <details className={styles.import}><summary>자료 이관 (관리자) · 부분판독.json에서 한 장 가져오기</summary>
           <input type="file" accept=".json" onChange={async e=>{
             const f=e.target.files?.[0]; setSource(undefined); setSources([]); if(!f)return;
             try {
@@ -146,11 +150,27 @@ function Panel({ farmId, name, token, expanded, compose, selected, imported, onS
         <Comparison v={v}/>
         {v.source_key && <a href={"/consultations/?photo="+encodeURIComponent(v.source_key.split(":")[1])}>원본 사진 보기 ↗</a>}
         {staff && v.private_note && <p>내부 메모　{v.private_note}</p>}
-        {staff && !v.shared && <button disabled={busy} onClick={()=>confirm("내부 메모와 원본 번호를 제외한 기록 및 후속 결과가 농장에 계속 남습니다. 공유할까요?")&&submit({op:"share"},v.id)}>농장에 공유</button>}
+        {staff && !v.shared && <button disabled={busy} onClick={()=>setSharing(v)}>농장에 공유…</button>}
         {v.outcome ? <p>{v.followed} · 후속 결과　{v.outcome}</p> : writable && <form onSubmit={e=>{e.preventDefault();submit({op:"follow",outcome:new FormData(e.currentTarget).get("result")},v.id);}}>
           <input name="result" required placeholder={v.external?"농장 보관용 결과":"농장과 공유할 조치 결과"}/><button disabled={busy}>결과 확정</button></form>}
       </details>)}
     </>}
+    <dialog ref={shareDialog} className={styles.dialog} aria-label="농장에 공유" onClose={()=>setSharing(undefined)}>
+      {sharing && <>
+        <h3>{name}에 공유</h3>
+        <p className={styles.hint}>공유하면 농장 계정에 아래 내용이 보입니다. 내부 메모와 원본 사진 번호는 보이지 않고, 공유는 되돌릴 수 없습니다.</p>
+        <div className={styles.preview}>
+          <b>{sharing.visited} · {sharing.provider} / {sharing.advisor} · {house(sharing.house_id)} · {issues[sharing.issue]}</b>
+          <Reading text={sharing.observation}/>
+          <p>조치　{sharing.action}</p>
+          {sharing.outcome && <p>후속 결과　{sharing.outcome}</p>}
+        </div>
+        <div className={styles.actions}>
+          <button onClick={()=>shareDialog.current?.close()}>취소</button>
+          <button className={styles.primary} disabled={busy} onClick={async()=>{const id=sharing.id; shareDialog.current?.close(); await submit({op:"share"},id);}}>농장에 공유</button>
+        </div>
+      </>}
+    </dialog>
   </section>;
 }
 
