@@ -4,10 +4,10 @@ import { useMemo, useState } from "react";
 import { request } from "@/lib/api";
 import css from "./office.module.css";
 
-export type FarmItem = { id: number; name: string; test_only?: boolean };
+export type FarmItem = { id: number; name: string; test_only?: boolean; auto?: boolean };
 
-export default function FarmPicker({ farms, token, onPick }: {
-  farms: FarmItem[]; token: string; onPick: (f: FarmItem) => void;
+export default function FarmPicker({ farms, token, onPick, label = "방문한 농장", allowNew = true }: {
+  farms: FarmItem[]; token: string; onPick: (f: FarmItem) => void; label?: string; allowNew?: boolean;
 }) {
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
@@ -37,7 +37,7 @@ export default function FarmPicker({ farms, token, onPick }: {
   return (
     <div className={css.picker}>
       <label>
-        <span>방문한 농장</span>
+        <span>{label}</span>
         <input autoFocus type="search" value={q} placeholder="농장 이름으로 찾기" onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && hits.length === 1) onPick(hits[0]); }} />
       </label>
@@ -46,13 +46,13 @@ export default function FarmPicker({ farms, token, onPick }: {
           <li key={f.id}>
             <button type="button" onClick={() => onPick(f)}>
               {f.name}
-              {f.test_only && <small>의뢰처</small>}
+              {f.auto ? <small>노트에서 등록</small> : f.test_only && <small>의뢰처</small>}
             </button>
           </li>
         ))}
         {!hits.length && <li className={css.muted}>‘{name}’ 이름의 농장이 없습니다.</li>}
       </ul>
-      {name && !exact && (
+      {allowNew && name && !exact && (
         <div className={css.newFarm}>
           <strong>목록에 없는 농장인가요?</strong>
           <p>‘{name}’을 새 농장으로 등록하고 바로 방문 기록을 씁니다. 사양 관리 계약 전이라 의뢰처로 등록되며, 계약하면 계정·농장 관리에서 바꿀 수 있습니다.</p>

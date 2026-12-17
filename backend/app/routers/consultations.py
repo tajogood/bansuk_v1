@@ -5,6 +5,7 @@ from io import BytesIO
 from pathlib import Path
 from PIL import Image, ImageOps
 from fastapi.responses import Response
+import re
 from collections import defaultdict
 from datetime import date, timedelta
 from typing import Literal
@@ -26,7 +27,9 @@ router = APIRouter(tags=["consultations"])
 PATH = "/api/farms/{farm_id}/consultations"
 ISSUES = {"lay_drop": "산란율 하락", "water_l_drop": "급수량 감소",
           "feed_per_bird_g_drop": "사료 섭취 감소", "mortality_spike": "폐사 증가",
-          "environment": "환경·시설", "growth": "체중·균일도", "other": "기타"}
+          "environment": "환경·시설", "growth": "체중·균일도", "disease": "질병·치료",
+          "vaccine": "백신·접종", "biosecurity": "차단방역·소독", "other": "기타"}
+AUTO_FARM = "컨설팅"  # 방문 기록·노트 이관 중에 만든 농장 (Farm.note 앞머리) — 기존 농장으로 합칠 수 있다
 DAY = timedelta(days=1)
 
 
@@ -40,12 +43,13 @@ class Create(BaseModel):
     observation: str = Field(min_length=1, max_length=5000)
     action: str = Field(min_length=1, max_length=3000)
     private_note: str = Field(default="", max_length=3000)
-    source_key: str | None = Field(default=None, pattern=r"^[a-z0-9]+-\d{8}-\d{4}:\d{4}-\d{3}$")
+    source_key: str | None = Field(default=None, pattern=r"^[a-z0-9]+-\d{8}-\d{4}(:\d{4}-\d{3})?$")
 
 
 class Change(BaseModel):
-    op: Literal["share", "follow"]
+    op: Literal["share", "follow", "move"]
     outcome: str = Field(default="", max_length=3000)
+    farm_id: int | None = None  # op=move: 옮겨 갈 농장
 
 
 def access(db, user, farm_id):
@@ -104,6 +108,13 @@ def change(farm_id: int, visit_id: int, data: Change, db: Session = Depends(get_
         if not staff:
             raise HTTPException(403, "공유 권한이 없습니다")
         v.shared = True
+    elif data.op == "move":
+        if not staff or not data.farm_id:
+            raise HTTPException(403 if not staff else 422, "옮길 농장을 확인하세요")
+        target = own_farm(db, user, data.farm_id)
+        v.farm_id, v.house_id = target.id, None
+        if v.source_key:
+            move_note(db, v.source_key.split(":")[0], target.id)
     else:
         if user.role == "farm_viewer" or not data.outcome.strip():
             raise HTTPException(403 if user.role == "farm_viewer" else 422, "조치 결과를 확인하세요")
@@ -111,6 +122,22 @@ def change(farm_id: int, visit_id: int, data: Change, db: Session = Depends(get_
             raise HTTPException(409, "이미 결과가 등록되었습니다")
         v.outcome, v.followed = data.outcome.strip(), local_today()
     return save(db, v, user, data.op)
+
+
+def own_farm(db, user, farm_id):
+    f = db.get(Farm, farm_id)
+    if not f or not f.active or f.consultancy_id != user.consultancy_id or farm_id not in accessible_farm_ids(db, user):
+        raise HTTPException(404, "옮길 농장을 찾을 수 없습니다")
+    return f
+
+
+def has_notes(db):
+    return inspect(db.connection()).has_table("ev26_note")
+
+
+def move_note(db, note_id, farm_id):
+    if has_notes(db):
+        db.execute(text("UPDATE ev26_note SET farm_id=:f WHERE note_id=:n"), {"f": farm_id, "n": note_id})
 
 
 def context(rows, when):
@@ -193,10 +220,10 @@ def office(db: Session = Depends(get_db), user: User = Depends(current_user)):
     if user.role not in BANSUK_ROLES:
         raise HTTPException(403, "컨설팅사 전용 화면입니다")
     cid = user.consultancy_id
-    farm_rows = db.execute(select(Farm.id, Farm.name, Farm.contract_type).where(
+    farm_rows = db.execute(select(Farm.id, Farm.name, Farm.contract_type, Farm.note).where(
         Farm.id.in_(accessible_farm_ids(db, user)), Farm.active.is_(True),
         Farm.consultancy_id == cid).order_by(Farm.name)).all()
-    farms = {i: name for i, name, _ in farm_rows}
+    farms = {i: name for i, name, _, _ in farm_rows}
     rows = db.scalars(select(Visit).where(
         Visit.farm_id.in_(list(farms)), Visit.consultancy_id == cid,
         Visit.external.is_(False)).order_by(Visit.visited.desc(), Visit.id.desc())).all()
@@ -210,16 +237,64 @@ def office(db: Session = Depends(get_db), user: User = Depends(current_user)):
                            house=house_names.get(v.house_id) if v.house_id else None,
                            source=bool(v.source_key)))
         if v.source_key:
-            used.add(v.source_key)
-    photos = []
-    for doc in documents(db, user, farms):
-        label = summaries().get(doc["document_id"], {})
-        summary = label.get("summary") if label.get("sha256") == doc["sha256"] else None
-        photos.append(dict(doc, summary=summary or "상담 자료",
-                           saved=doc["note_id"] + ":" + doc["document_id"] in used))
-    return {"farms":[{"id":i,"name":name,"test_only":kind=="test_only"} for i,name,kind in farm_rows],
-            "visits":visits, "photos":photos,
-            "pending":[d for d in photos if d["farm_id"] and d["transcription"] and not d["saved"]]}
+            used.add(v.source_key.split(":")[0])
+    return {"farms":[{"id":i,"name":name,"test_only":kind=="test_only","auto":(note or "").startswith(AUTO_FARM)}
+                     for i,name,kind,note in farm_rows],
+            "visits":visits, "notes":list(source_notes(db, user, farms, used))}
+
+
+def source_notes(db, user, farms, used):
+    """방문 기록의 원본이 되는 지난 노트(사진 노트·농장 메모). 아직 옮기지 않은 것은 사유와 함께."""
+    if user.consultancy_id is None or not has_notes(db):
+        return
+    cols = {c["name"] for c in inspect(db.connection()).get_columns("ev26_note")}
+    reason = "n.move_note" if "move_note" in cols else "NULL"
+    rows = db.execute(text(f"""
+        SELECT n.note_id,n.title,n.date_hint,n.farm_id,n.category,n.body,{reason} AS move_note
+        FROM ev26_note n
+        WHERE n.consultancy_id=:cid AND (n.category='농장메모' OR {reason} IS NOT NULL OR EXISTS (
+            SELECT 1 FROM ev26_document d WHERE d.note_id=n.note_id AND d.kind='consult'))
+        ORDER BY n.date_hint DESC NULLS LAST, n.note_id DESC
+    """), {"cid": user.consultancy_id}).mappings().all()
+    pages = defaultdict(list)
+    for d in db.execute(text("""
+        SELECT d.note_id,d.document_id,d.sha256,d.transcription FROM ev26_document d
+        JOIN ev26_note n ON n.note_id=d.note_id
+        WHERE n.consultancy_id=:cid AND d.kind='consult' ORDER BY d.document_id
+    """), {"cid": user.consultancy_id}).mappings():
+        label = summaries().get(d["document_id"], {})
+        pages[d["note_id"]].append({"document_id": d["document_id"], "transcription": d["transcription"] or "",
+                                    "summary": label.get("summary") if label.get("sha256") == d["sha256"] else None})
+    for n in rows:
+        if n["farm_id"] is not None and n["farm_id"] not in farms:
+            continue
+        saved = n["note_id"] in used
+        why = None if saved else (n["move_note"] or ("농장 이름 없음" if n["farm_id"] is None else
+                                                     "방문 날짜 없음" if not n["date_hint"] else "아직 옮기지 않음"))
+        text_all = "\n".join([n["body"] or "", *(p["transcription"] for p in pages.get(n["note_id"], []))])
+        yield {"note_id": n["note_id"], "title": n["title"], "date_hint": n["date_hint"], "farm_id": n["farm_id"],
+               "body": n["body"] or "", "pages": pages.get(n["note_id"], []), "saved": saved, "reason": why,
+               "issue": None if saved else guess_issue(text_all)}
+
+
+# 노트 글에서 상담 주제를 짐작할 때 쓰는 낱말. 같은 점수면 앞에 있는 주제(문제 성격이 뚜렷한 쪽)를 고른다.
+ISSUE_WORDS = {
+    "disease": r"질병|감염|대장균|마이코|\bMG\b|\bMS\b|콕시|장염|기생충|구충|항생|투약|처방|증상|호흡기|설사|바이러스|세균|진드기|와구모|살모넬라|\bIB\b|\bND\b|저병원성|LPAI|코라이자|마렉|낭충",
+    "mortality_spike": r"폐사|도태|부검",
+    "lay_drop": r"산란율|산란\s*저하|산란이|난중|오란|파란|방란|난각|연란",
+    "vaccine": r"백신|접종|분무",
+    "growth": r"체중|균일도|육성|중추",
+    "water_l_drop": r"음수|급수|니플|음용수",
+    "feed_per_bird_g_drop": r"사료\s*섭취|섭취량|사료량|급여량",
+    "environment": r"환기|온도|습도|휀|팬|입기|점등|조명|조도|시설|난상|계분|쿨링|에어덕트|케이지|급이기",
+    "biosecurity": r"방역|소독|차단|출입",
+}
+
+
+def guess_issue(text: str) -> str:
+    score = {k: len(re.findall(p, text)) for k, p in ISSUE_WORDS.items()}
+    best = max(score.values(), default=0)
+    return next((k for k, v in score.items() if v == best), "other") if best else "other"
 
 
 @lru_cache(maxsize=1)
@@ -284,9 +359,42 @@ def new_farm(data: NewFarm, db: Session = Depends(get_db), user: User = Depends(
     if same:
         raise HTTPException(409, "같은 이름의 농장이 이미 있습니다. 목록에서 고르세요")
     f = Farm(name=data.name, consultancy_id=cid, contract_type="test_only", region=data.region or None,
-             note="컨설팅 방문 기록에서 등록")
+             note=AUTO_FARM + " 방문 기록에서 등록")
     db.add(f)
     db.flush()
     audit(db, user.id, "farm_created", target_farm_id=f.id, detail={"contract_type": "test_only", "via": "consultation"})
     db.commit()
     return {"id": f.id, "name": f.name, "test_only": True}
+
+
+class Merge(BaseModel):
+    into: int
+
+
+@router.post("/api/consultations/farms/{farm_id}/merge")
+def merge_farm(farm_id: int, data: Merge, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """방문 기록·노트 이관 중에 만든 농장을 기존 농장으로 합친다: 기록과 원본 노트를 옮기고 이 농장은 닫는다."""
+    if user.role not in BANSUK_ROLES:
+        raise HTTPException(403, "컨설팅사 직원만 합칠 수 있습니다")
+    src, dst = own_farm(db, user, farm_id), own_farm(db, user, data.into)
+    if src.id == dst.id:
+        raise HTTPException(422, "같은 농장입니다")
+    if not (src.note or "").startswith(AUTO_FARM):
+        raise HTTPException(409, "컨설팅 기록에서 새로 만든 농장만 합칠 수 있습니다")
+    if db.scalar(select(func.count()).select_from(House).where(House.farm_id == src.id)):
+        raise HTTPException(409, "계사가 등록된 농장은 합칠 수 없습니다. 계정·농장 관리에서 정리하세요")
+    visits = db.scalars(select(Visit).where(Visit.farm_id == src.id)).all()
+    taken = set(db.scalars(select(Visit.source_key).where(Visit.farm_id == dst.id, Visit.source_key.is_not(None))))
+    if any(v.source_key and v.source_key in taken for v in visits):
+        raise HTTPException(409, "같은 원본에서 옮긴 기록이 두 농장에 모두 있습니다")
+    for v in visits:
+        v.farm_id, v.house_id = dst.id, None
+    if has_notes(db):
+        db.execute(text("UPDATE ev26_note SET farm_id=:d WHERE farm_id=:s"), {"d": dst.id, "s": src.id})
+        if inspect(db.connection()).has_table("ev26_evidence"):
+            db.execute(text("UPDATE ev26_evidence SET farm_id=:d WHERE farm_id=:s"), {"d": dst.id, "s": src.id})
+    src.active = False
+    src.note = f"{src.note} · {dst.name}(#{dst.id})로 합침"
+    audit(db, user.id, "farm_merged", target_farm_id=dst.id, detail={"from": src.id, "visits": len(visits)})
+    db.commit()
+    return {"into": dst.id, "visits": len(visits)}

@@ -103,19 +103,19 @@ def test_office_scope_and_import_queue():
     vet=User(name="수의사",role="bansuk_vet",pin_hash="x",consultancy_id=1)
     other=User(name="다른 수의사",role="admin",pin_hash="x",consultancy_id=2)
     db.add_all([vet,other]);db.commit()
-    assert office(db,vet)["pending"]==[]
+    assert office(db,vet)["notes"]==[]
     with pytest.raises(HTTPException):
         office(db,User(role="farm_owner"))
-    db.execute(text("create table ev26_note(note_id text,title text,date_hint text,farm_id int,consultancy_id int)"))
+    db.execute(text("create table ev26_note(note_id text,title text,date_hint text,farm_id int,consultancy_id int,category text,body text)"))
     db.execute(text("create table ev26_document(note_id text,document_id text,transcription text,kind text,status text,sha256 text,file_data blob)"))
-    db.execute(text("insert into ev26_note values ('yeongho-20261215-0010','농장1','2026-11-17',1,1),('bad','잘못된 연결','2026-11-17',2,1)"))
+    db.execute(text("insert into ev26_note values ('yeongho-20261215-0010','농장1','2026-11-17',1,1,'사진',''),('bad','잘못된 연결','2026-11-17',2,1,'사진','')"))
     db.execute(text("insert into ev26_document(note_id,document_id,transcription,kind,status) values ('yeongho-20261215-0010','0010-002','확인','consult','partial'),('bad','0022-001','미연결','consult','partial')"))
-    assert len(office(db,vet)["pending"])==1
-    assert not office(db,other)["pending"]
+    assert [n["saved"] for n in office(db,vet)["notes"]]==[False]
+    assert not office(db,other)["notes"]
     create(1,Create(advisor="원장",visited=local_today(),issue="other",observation="점검",action="후속 확인",
                     source_key="yeongho-20261215-0010:0010-002"),db,vet)
     assert len(office(db,vet)["visits"])==1
-    assert not office(db,vet)["pending"]
+    assert [n["saved"] for n in office(db,vet)["notes"]]==[True]
     assert not office(db,other)["visits"]
     from app.routers.consultations import photo
     from PIL import Image
@@ -123,17 +123,17 @@ def test_office_scope_and_import_queue():
     buf=BytesIO()
     Image.new("RGB",(1400,200)).save(buf,"JPEG")
     db.execute(text("update ev26_document set file_data=:data"),{"data":buf.getvalue()})
-    assert office(db,vet)["photos"][0]["saved"]
+    assert office(db,vet)["notes"][0]["pages"][0]["document_id"]=="0010-002"
     assert photo("0010-002",False,db,vet).body==buf.getvalue()
     assert Image.open(BytesIO(photo("0010-002",True,db,vet).body)).width==1200
     for actor,key in [(other,"0010-002"),(vet,"0022-001"),(User(role="farm_owner"),"0010-002")]:
         with pytest.raises(HTTPException):
             photo(key,False,db,actor)
     db.execute(text("update ev26_note set farm_id=null where note_id='bad'"))
-    assert len(office(db,vet)["photos"])==2
-    assert not office(db,other)["photos"]
+    assert len(office(db,vet)["notes"])==2
+    assert not office(db,other)["notes"]
     db.execute(text("update ev26_document set kind='other'"))
-    assert not office(db,vet)["photos"]
+    assert not office(db,vet)["notes"]
     with pytest.raises(HTTPException):
         photo("0010-002",False,db,vet)
     db.close()

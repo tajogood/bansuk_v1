@@ -41,3 +41,7 @@
 .preview p{white-space:pre-wrap;margin:6px 0}
 .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 .panel[data-flat]{border:0;padding:0;margin:0;background:transparent}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:10px 0}
+.fields label{display:grid;gap:4px;font-size:12.5px;font-weight:650;color:var(--bs-ink-2)}
+.fields :is(input,select){font-size:14px;font-weight:400;color:var(--bs-ink)}
+.need{margin:0 0 8px;color:var(--bs-bad);font-size:12px;font-weight:600}
