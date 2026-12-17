@@ -1700,3 +1700,8 @@ html[data-theme="dark"] .kpi .kpi-cell.is-on .kpi-label { color: var(--bs-yolk);
 .ref-src.is-none { color: var(--st-observe); }
 .ref-src a { color: var(--bs-barn); }
 .bf-ref { margin: -4px 0 10px; }
+
+/* 어두운 테마: 펼친 선택 목록(농장 선택 등)의 글자가 바탕에 묻히지 않게 */
+html[data-theme="dark"] select option,
+html[data-theme="dark"] select optgroup { background-color: #12231b; color: #e6efe9; }
+html[data-theme="dark"] select option:checked { background-color: #1f6b4f; color: #fff; }

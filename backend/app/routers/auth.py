@@ -41,7 +41,8 @@ def _farms_for(db: Session, user: User) -> list[dict]:
     from ..models import FarmGroup
 
     groups = {g.id: g.name for g in db.query(FarmGroup)}
-    return [{"id": f.id, "name": f.name, "region": f.region, "group": {"id": f.group_id, "name": groups.get(f.group_id)} if f.group_id else None}
+    return [{"id": f.id, "name": f.name, "region": f.region, "group": {"id": f.group_id, "name": groups.get(f.group_id)} if f.group_id else None,
+             "test_only": f.contract_type == "test_only"}
             for f in q.order_by(Farm.name)]
 
 

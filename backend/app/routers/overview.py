@@ -50,7 +50,9 @@ def overview(days: int = 90, user: User = Depends(_bansuk), db: Session = Depend
     days = min(max(days, 14), 365)
     since = today - dt.timedelta(days=days)
     mine = accessible_farm_ids(db, user)
-    farms = db.query(Farm).filter(Farm.active.is_(True), Farm.id.in_(mine or [0])).order_by(Farm.name).all()
+    # 검사만 의뢰한 농장(성적서를 가져오며 생긴 농장)은 운영 현황에서 뺀다 — 검사 화면에서만 다룬다
+    farms = (db.query(Farm).filter(Farm.active.is_(True), Farm.id.in_(mine or [0]), Farm.contract_type != "test_only")
+             .order_by(Farm.name).all())
 
     recs: dict[int, list[DailyRecord]] = defaultdict(list)
     for r in db.query(DailyRecord).filter(DailyRecord.date > since, DailyRecord.date <= today, DailyRecord.farm_id.in_(mine or [0])):

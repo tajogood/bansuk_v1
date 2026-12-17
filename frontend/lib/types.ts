@@ -134,7 +134,7 @@ export type Dashboard = {
   }[];
 };
 
-export type Farm = { id: number; name: string; region: string | null; group?: { id: number; name: string } | null };
+export type Farm = { id: number; name: string; region: string | null; group?: { id: number; name: string } | null; test_only?: boolean };
 export type PinRule = { kind: "digits6" | "password"; rule: string };
 
 export type SessionUser = {
