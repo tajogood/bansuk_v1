@@ -1,0 +1,23 @@
+# 서버 배포 (Ubuntu 24.04)
+
+## 처음 설치
+EC2 등 Ubuntu 서버에서 (EC2 콘솔의 "연결 → EC2 Instance Connect" 브라우저 터미널이면 충분):
+
+    curl -fsSL https://raw.githubusercontent.com/tajogood/bansuk_v1/main/deploy/install-ubuntu.sh -o install.sh
+    sudo bash install.sh
+
+관리자 이메일을 물은 뒤 5~10분 걸린다. 끝에 나오는 **암호화 키**와 **관리자 임시 비밀번호**를 보관한다.
+
+## 자주 쓰는 명령
+- 최신 코드로 업데이트(받기·빌드·재시작): `sudo systemctl restart farm`
+- 상태: `sudo systemctl status farm` · 기록: `sudo -u app /opt/app/server/start.sh logs`
+- 수동 백업: `sudo farm-backup` (매일 03:00 자동, `/opt/app/backups`, 14일 보관)
+
+## 도메인·HTTPS
+도메인의 A 레코드를 서버 IP로 맞춘 뒤 `/etc/caddy/Caddyfile` 의 `:80` 을 도메인으로 바꾸고 `sudo systemctl reload caddy`.
+
+## 저장소가 비공개일 때 (배포 키)
+    sudo -u app ssh-keygen -t ed25519 -N "" -f /opt/app/.ssh/deploy -C farm-server
+    sudo cat /opt/app/.ssh/deploy.pub     # GitHub 저장소 Settings → Deploy keys → Add (읽기 전용)
+    sudo -u app git -C /opt/app/server config core.sshCommand "ssh -i /opt/app/.ssh/deploy -o StrictHostKeyChecking=accept-new"
+    sudo -u app git -C /opt/app/server remote set-url origin git@github.com:tajogood/bansuk_v1.git
