@@ -1,4 +1,10 @@
 """한 농장 안에서만 공개 범위가 맞는 과거 방문을 현재 생산 경고와 대조한다."""
+import json
+from functools import lru_cache
+from io import BytesIO
+from pathlib import Path
+from PIL import Image, ImageOps
+from fastapi.responses import Response
 from collections import defaultdict
 from datetime import date, timedelta
 from typing import Literal
@@ -200,19 +206,57 @@ def office(db: Session = Depends(get_db), user: User = Depends(current_user)):
                            action=v.action, shared=v.shared, outcome=v.outcome))
         if v.source_key:
             used.add(v.source_key)
-    pending = []
-    schema = inspect(db.connection())
-    if cid is not None and schema.has_table("ev26_note") and schema.has_table("ev26_document"):
-        docs = db.execute(text("""
-            SELECT n.note_id,n.title,n.date_hint,n.farm_id,d.document_id,d.transcription
-            FROM ev26_note n JOIN ev26_document d ON d.note_id=n.note_id
-            JOIN farm f ON f.id=n.farm_id AND f.consultancy_id=n.consultancy_id
-            WHERE n.consultancy_id=:cid AND d.kind='consult' AND d.status='partial'
-            ORDER BY n.date_hint DESC, d.document_id
-        """), {"cid":cid}).mappings()
-        for d in docs:
-            key = d["note_id"] + ":" + d["document_id"]
-            if d["farm_id"] in farms and d["transcription"] and key not in used:
-                pending.append(dict(d))
+    photos = []
+    for doc in documents(db, user, farms):
+        label = summaries().get(doc["document_id"], {})
+        summary = label.get("summary") if label.get("sha256") == doc["sha256"] else None
+        photos.append(dict(doc, summary=summary or "상담 자료",
+                           saved=doc["note_id"] + ":" + doc["document_id"] in used))
     return {"farms":[{"id":i,"name":name} for i,name in farms.items()],
-            "visits":visits, "pending":pending}
+            "visits":visits, "photos":photos,
+            "pending":[d for d in photos if d["farm_id"] and d["transcription"] and not d["saved"]]}
+
+
+@lru_cache(maxsize=1)
+def summaries():
+    path = Path(__file__).resolve().parents[2] / "data" / "consultation-summaries.json"
+    return json.loads(path.read_text(encoding="utf8")) if path.exists() else {}
+
+
+def documents(db, user, farms, photo_id=None):
+    schema = inspect(db.connection())
+    if user.consultancy_id is None or not all(schema.has_table(t) for t in ("ev26_note","ev26_document")):
+        return
+    fields = "d.file_data" if photo_id is not None else "d.sha256,d.transcription"
+    condition = "AND d.document_id=:photo" if photo_id is not None else ""
+    docs = db.execute(text(f"""
+        SELECT n.note_id,n.title,n.date_hint,n.farm_id,d.document_id,{fields}
+        FROM ev26_note n JOIN ev26_document d ON d.note_id=n.note_id
+        WHERE n.consultancy_id=:cid AND d.kind='consult' {condition}
+        ORDER BY n.date_hint DESC NULLS LAST, d.document_id
+    """), {"cid":user.consultancy_id, "photo":photo_id}).mappings()
+    for doc in docs:
+        if doc["farm_id"] is None or doc["farm_id"] in farms:
+            yield doc
+
+
+@router.get("/api/consultations/photos/{document_id}")
+def photo(document_id: str, preview: bool = False, db: Session = Depends(get_db),
+          user: User = Depends(current_user)):
+    if user.role not in BANSUK_ROLES:
+        raise HTTPException(403, "컨설팅사 전용 사진입니다")
+    farms = set(db.scalars(select(Farm.id).where(
+        Farm.id.in_(accessible_farm_ids(db, user)), Farm.active.is_(True),
+        Farm.consultancy_id == user.consultancy_id)))
+    doc = next(documents(db, user, farms, document_id), None)
+    if not doc or not doc["file_data"]:
+        raise HTTPException(404, "사진이 없습니다")
+    raw = bytes(doc["file_data"])
+    if preview:
+        with Image.open(BytesIO(raw)) as im:
+            im.thumbnail((1200, 1200))
+            buf = BytesIO()
+            ImageOps.exif_transpose(im).convert("RGB").save(buf, "JPEG", quality=88)
+            raw = buf.getvalue()
+    return Response(raw, media_type="image/jpeg", headers={
+        "Cache-Control":"private, no-store", "X-Content-Type-Options":"nosniff"})

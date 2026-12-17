@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { request } from "@/lib/api";
+import Reading, { structuredText } from "./Reading";
 import styles from "./ConsultationPanel.module.css";
 
 type Metrics = Record<string, number | null>;
@@ -91,7 +92,7 @@ function Panel({ farmId, name, token, expanded, compose, selected, imported, onS
         const v=visits.find(x=>x.id===m.id)!;
         return <details key={v.id} open={i===0}>
           <summary>{v.visited} · {v.provider} / {v.advisor} · {house(v.house_id)} — {m.reason.join(" · ")}</summary>
-          <p>당시 상황　{v.observation}</p><p>당시 조치　{v.action}</p>
+          <Reading text={v.observation}/><p>당시 조치　{v.action}</p>
           <p>후속 결과　{v.outcome||"미확인"}</p>
           <Comparison v={v} current={s.metrics}/>
         </details>;
@@ -100,7 +101,7 @@ function Panel({ farmId, name, token, expanded, compose, selected, imported, onS
     {open && <>
       {draft && <form className={styles.form} onSubmit={save}>
         <b>{name} · {staff?"내부 초안으로 저장 후 직접 공유":"농장 계정에서만 열람"}</b>
-        {staff && imported && source && <p>원본 대조 필요 · {source.title} · {source.document_id}</p>}
+        {staff && imported && source && <p>방문 자료 · {source.title} · {source.document_id}</p>}
         {staff && !imported && <details><summary>에버노트 부분판독.json에서 한 장 선택</summary>
           <input type="file" accept=".json" onChange={async e=>{
             const f=e.target.files?.[0]; setSource(undefined); setSources([]); if(!f)return;
@@ -114,7 +115,7 @@ function Panel({ farmId, name, token, expanded, compose, selected, imported, onS
             <option value="">직접 작성</option>
             {sources.map(x=><option key={x.document_id} value={x.document_id}>{x.title} · {x.document_id}</option>)}
           </select>
-          {source && <p>{source.transcription}</p>}
+          {source && <Reading text={source.transcription}/>}
         </details>}
         <div key={source?.document_id||JSON.stringify(draft)}>
           <div className={styles.bar}>
@@ -124,10 +125,9 @@ function Panel({ farmId, name, token, expanded, compose, selected, imported, onS
             <select aria-label="계사" name="house_id" defaultValue={draft.house_id||""}><option value="">농장 전체</option>{houses.map(h=><option key={h.id} value={h.id}>{h.name}</option>)}</select>
             <select aria-label="이슈" name="issue" defaultValue={draft.code||"other"}>{Object.entries(issues).map(([k,v])=><option value={k} key={k}>{v}</option>)}</select>
           </div>
-          <textarea name="observation" required placeholder="관찰한 상황과 판단 근거" defaultValue={source?.transcription||draft.message||""}/>
+          <textarea name="observation" required placeholder="관찰한 상황과 판단 근거" defaultValue={structuredText(source?.transcription||"")||draft.message||""}/>
           <textarea name="action" required placeholder="권고 또는 실시한 조치와 후속 확인 사항"/>
           {staff && <textarea name="private_note" placeholder="컨설팅사 내부 메모 · 농장 비공개"/>}
-          {source && <label><input type="checkbox" required/> 원본과 농장, 방문일, 판독 내용을 대조했습니다.</label>}
         </div>
         <button disabled={busy} className={styles.primary}>저장</button> <button type="button" onClick={()=>setDraft(undefined)}>취소</button>
       </form>}
@@ -141,10 +141,10 @@ function Panel({ farmId, name, token, expanded, compose, selected, imported, onS
       {!list.length && <p>표시할 기록이 없습니다.</p>}
       {list.map(v=><details key={v.id} open={selected===v.id}>
         <summary>{v.visited}　{v.provider} / {v.advisor}　{house(v.house_id)} · {issues[v.issue]}　{v.external?"농장 등록":v.shared?"공유됨":"내부"} · {v.outcome?"결과 등록":"결과 대기"}</summary>
-        <p>{v.observation}</p><p>조치　{v.action}</p>
+        <Reading text={v.observation}/><p>조치　{v.action}</p>
         {v.signals.length>0 && <p>방문일 경고　{v.signals.map(a=>issues[a]).join(", ")}</p>}
         <Comparison v={v}/>
-        {v.source_key && <small>출처 {v.source_key}</small>}
+        {v.source_key && <a href={"/consultations/?photo="+encodeURIComponent(v.source_key.split(":")[1])}>원본 사진 보기 ↗</a>}
         {staff && v.private_note && <p>내부 메모　{v.private_note}</p>}
         {staff && !v.shared && <button disabled={busy} onClick={()=>confirm("내부 메모와 원본 번호를 제외한 기록 및 후속 결과가 농장에 계속 남습니다. 공유할까요?")&&submit({op:"share"},v.id)}>농장에 공유</button>}
         {v.outcome ? <p>{v.followed} · 후속 결과　{v.outcome}</p> : writable && <form onSubmit={e=>{e.preventDefault();submit({op:"follow",outcome:new FormData(e.currentTarget).get("result")},v.id);}}>
