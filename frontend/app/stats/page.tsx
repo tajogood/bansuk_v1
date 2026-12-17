@@ -9,7 +9,7 @@ import { useEffect, useMemo, useState } from "react";
 import BandChart from "@/components/viz/BandChart";
 import Columns from "@/components/viz/Columns";
 import { loadSession, statsApi, type StatHouse, type StatMetric, type StatSeries, type StatsDash } from "@/lib/api";
-import { pickFarm, rememberFarm } from "@/lib/currentFarm";
+import { pickFarm, rememberFarm, opsFarms } from "@/lib/currentFarm";
 import { useLang, useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
 import "../dash.css";
@@ -84,10 +84,10 @@ export default function StatsPage() {
             {d && <RefSource refs={d.references ?? []} manageLink={!session.user.role.startsWith("farm_")} />}
           </div>
         </div>
-        {!session.user.role.startsWith("farm_") && session.farms.length > 1 && (
+        {!session.user.role.startsWith("farm_") && opsFarms(session.farms).length > 1 && (
           <select className="gp-pick" value={farmId} aria-label={t("농장")}
             onChange={(e) => { const id = Number(e.target.value); rememberFarm(id); setFarmId(id); window.history.replaceState(null, "", `/stats/?farm=${id}`); }}>
-            {session.farms.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+            {opsFarms(session.farms).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
           </select>
         )}
       </header>

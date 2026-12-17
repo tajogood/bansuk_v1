@@ -17,9 +17,14 @@ export function rememberFarm(id: number): void {
   }
 }
 
+/** 운영 화면(계군·입력·출하·통계·보고서)에서 고를 농장: 검사만 의뢰한 농장은 뺀다. */
+export function opsFarms<T extends { test_only?: boolean }>(farms: T[]): T[] {
+  return farms.filter((f) => !f.test_only);
+}
+
 export function pickFarm(s: Session | null, fromUrl?: number | null): number {
   if (!s) return 0;
-  const ids = s.farms.map((f) => f.id);
+  const ids = opsFarms(s.farms).map((f) => f.id);
   const bansuk = isBansukRole(s.user.role);
   if (fromUrl && (bansuk || ids.includes(fromUrl))) {
     if (!bansuk) rememberFarm(fromUrl);

@@ -379,6 +379,18 @@ def accessible_farm_ids(db: Session, user: User) -> set[int]:
     return {r.farm_id for r in db.query(UserFarm).filter(UserFarm.user_id == user.id)}
 
 
+def managed_farm_ids(db: Session, user: User) -> set[int]:
+    """운영 화면(현황·성적 비교·그룹·방역·접종)에 나오는 농장: 볼 수 있는 농장 중 '검사만 의뢰'한 농장을 뺀 것.
+    검사만 의뢰한 농장은 성적서를 가져오며 생긴 의뢰처라 사양 기록이 없다 — 검사 화면에서만 다룬다."""
+    from .models import Farm
+
+    ids = accessible_farm_ids(db, user)
+    if not ids:
+        return ids
+    lab_only = {i for (i,) in db.query(Farm.id).filter(Farm.id.in_(ids), Farm.contract_type == "test_only")}
+    return ids - lab_only
+
+
 def require_farm(db: Session, user: User, farm_id: int) -> None:
     if farm_id not in accessible_farm_ids(db, user):
         raise HTTPException(403, "이 농장에 대한 권한이 없습니다")

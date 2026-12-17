@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from ..audit import audit
 from ..db import get_db
 from ..models import Flock, FlockProgram, PlannedVaccination, ProgramItem, User, Vaccination, Vaccine, VaccineProgram
-from ..security import BANSUK_ROLES, accessible_farm_ids, cid_eq, current_cid, current_user, owned, require_farm, require_own_farm
+from ..security import BANSUK_ROLES, cid_eq, current_cid, current_user, owned, require_farm, require_own_farm, managed_farm_ids
 from ..services import vaccines as svc
 from ..services.flocks import age_days
 
@@ -628,7 +628,7 @@ def plan_targets(user: User = Depends(_bansuk), db: Session = Depends(get_db)):
     from ..models import Farm, FlockLocation, House
 
     today = svc.local_today()
-    farms = {f.id: f for f in db.query(Farm).filter(Farm.active.is_(True), Farm.id.in_(accessible_farm_ids(db, user) or [0]))}
+    farms = {f.id: f for f in db.query(Farm).filter(Farm.active.is_(True), Farm.id.in_(managed_farm_ids(db, user) or [0]))}
     progs = {p.id: p for p in db.query(VaccineProgram).filter(cid_eq(VaccineProgram.consultancy_id))}
     out: dict[int, dict] = {}
     for fl in db.query(Flock).filter(Flock.status != "closed").order_by(Flock.placed_on.desc()):
@@ -658,7 +658,7 @@ def plan_targets(user: User = Depends(_bansuk), db: Session = Depends(get_db)):
 @router.get("/vaccination/due")
 def due(days: int = 14, user: User = Depends(_bansuk), db: Session = Depends(get_db)):
     """모든 농장의 밀린 접종과 앞으로 N일 안의 접종."""
-    return {"items": svc.due_board(db, accessible_farm_ids(db, user), min(max(days, 1), 60)), "today": svc.local_today().isoformat()}
+    return {"items": svc.due_board(db, managed_farm_ids(db, user), min(max(days, 1), 60)), "today": svc.local_today().isoformat()}
 
 
 @router.get("/farms/{farm_id}/vaccination/upcoming")

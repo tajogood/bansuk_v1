@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { loadSession, opsApi, setupApi, type SetupPartner, type Shipments } from "@/lib/api";
 import { todayISO } from "@/lib/format";
-import { pickFarm } from "@/lib/currentFarm";
+import { pickFarm, opsFarms } from "@/lib/currentFarm";
 import { useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
 import "../shipping.css";
@@ -64,9 +64,9 @@ export default function ShippingPage() {
           <h1>{t("출하")}</h1>
           <p>{farm?.name}</p>
         </div>
-        {session.farms.length > 1 && (
+        {opsFarms(session.farms).length > 1 && (
           <select value={farmId} onChange={(e) => { setFarmId(Number(e.target.value)); setData(null); }} aria-label={t("농장")}>
-            {session.farms.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+            {opsFarms(session.farms).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
           </select>
         )}
       </header>

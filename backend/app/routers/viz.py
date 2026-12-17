@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import DailyRecord, Farm, FarmGroup, User
 from ..services.references import resolver
-from ..security import BANSUK_ROLES, accessible_farm_ids, current_user, require_farm
+from ..security import BANSUK_ROLES, current_user, require_farm, managed_farm_ids
 from ..services import farmops as fo, stats
 from ..services.metrics import total_eggs
 from ..services.vaccines import local_today
@@ -126,7 +126,7 @@ def flows(farm_id: int, days: int = Query(30, ge=7, le=90), user: User = Depends
 
 
 def _visible(db: Session, user: User, scope: str) -> list[Farm]:
-    allowed = accessible_farm_ids(db, user)
+    allowed = managed_farm_ids(db, user)
     q = db.query(Farm).filter(Farm.active.is_(True))
     if scope == "all":
         if user.role not in BANSUK_ROLES:

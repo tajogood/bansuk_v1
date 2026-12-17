@@ -1,5 +1,5 @@
 "use client";
-import { pickFarm } from "@/lib/currentFarm";
+import { pickFarm, opsFarms } from "@/lib/currentFarm";
 
 import { Tip } from "@/components/help/Help";
 import { useCallback, useEffect, useState } from "react";
@@ -284,9 +284,9 @@ export default function FlocksPage() {
         <NotificationBell token={session.token} />
       </header>
       <div className="cs-body fl-body">
-        {session.farms.length > 1 && (
+        {opsFarms(session.farms).length > 1 && (
           <select className="fl-farm" value={farmId ?? ""} onChange={(e) => setFarmId(Number(e.target.value))} aria-label={t("농장 선택")}>
-            {session.farms.map((f) => (
+            {opsFarms(session.farms).map((f) => (
               <option key={f.id} value={f.id}>
                 {f.name}
               </option>

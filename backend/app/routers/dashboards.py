@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from ..audit import audit
 from ..db import get_db
 from ..models import DashboardLayout, Farm, FarmGroup, User
-from ..security import BANSUK_ROLES, accessible_farm_ids, current_cid, current_user, require_farm
+from ..security import BANSUK_ROLES, current_cid, current_user, require_farm, managed_farm_ids
 from ..services import catalog as cat
 
 router = APIRouter(prefix="/api", tags=["dashboards"])
@@ -68,7 +68,7 @@ def _scope_check(db: Session, user: User, scope: str) -> tuple[bool, bool]:
     kind, _, sid = scope.partition(":")
     if not sid.lstrip("-").isdigit():
         raise HTTPException(400, "잘못된 범위입니다")
-    allowed = accessible_farm_ids(db, user)
+    allowed = managed_farm_ids(db, user)
     if kind == "group" and int(sid) < 0:  # 그룹이 없는 농장 하나 = 그 농장만의 그룹 → 농장 범위와 같게
         kind, sid = "farm", str(-int(sid))
     if kind == "farm":

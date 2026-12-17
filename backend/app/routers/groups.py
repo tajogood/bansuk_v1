@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import Farm, FarmGroup, User
-from ..security import accessible_farm_ids, current_user
+from ..security import current_user, managed_farm_ids
 from ..services.vaccines import local_today
 
 router = APIRouter(prefix="/api/groups", tags=["groups"])
@@ -18,7 +18,7 @@ router = APIRouter(prefix="/api/groups", tags=["groups"])
 
 def _visible(db: Session, user: User, group: FarmGroup) -> list[int]:
     ids = [f.id for f in db.query(Farm).filter(Farm.group_id == group.id, Farm.active.is_(True))]
-    allowed = accessible_farm_ids(db, user)
+    allowed = managed_farm_ids(db, user)
     if allowed is not None:
         ids = [i for i in ids if i in allowed]
     return ids
@@ -27,7 +27,7 @@ def _visible(db: Session, user: User, group: FarmGroup) -> list[int]:
 def _single_farms(db: Session, user: User) -> list[Farm]:
     """그룹이 없는, 볼 수 있는 운영 중 농장."""
     q = db.query(Farm).filter(Farm.group_id.is_(None), Farm.active.is_(True))
-    allowed = accessible_farm_ids(db, user)
+    allowed = managed_farm_ids(db, user)
     if allowed is not None:
         q = q.filter(Farm.id.in_(allowed or [0]))
     return q.all()
@@ -55,7 +55,7 @@ def dashboard(group_id: int, user: User = Depends(current_user), db: Session = D
         f = db.get(Farm, -group_id)
         if not f or not f.active:
             raise HTTPException(404, "그룹이 없습니다")
-        allowed = accessible_farm_ids(db, user)
+        allowed = managed_farm_ids(db, user)
         ids = [f.id] if allowed is None or f.id in allowed else []
         g = SimpleNamespace(id=group_id, name=f.name)
     else:

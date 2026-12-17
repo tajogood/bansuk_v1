@@ -17,7 +17,7 @@ from ..db import get_db
 from ..geo import farm_point
 from ..models import DailyRecord, Farm, House, NecropsyCase, User
 from ..services.references import resolver
-from ..security import BANSUK_ROLES, accessible_farm_ids, current_user
+from ..security import BANSUK_ROLES, accessible_farm_ids, current_user, managed_farm_ids
 from ..services.flocks import flock_location_at
 from ..services.metrics import total_eggs
 from ..services.vaccines import due_board, local_today
@@ -158,7 +158,7 @@ def farm_benchmark(window: int = 28, user: User = Depends(_bansuk), db: Session 
     """농장 성적 비교: 표준 대비 산란율로 줄 세우고, 폐사·사료·품질·입력 성실도를 나란히."""
     from ..services.benchmark import benchmark
 
-    out = benchmark(db, local_today(), min(max(window, 7), 90), list(accessible_farm_ids(db, user)))
+    out = benchmark(db, local_today(), min(max(window, 7), 90), list(managed_farm_ids(db, user)))
     db.commit()
     return out
 
@@ -168,4 +168,4 @@ def biosec(user: User = Depends(_bansuk), db: Session = Depends(get_db)):
     """방역 현황: 질병 발생 추이, 부검·검사 처리, 접종 지연, 폐사 급증, 휴약·소독."""
     from ..services.biosecdash import biosec_dashboard
 
-    return biosec_dashboard(db, local_today(), accessible_farm_ids(db, user))
+    return biosec_dashboard(db, local_today(), managed_farm_ids(db, user))

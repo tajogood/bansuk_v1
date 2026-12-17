@@ -1,6 +1,6 @@
 "use client";
 
-import { pickFarm } from "@/lib/currentFarm";
+import { pickFarm, opsFarms } from "@/lib/currentFarm";
 import { Tip } from "@/components/help/Help";
 import { useCallback, useEffect, useRef, useState } from "react";
 import LangToggle from "@/components/LangToggle";
@@ -135,11 +135,11 @@ export default function ReportPage() {
         <a href="/" className="rp-back">‹ {t("입력 화면")}</a>
         {!issued && (
           <>
-            {session.farms.length > 1 && (
+            {opsFarms(session.farms).length > 1 && (
               <label>
                 {t("농장")}
                 <select value={farmId ?? ""} onChange={(e) => { setFarmId(Number(e.target.value)); setReport(null); }}>
-                  {session.farms.map((f) => (
+                  {opsFarms(session.farms).map((f) => (
                     <option key={f.id} value={f.id}>{f.name}</option>
                   ))}
                 </select>

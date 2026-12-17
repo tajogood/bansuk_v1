@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..lab_catalog import DISEASE_LABELS
 from ..models import Farm, JobStatus, OfficialOutbreak, User
-from ..security import BANSUK_ROLES, accessible_farm_ids, current_user
+from ..security import BANSUK_ROLES, current_user, managed_farm_ids
 from ..services import official_outbreaks
 from .epidemic import collect
 
@@ -51,7 +51,7 @@ def around(db: Session, user: User, days: int = 60, today: dt.date | None = None
     today = today or dt.date.today()
     start = today - dt.timedelta(days=days - 1)
     staff = user.role in BANSUK_ROLES
-    places = _farm_places(db, accessible_farm_ids(db, user))
+    places = _farm_places(db, managed_farm_ids(db, user))
 
     official = []
     for o in (db.query(OfficialOutbreak)
