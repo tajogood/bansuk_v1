@@ -10,6 +10,11 @@ const BASE = (process.env.NEXT_PUBLIC_BASE_PATH ?? "").replace(/\/$/, "");
 const DEMO_PASS = process.env.NEXT_PUBLIC_DEMO === "1" ? process.env.NEXT_PUBLIC_DEMO_PASS_SHA ?? "" : "";
 const COPYRIGHT = process.env.NEXT_PUBLIC_COPYRIGHT ?? "";
 
+const PREPAINT = `try{var s=JSON.parse(localStorage.getItem("bansuk.session")||"null"),u=s&&s.user;
+if(u&&!u.must_change_pin&&!u.needs_email&&["bansuk_vet","bansuk_staff","admin","lab_researcher","platform_admin"].indexOf(u.role)>=0){
+var d=document.documentElement,m=localStorage.getItem("bansuk_theme")||"auto";d.classList.add("bs-pre");
+if(m==="dark"||(m==="auto"&&window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches))d.dataset.theme="dark";}}catch(e){}`;
+
 export const metadata: Metadata = {
   title: process.env.NEXT_PUBLIC_APP_TITLE ?? "반석 생산 기록",
   description: "농장 일일 생산 기록 입력",
@@ -34,6 +39,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"
         />
         {COPYRIGHT && <meta name="copyright" content={COPYRIGHT} />}
+        {/* 페이지를 옮길 때 첫 화면이 하얗게 번쩍이지 않도록, 그리기 전에 저장된 테마와 반석 화면 바탕을 먼저 적용 (BansukFrame과 같은 판정) */}
+        <script dangerouslySetInnerHTML={{ __html: PREPAINT }} />
         {DEMO_PASS && (
           <>
             <script dangerouslySetInnerHTML={{ __html: `try{if(sessionStorage.getItem("demo.ok")===${JSON.stringify(DEMO_PASS)})document.documentElement.classList.add("demo-ok")}catch(e){}` }} />

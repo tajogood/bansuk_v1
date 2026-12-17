@@ -10,6 +10,7 @@ import NotificationBell from "@/components/NotificationBell";
 import { k, locale, tr, useLang } from "@/lib/i18n";
 import "../analysis.css";
 import "../admin.css";
+import NeedLogin from "@/components/NeedLogin";
 
 const ROLE_ORDER: Role[] = ["farm_owner", "lab_researcher", "bansuk_vet", "bansuk_staff", "admin"];
 const ROLE_HELP: Record<Role, string> = {
@@ -238,7 +239,7 @@ export default function AdminPage() {
     return (
       <main className="an-wrap">
         <p className="an-pad">
-          {t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a>
+          <NeedLogin />
         </p>
       </main>
     );

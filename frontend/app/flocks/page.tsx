@@ -11,6 +11,7 @@ import { k, tr, useLang, useT } from "@/lib/i18n";
 import type { FlockBoard, ManagedFlock, Session } from "@/lib/types";
 import "../cases.css";
 import "../flocks.css";
+import NeedLogin from "@/components/NeedLogin";
 
 type Sheet =
   | { kind: "place"; houseId: number }
@@ -267,7 +268,7 @@ export default function FlocksPage() {
     return (
       <main className="cs-wrap">
         <p className="cs-pad">
-          {t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a>
+          <NeedLogin />
         </p>
       </main>
     );

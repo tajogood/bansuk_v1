@@ -10,6 +10,7 @@ import ReportView from "@/components/ReportView";
 import { api, downloadCsv, loadSession } from "@/lib/api";
 import type { FlockItem, FlockReport, Session } from "@/lib/types";
 import "../report.css";
+import NeedLogin from "@/components/NeedLogin";
 
 const BANSUK = new Set(["bansuk_vet", "bansuk_staff", "admin"]);
 
@@ -121,7 +122,7 @@ export default function ReportPage() {
     return (
       <main className="rp-wrap">
         <p>
-          {t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a>
+          <NeedLogin />
         </p>
       </main>
     );

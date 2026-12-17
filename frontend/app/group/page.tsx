@@ -15,6 +15,7 @@ import { rememberFarm } from "@/lib/currentFarm";
 import { useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
 import "../dash.css";
+import NeedLogin from "@/components/NeedLogin";
 
 const C = ["#17614a", "#c98a06", "#2e6a8e", "#b0502f", "#6a5aa6", "#5a8a2e"];
 const f1 = (v: number | null | undefined, d = 1) => (v == null ? "–" : v.toFixed(d));
@@ -51,7 +52,7 @@ export default function GroupPage() {
     return d.farms.map((f, i) => ({ id: f.farm_id, name: f.farm, color: C[i % C.length], values: d.trend.map((r) => (r[`lay_${f.farm_id}`] as number | null) ?? null) }));
   }, [d]);
 
-  if (!session) return <div className="bh"><p>{t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a></p></div>;
+  if (!session) return <div className="bh"><p><NeedLogin /></p></div>;
   if (err) return <div className="bh"><p className="bh-err">{err}</p></div>;
   if (groups && groups.length === 0) return <div className="bh dx"><h1>{t("그룹 현황")}</h1><p className="sh-empty">{t("볼 수 있는 농장이 없습니다.")}</p></div>;
   const k = d?.kpi;

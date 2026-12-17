@@ -11,6 +11,7 @@ import { ReportFooter } from "@/components/lab/ReportSheet";
 import type { LabClientRow, LabKind, LabLetterhead, LabProjectRow, LabTurnaroundRow, Session } from "@/lib/types";
 import "../desk.css";
 import "../lab.css";
+import NeedLogin from "@/components/NeedLogin";
 
 type Tab = "clients" | "projects" | "turnaround" | "letterhead";
 
@@ -334,7 +335,7 @@ export default function ClientsPage() {
     const p = new URLSearchParams(window.location.search).get("tab");
     if (p === "projects" || p === "turnaround" || p === "letterhead") setTab(p);
   }, []);
-  if (!session) return <div className="bh"><p>{t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a></p></div>;
+  if (!session) return <div className="bh"><p><NeedLogin /></p></div>;
   const go = (x: Tab) => { setTab(x); window.history.replaceState(null, "", x === "clients" ? "/clients/" : `/clients/?tab=${x}`); };
   return (
     <div className="bh dk">

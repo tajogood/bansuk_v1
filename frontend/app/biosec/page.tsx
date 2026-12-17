@@ -9,6 +9,7 @@ import { dashApi, loadSession, type BiosecDash } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
 import "../dash.css";
+import NeedLogin from "@/components/NeedLogin";
 
 const DIS_C = ["#17614a", "#e3a008", "#2e6a8e", "#b0502f", "#6a5aa6"];
 const md = (d: string) => d.slice(5).replace("-", "/");
@@ -23,7 +24,7 @@ export default function BiosecPage() {
     if (session) dashApi.biosec(session.token).then(setD, (e) => setErr((e as Error).message));
   }, [session]);
 
-  if (!session) return <div className="bh"><p>{t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a></p></div>;
+  if (!session) return <div className="bh"><p><NeedLogin /></p></div>;
   if (err) return <div className="bh"><p className="bh-err">{err}</p></div>;
   const k = d?.kpi;
   const ml = (l: string) => `${Number(l.slice(5))}${t("월")}`;

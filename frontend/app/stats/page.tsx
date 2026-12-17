@@ -14,6 +14,7 @@ import { useLang, useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
 import "../dash.css";
 import "../stats.css";
+import NeedLogin from "@/components/NeedLogin";
 
 const METRICS: StatMetric[] = ["lay", "mort", "water", "feed"];
 const DIGITS: Record<StatMetric, number> = { lay: 1, mort: 0, water: 0, feed: 0 };
@@ -66,7 +67,7 @@ export default function StatsPage() {
     return { next4, last4, out, sib };
   }, [d, fc]);
 
-  if (!session) return <div className="bh"><p>{t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a></p></div>;
+  if (!session) return <div className="bh"><p><NeedLogin /></p></div>;
   if (err) return <div className="bh"><p className="bh-err">{err}</p></div>;
   const house = d?.houses.find((h) => h.house_id === sel?.house);
   const series = house && sel ? house.metrics[sel.metric] : undefined;

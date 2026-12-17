@@ -13,6 +13,7 @@ import { Tip } from "@/components/help/Help";
 import { GradePill, bandName, gradeName } from "@/components/lab/SeroDist";
 import type { SeroBaselineRow, SeroTest, Session } from "@/lib/types";
 import "../sero.css";
+import NeedLogin from "@/components/NeedLogin";
 
 const BIN = 4; // 주
 // 음성이 정상인 항원: 항체가 나오면 신호
@@ -308,7 +309,7 @@ export default function SeroPatternsPage() {
   const samples = useMemo(() => tests.reduce((a, x) => a + x.n, 0), [tests]);
   const gradeN = useMemo(() => GRADES.map((k) => tests.filter((x) => x.grade.grade === k).length), [tests]);
 
-  if (!session) return <div className="bh"><p>{t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a></p></div>;
+  if (!session) return <div className="bh"><p><NeedLogin /></p></div>;
   return (
     <div className="bh sx">
       <header className="bh-head">

@@ -11,6 +11,7 @@ import { pickFarm } from "@/lib/currentFarm";
 import { useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
 import "../dash.css";
+import NeedLogin from "@/components/NeedLogin";
 
 const GRADE: Record<string, string> = { jumbo: "왕란", xl: "특란", l: "대란", m: "중란", s: "소란", double: "쌍란", mudae: "무대란", muzung: "무정란", crack: "크랙", broken: "파란", pass: "합격란", light: "경란", dirty: "오란", fertile: "유정란", smallmed: "중소란", blood: "혈란·파기" };
 const GRADE_C: Record<string, string> = { jumbo: "#0f4d3a", xl: "#17614a", l: "#4f8f72", m: "#93bfa8", s: "#c6dccf", double: "#e3a008", mudae: "#d9b56b", muzung: "#c9c2ad", crack: "#c96a4a", broken: "#9d3b2a", pass: "#17614a", fertile: "#17614a", smallmed: "#93bfa8", light: "#d9b56b", dirty: "#c96a4a", blood: "#9d3b2a" };
@@ -40,7 +41,7 @@ export default function ExecPage() {
   }, [session, farmId]);
 
   const months = useMemo(() => (d?.months ?? []).filter((m) => m.eggs != null), [d]);
-  if (!session) return <div className="bh"><p>{t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a></p></div>;
+  if (!session) return <div className="bh"><p><NeedLogin /></p></div>;
   if (err) return <div className="bh"><p className="bh-err">{err}</p></div>;
   const k = d?.kpi;
   const farm = session.farms.find((f) => f.id === farmId);

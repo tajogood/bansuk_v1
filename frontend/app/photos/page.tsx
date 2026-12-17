@@ -12,6 +12,7 @@ import type { LabelPhoto, LabelPhotoBrief, LabelSummary, Session } from "@/lib/t
 import "../cases.css";
 import "../lab.css";
 import "../photos.css";
+import NeedLogin from "@/components/NeedLogin";
 
 const BANSUK = new Set(["bansuk_vet", "bansuk_staff", "admin"]);
 const TABS = [
@@ -299,7 +300,7 @@ export default function PhotosPage() {
   }, []);
   if (!ready) return null;
   if (!session)
-    return <main className="cs-wrap"><p className="cs-pad">{t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a></p></main>;
+    return <main className="cs-wrap"><p className="cs-pad"><NeedLogin /></p></main>;
   const isBansuk = BANSUK.has(session.user.role);
   return (
     <main className="cs-wrap">

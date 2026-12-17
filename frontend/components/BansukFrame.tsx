@@ -122,6 +122,8 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
   const [mode, setModeState] = useState<Mode>("auto");
   const [palette, setPaletteState] = useState<Palette>("default");
   const [sysDark, setSysDark] = useState(false);
+  // 저장된 로그인·테마를 다 읽기 전에는 테마를 건드리지 않는다 (layout의 첫 그림 스크립트가 먼저 맞춰 둠)
+  const [ready, setReady] = useState(false);
   const [picker, setPicker] = useState(false);
   const theme: "light" | "dark" = mode === "auto" ? (sysDark ? "dark" : "light") : mode;
   const [mini, setMini] = useState(false);
@@ -173,6 +175,8 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
   const farmPc = !!s && !isBansuk && view === "pc";
   const on = !!s && !s.user.must_change_pin && !s.user.needs_email && (isBansuk || farmPc);
   useEffect(() => {
+    if (!ready) return;
+    document.documentElement.classList.remove("bs-pre");
     document.body.classList.toggle("bs-on", on);
     // 역할별 테마: 반석은 네이비·틸, 농장은 포레스트 그린 (상태 색의 뜻은 같다)
     document.body.classList.toggle("bs-role-bansuk", on && isBansuk);
@@ -184,10 +188,11 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
     if (on && palette !== "default") document.documentElement.dataset.palette = palette;
     else delete document.documentElement.dataset.palette;
     window.dispatchEvent(new Event("bansuk-theme"));
-  }, [on, theme, isBansuk, palette]);
+  }, [ready, on, theme, isBansuk, palette]);
   // '자동'은 기기의 밝기 설정을 따른다 (바뀌면 바로)
   useEffect(() => {
     const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
+    setReady(true);
     if (!mq) return;
     const sync = () => setSysDark(mq.matches);
     sync();

@@ -1705,3 +1705,6 @@ html[data-theme="dark"] .kpi .kpi-cell.is-on .kpi-label { color: var(--bs-yolk);
 html[data-theme="dark"] select option,
 html[data-theme="dark"] select optgroup { background-color: #12231b; color: #e6efe9; }
 html[data-theme="dark"] select option:checked { background-color: #1f6b4f; color: #fff; }
+
+/* 첫 그림 전(로그인 확인 전)에도 반석 화면 바탕색 — 페이지 이동 때 하얗게 번쩍이지 않게 */
+html.bs-pre, html.bs-pre body { background: var(--bs-canvas); }

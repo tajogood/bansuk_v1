@@ -19,6 +19,7 @@ import { ORIGIN_SHORT, STATUS, md } from "@/lib/labdesk";
 import type { LabBrief, LabDetail, LabForm, LabImageItem, LabIn, LabSampleRow, SeroRow, Session, TiterSeries } from "@/lib/types";
 import "../cases.css";
 import "../lab.css";
+import NeedLogin from "@/components/NeedLogin";
 
 // 입력·소견 작성·발행용 도구는 직원 화면 전용: 농장주 전용 데모 빌드에서는 넣지 않는다
 const Nothing = () => null;
@@ -921,7 +922,7 @@ export default function LabPage() {
   const isStaff = useMemo(() => !!session && STAFF.has(session.user.role), [session]);
   if (!session || !mode)
     return session === null && mode ? (
-      <main className="cs-wrap"><p className="cs-pad">{t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a></p></main>
+      <main className="cs-wrap"><p className="cs-pad"><NeedLogin /></p></main>
     ) : null;
   const o = orderParam();
   const back = o ? { href: `/desk/?order=${o}`, label: t("검사 접수함") } : mode.kind === "list" ? { href: "/", label: t("처음 화면") } : { href: "/lab/", label: t("검사 성적서") };

@@ -9,6 +9,7 @@ import { dashApi, loadSession, type Benchmark } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
 import "../dash.css";
+import NeedLogin from "@/components/NeedLogin";
 
 const f = (v: number | null | undefined, d = 1) => (v == null ? "–" : v.toFixed(d));
 const sign = (v: number | null | undefined, d = 1) => (v == null ? "–" : `${v > 0 ? "+" : ""}${v.toFixed(d)}`);
@@ -25,7 +26,7 @@ export default function BenchmarkPage() {
     if (session) dashApi.benchmark(session.token, win).then(setD, (e) => setErr((e as Error).message));
   }, [session, win]);
 
-  if (!session) return <div className="bh"><p>{t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a></p></div>;
+  if (!session) return <div className="bh"><p><NeedLogin /></p></div>;
   if (err) return <div className="bh"><p className="bh-err">{err}</p></div>;
   const ranked = d?.farms.filter((x) => x.lay_dev != null) ?? [];
   // 한 농장이 너무 벗어나도 나머지 막대가 보이게 ±8%p에서 자른다

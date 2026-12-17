@@ -10,6 +10,7 @@ import { LAB_KINDS } from "@/lib/lab";
 import { ORIGIN_SHORT, STATUS, dueText, md } from "@/lib/labdesk";
 import type { LabFarmInfo, LabOrderCounts, LabOrderDetail, LabOrderRow, Session } from "@/lib/types";
 import "../desk.css";
+import NeedLogin from "@/components/NeedLogin";
 
 type View = "open" | "ready" | "issued" | "all";
 
@@ -215,7 +216,7 @@ export default function DeskPage() {
     { key: "month", label: t("이번 달 발행"), n: counts.issued_month, tone: "", v: "issued" as View },
   ] : [], [counts, t]);
 
-  if (!session) return <div className="bh"><p>{t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a></p></div>;
+  if (!session) return <div className="bh"><p><NeedLogin /></p></div>;
   return (
     <div className="bh dk">
       <header className="bh-head">

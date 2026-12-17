@@ -6,12 +6,13 @@ import RefManager from "@/components/RefManager";
 import { loadSession } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
+import NeedLogin from "@/components/NeedLogin";
 
 export default function ReferencesPage() {
   const t = useT();
   const [session, setSession] = useState<Session | null>(null);
   useEffect(() => setSession(loadSession()), []);
-  if (!session) return <div className="bh"><p>{t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a></p></div>;
+  if (!session) return <div className="bh"><p><NeedLogin /></p></div>;
   const role = session.user.role;
   if (role.startsWith("farm_")) return <div className="bh"><p>{t("컨설팅사 직원만 볼 수 있습니다.")}</p></div>;
   const platform = role === "platform_admin";

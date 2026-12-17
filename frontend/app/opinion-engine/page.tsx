@@ -13,6 +13,7 @@ import { antigenName } from "@/lib/lab";
 import type { OeCase, OePhrase, OePhraseFam, OeSummary, Session } from "@/lib/types";
 import "../sero.css";
 import "./oe.css";
+import NeedLogin from "@/components/NeedLogin";
 
 const KINDS = [["serology", "혈청"], ["pcr", "PCR"], ["culture", "세균"]] as const;
 const ymd = (d: string | null | undefined) => (d ? d.slice(2, 10).replaceAll("-", ".") : "—");
@@ -183,7 +184,7 @@ export default function OpinionEnginePage() {
     setItems((xs) => xs?.map((x) => (x === p ? { ...x, excluded: !x.excluded } : x)) ?? xs);
   };
 
-  if (!session) return <div className="bh"><p>{t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a></p></div>;
+  if (!session) return <div className="bh"><p><NeedLogin /></p></div>;
   const ev = sum?.eval;
   return (
     <div className="bh oe sx">

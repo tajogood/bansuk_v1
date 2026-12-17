@@ -9,6 +9,7 @@ import { useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
 import "../shipping.css";
 import "../settings.css";
+import NeedLogin from "@/components/NeedLogin";
 
 type Tab = "farm" | "houses" | "staff" | "partners" | "feeds" | "medicines" | "alerts";
 const EGG_GRADES = ["jumbo", "xl", "l", "m", "s"];
@@ -45,7 +46,7 @@ export default function SettingsPage() {
   useEffect(load, [load]);
 
   if (!ready) return null;
-  if (!session) return <main className="sh"><p>{t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a></p></main>;
+  if (!session) return <main className="sh"><p><NeedLogin /></p></main>;
 
   const done = (m: string) => { setMsg(m); setErr(null); load(); };
   const fail = (e: unknown) => setErr((e as Error).message);

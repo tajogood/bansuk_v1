@@ -11,6 +11,7 @@ import { useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
 import "../shipping.css";
 import "../flockcard.css";
+import NeedLogin from "@/components/NeedLogin";
 
 const f1 = (v: number | null | undefined, d = 1) => (v == null ? "–" : v.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }));
 const PEER = ["#9aa9a1", "#b7a98c", "#94a8bd", "#b59a9a", "#a69fbf"];
@@ -53,7 +54,7 @@ export default function FlockCardPage() {
     ...peerSeries("hh_eggs"),
   ];
 
-  if (!session) return <main className="sh"><p>{t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a></p></main>;
+  if (!session) return <main className="sh"><p><NeedLogin /></p></main>;
   const s = card?.summary;
   const diff = (a: number | null | undefined, b: number | null | undefined) => (a == null || b == null ? null : a - b);
   const refs = card?.reference ? [card.reference] : [];

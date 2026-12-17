@@ -7,6 +7,7 @@ import { labDeskApi, loadSession } from "@/lib/api";
 import { useLang, useT } from "@/lib/i18n";
 import type { LabFarmInfo, Session } from "@/lib/types";
 import "../desk.css";
+import NeedLogin from "@/components/NeedLogin";
 
 function NoteEdit({ token, f, onSaved }: { token: string; f: LabFarmInfo; onSaved: (f: LabFarmInfo) => void }) {
   const t = useT();
@@ -45,7 +46,7 @@ export default function LabFarmsPage() {
     const k = q.trim().toLowerCase();
     return !k || f.name.toLowerCase().includes(k) || (f.region ?? "").toLowerCase().includes(k) || (f.note ?? "").toLowerCase().includes(k);
   }), [rows, q, kind]);
-  if (!session) return <div className="bh"><p>{t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a></p></div>;
+  if (!session) return <div className="bh"><p><NeedLogin /></p></div>;
   return (
     <div className="bh dk">
       <header className="bh-head">

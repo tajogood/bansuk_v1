@@ -10,6 +10,7 @@ import { pickFarm } from "@/lib/currentFarm";
 import { useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
 import "../dash.css";
+import NeedLogin from "@/components/NeedLogin";
 
 const f1 = (v: number | null | undefined, d = 1) => (v == null ? "–" : v.toFixed(d));
 
@@ -48,7 +49,7 @@ export default function FlockStatusPage() {
     if (session && farmId) dashApi.flockStatus(session.token, farmId).then(setD, (e) => setErr((e as Error).message));
   }, [session, farmId]);
 
-  if (!session) return <div className="bh"><p>{t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a></p></div>;
+  if (!session) return <div className="bh"><p><NeedLogin /></p></div>;
   if (err) return <div className="bh"><p className="bh-err">{err}</p></div>;
   const s = d?.summary;
   const farmName = session.farms.find((f) => f.id === farmId)?.name;

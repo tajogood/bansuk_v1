@@ -11,6 +11,7 @@ import { DISEASES } from "@/lib/cases";
 import { ANTIGENS } from "@/lib/lab";
 import type { AnalysisDashboard, AnalysisQuery, AnalysisSource, Catalog, ChartKind, QueryResult, Session, Widget } from "@/lib/types";
 import "../analysis.css";
+import NeedLogin from "@/components/NeedLogin";
 
 const BANSUK = new Set(["bansuk_vet", "bansuk_staff", "admin"]);
 
@@ -261,7 +262,7 @@ export default function AnalysisPage() {
     return (
       <main className="an-wrap">
         <p className="an-pad">
-          {t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a>
+          <NeedLogin />
         </p>
       </main>
     );

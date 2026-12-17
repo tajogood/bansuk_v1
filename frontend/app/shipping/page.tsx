@@ -10,6 +10,7 @@ import { useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
 import "../shipping.css";
 import "../records.css";
+import NeedLogin from "@/components/NeedLogin";
 
 const EGG_GRADES = ["jumbo", "xl", "l", "m", "s", "double", "mudae", "muzung", "crack", "mixed"];
 const n0 = (v: number | null | undefined) => (v == null ? "–" : Math.round(v).toLocaleString());
@@ -46,7 +47,7 @@ export default function ShippingPage() {
   if (!session)
     return (
       <main className="sh">
-        <p>{t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a></p>
+        <p><NeedLogin /></p>
       </main>
     );
   const farm = session.farms.find((f) => f.id === farmId);

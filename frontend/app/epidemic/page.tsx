@@ -11,6 +11,7 @@ import { k, tr, useLang, useT } from "@/lib/i18n";
 import type { Epidemic, EpidemicDisease, Session } from "@/lib/types";
 import "../cases.css";
 import "../lab.css";
+import NeedLogin from "@/components/NeedLogin";
 
 const PERIODS = [30, 90, 180, 365];
 const RECENT_WEEKS = 2;
@@ -77,7 +78,7 @@ export default function EpidemicPage() {
   if (!ready) return null;
   if (!session)
     return (
-      <main className="cs-wrap"><p className="cs-pad">{t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a></p></main>
+      <main className="cs-wrap"><p className="cs-pad"><NeedLogin /></p></main>
     );
   const d = data;
   return (

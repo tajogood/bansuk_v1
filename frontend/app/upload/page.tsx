@@ -11,6 +11,7 @@ import { k, tr, useLang, useT } from "@/lib/i18n";
 import type { ImportBatchItem, Session } from "@/lib/types";
 import "../cases.css";
 import "../upload.css";
+import NeedLogin from "@/components/NeedLogin";
 
 function warningText(w: { code: string } & Record<string, string | number>): string {
   switch (w.code) {
@@ -203,7 +204,7 @@ export default function UploadPage() {
     return (
       <main className="cs-wrap">
         <p className="cs-pad">
-          {t("로그인이 필요합니다.")} <a href="/">{t("로그인하기")}</a>
+          <NeedLogin />
         </p>
       </main>
     );
