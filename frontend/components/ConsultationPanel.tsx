@@ -3,13 +3,14 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { request } from "@/lib/api";
 import Reading, { structuredText } from "./Reading";
 import FarmPicker from "@/app/consultations/FarmPicker";
+import Viewer, { prefetchPhoto } from "@/app/consultations/Viewer";
 import styles from "./ConsultationPanel.module.css";
 
 type Metrics = Record<string, number | null>;
 type Visit = {
   id: number; provider: string; advisor: string; house_id: number | null; visited: string;
   observation: string; action: string; outcome: string | null; followed: string | null;
-  issue: string; private_note?: string; source_key?: string; shared: boolean; external: boolean;
+  issue: string; private_note?: string; source_key?: string; photos?: string[]; shared: boolean; external: boolean;
   at: Metrics; later: Metrics; signals: string[];
 };
 type Signal = { house_id: number; date: string; code: string; message: string; metrics: Metrics;
@@ -40,6 +41,7 @@ function Panel({ farmId, name, token, role, expanded, compose, selected, importe
   const [query, setQuery] = useState("");
   const [sources, setSources] = useState<Source[]>([]);
   const [source, setSource] = useState<Source | undefined>(imported);
+  const [opened, setOpened] = useState<Set<number>>(new Set());
   const [sharing, setSharing] = useState<Visit>();
   const [moving, setMoving] = useState<Visit>();
   const moveDialog = useRef<HTMLDialogElement>(null);
@@ -153,8 +155,9 @@ function Panel({ farmId, name, token, role, expanded, compose, selected, importe
         <input type="search" placeholder="지난 기록에서 찾기 (날짜, 계사, 주제, 조치)" value={query} onChange={e=>setQuery(e.target.value)}/>
       </div>}
       {!list.length && <p>표시할 기록이 없습니다.</p>}
-      {list.map(v=><details key={v.id} open={selected===v.id}>
-        <summary>{v.visited}　{v.provider} / {v.advisor}　{house(v.house_id)} · {issues[v.issue]}　{v.external?"농장 등록":v.shared?"공유됨":"내부"} · {v.outcome?"결과 등록":"결과 대기"}</summary>
+      {list.map(v=><details key={v.id} open={selected===v.id} onToggle={e=>{const open=e.currentTarget.open;setOpened(o=>open&&!o.has(v.id)?new Set(o).add(v.id):o);}}>
+        <summary>{v.visited}　{v.provider} / {v.advisor}　{house(v.house_id)} · {issues[v.issue]}　{v.external?"농장 등록":v.shared?"공유됨":"내부"} · {v.outcome?"결과 등록":v.source_key?"지난 노트에서 옮김":"결과 대기"}</summary>
+        {!!v.photos?.length && (opened.has(v.id)||selected===v.id) && <NotePhotos ids={v.photos} token={token}/>}
         <Reading text={v.observation}/><p>조치　{v.action}</p>
         {v.signals.length>0 && <p>방문일 경고　{v.signals.map(a=>issues[a]).join(", ")}</p>}
         <Comparison v={v}/>
@@ -202,4 +205,20 @@ function Comparison({v,current}:{v:Visit;current?:Metrics}) {
   return <div className={styles.compare}><table><thead><tr><th>지표</th><th>방문일</th><th>7일 뒤</th>{current&&<th>이번 경고일</th>}</tr></thead>
     <tbody>{keys.map(k=><tr key={k}><td>{k}</td><td>{v.at[k]??"—"}</td><td>{v.later[k]??"—"}</td>{current&&<td>{current[k]??"—"}</td>}</tr>)}</tbody></table>
     <small>7일 뒤 수치는 동일 계군이 확인될 때만 표시합니다. 변화만으로 조치 효과를 판단할 수 없습니다.</small></div>;
+}
+
+/** 방문 기록의 손글씨 원본 사진 (컨설팅사에게만 내려옴). 여러 장이면 앞뒤로 넘긴다. */
+function NotePhotos({ ids, token }: { ids: string[]; token: string }) {
+  const [i, setI] = useState(0);
+  useEffect(() => { for (const d of [ids[i + 1], ids[i - 1]]) if (d) prefetchPhoto(d, token); }, [ids, i, token]);
+  return <div className={styles.photos}>
+    <div className={styles.photoBar}>
+      <span>원본 노트 사진{ids.length > 1 ? ` ${i + 1} / ${ids.length}` : ""}</span>
+      {ids.length > 1 && <span>
+        <button type="button" disabled={i <= 0} onClick={() => setI(i - 1)} aria-label="이전 사진">‹</button>
+        <button type="button" disabled={i >= ids.length - 1} onClick={() => setI(i + 1)} aria-label="다음 사진">›</button>
+      </span>}
+    </div>
+    <Viewer key={ids[i]} id={ids[i]} token={token} />
+  </div>;
 }

@@ -12,7 +12,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, inspect, select, text
+from sqlalchemy import bindparam, func, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -209,6 +209,13 @@ def history(farm_id: int, db: Session = Depends(get_db), user: User = Depends(cu
             s["matches"].append(dict(id=v.id, reason=reason, rank=4*measured+2*same+bool(v.outcome)))
     for s in signals:
         s["matches"] = sorted(s["matches"], key=lambda x:-x["rank"])[:3]
+    if staff and user.role in BANSUK_ROLES:  # 손글씨 원본 사진은 컨설팅사만 본다
+        pages = note_photos(db, user, [i["source_key"] for i in items if i.get("source_key")])
+        for i in items:
+            key = i.get("source_key")
+            if key:
+                note, _, doc = key.partition(":")
+                i["photos"] = [d for d in pages.get(note, []) if not doc or d == doc]
     return dict(staff=staff, writable=user.role!="farm_viewer", advisor=user.name, today=today,
                 houses=[dict(id=h.id,name=h.name) for h in houses.values()], issues=ISSUES,
                 signals=signals, visits=items)
@@ -295,6 +302,25 @@ def guess_issue(text: str) -> str:
     score = {k: len(re.findall(p, text)) for k, p in ISSUE_WORDS.items()}
     best = max(score.values(), default=0)
     return next((k for k, v in score.items() if v == best), "other") if best else "other"
+
+
+def note_photos(db, user, keys):
+    """노트 번호 → 그 노트의 원본 사진 번호들 (이 컨설팅사 노트만)"""
+    schema = inspect(db.connection())
+    if not keys or user.consultancy_id is None or not all(schema.has_table(t) for t in ("ev26_note", "ev26_document")):
+        return {}
+    has_data = "file_data" in {c["name"] for c in schema.get_columns("ev26_document")}
+    rows = db.execute(text(f"""
+        SELECT d.note_id, d.document_id FROM ev26_document d JOIN ev26_note n ON n.note_id = d.note_id
+        WHERE n.consultancy_id = :cid AND d.kind = 'consult' AND d.note_id IN :notes
+        {"AND d.file_data IS NOT NULL" if has_data else ""}
+        ORDER BY d.document_id
+    """).bindparams(bindparam("notes", expanding=True)),
+        {"cid": user.consultancy_id, "notes": sorted({k.split(":")[0] for k in keys})})
+    out = defaultdict(list)
+    for note, doc in rows:
+        out[note].append(doc)
+    return out
 
 
 @lru_cache(maxsize=1)

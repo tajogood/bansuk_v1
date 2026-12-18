@@ -45,3 +45,8 @@
 .fields label{display:grid;gap:4px;font-size:12.5px;font-weight:650;color:var(--bs-ink-2)}
 .fields :is(input,select){font-size:14px;font-weight:400;color:var(--bs-ink)}
 .need{margin:0 0 8px;color:var(--bs-bad);font-size:12px;font-weight:600}
+.photos{margin:10px 0 14px;border:1px solid var(--bs-line);border-radius:var(--bs-r-ctl);overflow:hidden;max-width:720px}
+.photoBar{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 10px;font-size:13px;color:var(--bs-ink-2);font-variant-numeric:tabular-nums}
+.photoBar button{min-width:34px;padding:4px 10px;margin-left:6px}
+.photos>button{display:grid;justify-items:center;gap:6px;width:100%;padding:10px;border:0;border-radius:0;background:var(--bs-canvas);cursor:zoom-in;color:inherit;font:inherit}
+.photos>button img{display:block;width:100%;height:clamp(260px,44vh,520px);object-fit:contain}

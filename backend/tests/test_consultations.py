@@ -125,6 +125,14 @@ def test_office_scope_and_import_queue():
     db.execute(text("update ev26_document set file_data=:data"),{"data":buf.getvalue()})
     assert office(db,vet)["notes"][0]["pages"][0]["document_id"]=="0010-002"
     assert photo("0010-002",False,db,vet).body==buf.getvalue()
+    from app.routers.consultations import history
+    assert history(1,db,vet)["visits"][0]["photos"]==["0010-002"]  # 방문 기록에 원본 사진이 붙는다
+    db.execute(text("insert into ev26_document(note_id,document_id,kind,status,file_data) values ('yeongho-20261215-0010','0010-003','consult','partial',x'00')"))
+    assert history(1,db,vet)["visits"][0]["photos"]==["0010-002"]  # 사진 하나에서 만든 기록은 그 사진만
+    db.execute(text("update consultation_visit set source_key='yeongho-20261215-0010'"))
+    assert history(1,db,vet)["visits"][0]["photos"]==["0010-002","0010-003"]  # 노트에서 옮긴 기록은 노트의 사진 전부
+    db.execute(text("update consultation_visit set source_key='yeongho-20261215-0010:0010-002'"))
+    db.execute(text("delete from ev26_document where document_id='0010-003'"))
     assert Image.open(BytesIO(photo("0010-002",True,db,vet).body)).width==1200
     for actor,key in [(other,"0010-002"),(vet,"0022-001"),(User(role="farm_owner"),"0010-002")]:
         with pytest.raises(HTTPException):
