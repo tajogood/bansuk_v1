@@ -191,7 +191,8 @@ def history(farm_id: int, db: Session = Depends(get_db), user: User = Depends(cu
         later = values(after) if after and at and after.flock_id is not None and after.flock_id == series[v.visited].flock_id else {}
         item = {k:getattr(v,k) for k in ("id","provider","advisor","visited","house_id","issue",
                 "observation","action","shared","external","outcome","followed")}
-        item.update(at=at, later=later, signals=[w["code"] for w in past])
+        item.update(at=at, later=later, signals=[w["code"] for w in past],
+                    imported=bool(v.source_key))  # 지난 노트에서 옮긴 기록 (농장 계정에도 표시만, 노트 번호는 안 보냄)
         if staff:
             item.update(private_note=v.private_note, source_key=v.source_key)
         items.append(item)

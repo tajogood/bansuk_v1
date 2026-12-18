@@ -10,7 +10,7 @@ type Metrics = Record<string, number | null>;
 type Visit = {
   id: number; provider: string; advisor: string; house_id: number | null; visited: string;
   observation: string; action: string; outcome: string | null; followed: string | null;
-  issue: string; private_note?: string; source_key?: string; photos?: string[]; shared: boolean; external: boolean;
+  issue: string; private_note?: string; source_key?: string; photos?: string[]; imported?: boolean; shared: boolean; external: boolean;
   at: Metrics; later: Metrics; signals: string[];
 };
 type Signal = { house_id: number; date: string; code: string; message: string; metrics: Metrics;
@@ -156,17 +156,25 @@ function Panel({ farmId, name, token, role, expanded, compose, selected, importe
       </div>}
       {!list.length && <p>표시할 기록이 없습니다.</p>}
       {list.map(v=><details key={v.id} open={selected===v.id} onToggle={e=>{const open=e.currentTarget.open;setOpened(o=>open&&!o.has(v.id)?new Set(o).add(v.id):o);}}>
-        <summary>{v.visited}　{v.provider} / {v.advisor}　{house(v.house_id)} · {issues[v.issue]}　{v.external?"농장 등록":v.shared?"공유됨":"내부"} · {v.outcome?"결과 등록":v.source_key?"지난 노트에서 옮김":"결과 대기"}</summary>
-        {!!v.photos?.length && (opened.has(v.id)||selected===v.id) && <NotePhotos ids={v.photos} token={token}/>}
-        <Reading text={v.observation}/><p>조치　{v.action}</p>
-        {v.signals.length>0 && <p>방문일 경고　{v.signals.map(a=>issues[a]).join(", ")}</p>}
-        <Comparison v={v}/>
-        {v.source_key && staff && <a href={"/consultations/?note="+encodeURIComponent(v.source_key.split(":")[0])}>원본 노트 보기 ↗</a>}
-        {staff && v.private_note && <p>내부 메모　{v.private_note}</p>}
-        {staff && !v.shared && <button disabled={busy} onClick={()=>setSharing(v)}>농장에 공유…</button>}
-        {staff && farms && <button disabled={busy} onClick={()=>setMoving(v)}>다른 농장으로 옮기기…</button>}
-        {v.outcome ? <p>{v.followed} · 후속 결과　{v.outcome}</p> : writable && <form onSubmit={e=>{e.preventDefault();submit({op:"follow",outcome:new FormData(e.currentTarget).get("result")},v.id);}}>
-          <input name="result" required placeholder={v.external?"농장 보관용 결과":"농장과 공유할 조치 결과"}/><button disabled={busy}>결과 확정</button></form>}
+        <summary>{v.visited}　{v.provider} / {v.advisor}　{house(v.house_id)} · {issues[v.issue]}　{v.external?"농장 등록":v.shared?"공유됨":"내부"} · {v.outcome?"결과 등록":v.imported?"지난 노트에서 옮김":"결과 대기"}</summary>
+        <div className={styles.visit}>
+          {!!v.photos?.length && (opened.has(v.id)||selected===v.id) && <NotePhotos ids={v.photos} token={token}/>}
+          <Reading text={v.observation}/>
+          <dl className={styles.meta}>
+            {v.action && <><dt>조치</dt><dd>{v.action}</dd></>}
+            {v.signals.length>0 && <><dt>방문일 경고</dt><dd>{v.signals.map(a=>issues[a]).join(", ")}</dd></>}
+            {staff && v.private_note && <><dt>내부 메모</dt><dd>{v.private_note}</dd></>}
+            {v.outcome && <><dt>후속 결과</dt><dd>{v.outcome}{v.followed && <small>{v.followed}</small>}</dd></>}
+          </dl>
+          {v.house_id!=null && <Comparison v={v}/>}
+          {!v.outcome && !v.imported && writable && <form className={styles.follow} onSubmit={e=>{e.preventDefault();submit({op:"follow",outcome:new FormData(e.currentTarget).get("result")},v.id);}}>
+            <input name="result" required aria-label="후속 결과" placeholder={v.external?"후속 결과 (농장 보관용)":"후속 결과 (농장과 공유)"}/><button disabled={busy}>결과 확정</button></form>}
+          {staff && <div className={styles.tools}>
+            {v.source_key && <a href={"/consultations/?note="+encodeURIComponent(v.source_key.split(":")[0])}>원본 노트 보기</a>}
+            {!v.shared && <button disabled={busy} onClick={()=>setSharing(v)}>농장에 공유…</button>}
+            {farms && <button disabled={busy} onClick={()=>setMoving(v)}>다른 농장으로 옮기기…</button>}
+          </div>}
+        </div>
       </details>)}
     </>}
     <dialog ref={moveDialog} className={styles.dialog} aria-label="다른 농장으로 옮기기" onClose={()=>setMoving(undefined)}>
