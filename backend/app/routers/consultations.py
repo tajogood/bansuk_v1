@@ -10,7 +10,7 @@ from collections import defaultdict
 from datetime import date, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import bindparam, func, inspect, select, text
 from sqlalchemy.exc import IntegrityError
@@ -18,10 +18,11 @@ from sqlalchemy.orm import Session
 
 from ..audit import audit
 from ..db import get_db
-from ..models import Consultancy, ConsultationVisit as Visit, DailyRecord as Day, Farm, House, User
+from ..models import Consultancy, ConsultationPhoto as Photo, ConsultationVisit as Visit, DailyRecord as Day, Farm, House, User
 from ..security import BANSUK_ROLES, accessible_farm_ids, current_user, require_farm
 from ..services.metrics import compute, warnings
 from ..services.vaccines import local_today
+from ..storage import check_visit_sig, save_photo, signed_visit_url, storage
 
 router = APIRouter(tags=["consultations"])
 PATH = "/api/farms/{farm_id}/consultations"
@@ -124,6 +125,102 @@ def change(farm_id: int, visit_id: int, data: Change, db: Session = Depends(get_
     return save(db, v, user, data.op)
 
 
+# ---------- 현장 사진 ----------
+MAX_PHOTOS = 30
+
+
+def editable_visit(db, user, farm_id, visit_id):
+    """사진을 붙이거나 지울 수 있는 기록: 컨설팅사는 자기 회사 기록, 농장은 농장이 직접 적은 기록."""
+    staff, q = access(db, user, farm_id)
+    v = db.scalar(q.where(Visit.id == visit_id))
+    if not v:
+        raise HTTPException(404, "기록을 찾을 수 없습니다")
+    if user.role == "farm_viewer" or (not staff and not v.external):
+        raise HTTPException(403, "이 기록에는 사진을 올릴 수 없습니다")
+    return staff, v
+
+
+def photo_items(db, visits, staff):
+    """기록 번호 → 사진 목록 (농장 계정에는 내부용 사진을 빼고)"""
+    ids = [v.id for v in visits]
+    if not ids:
+        return {}
+    q = select(Photo).where(Photo.visit_id.in_(ids)).order_by(Photo.taken_at.is_(None), Photo.taken_at, Photo.id)
+    if not staff:
+        q = q.where(Photo.internal.is_(False))
+    out = defaultdict(list)
+    for p in db.scalars(q):
+        out[p.visit_id].append({"id": p.id, "thumb": signed_visit_url(p.id, "thumb"), "full": signed_visit_url(p.id, "full"),
+                                "w": p.width, "h": p.height, "taken_at": p.taken_at.isoformat() if p.taken_at else None,
+                                "internal": p.internal})
+    return out
+
+
+@router.post(PATH + "/{visit_id}/photos")
+async def add_photos(farm_id: int, visit_id: int, files: list[UploadFile] = File(...), internal: bool = Query(False),
+                     db: Session = Depends(get_db), user: User = Depends(current_user)):
+    staff, v = editable_visit(db, user, farm_id, visit_id)
+    if len(files) > MAX_PHOTOS:
+        raise HTTPException(400, f"한 번에 {MAX_PHOTOS}장까지 올릴 수 있습니다")
+    saved, failed = 0, []
+    for f in files:
+        try:
+            info = save_photo(v.id, await f.read(), folder="visits")
+        except ValueError as e:
+            failed.append({"name": f.filename, "error": str(e)})
+            continue
+        db.add(Photo(visit_id=v.id, uploaded_by=user.id, internal=staff and internal, **info))
+        saved += 1
+    if saved:
+        audit(db, user.id, "consultation_photos", target_farm_id=v.farm_id, detail={"visit": v.id, "count": saved})
+    db.commit()
+    return {"saved": saved, "failed": failed, "photos": photo_items(db, [v], staff).get(v.id, [])}
+
+
+class PhotoChange(BaseModel):
+    internal: bool
+
+
+@router.patch(PATH + "/{visit_id}/photos/{photo_id}")
+def change_photo(farm_id: int, visit_id: int, photo_id: int, data: PhotoChange, db: Session = Depends(get_db),
+                 user: User = Depends(current_user)):
+    staff, v = editable_visit(db, user, farm_id, visit_id)
+    p = db.get(Photo, photo_id)
+    if not staff or not p or p.visit_id != v.id:
+        raise HTTPException(404 if staff else 403, "사진을 찾을 수 없습니다")
+    p.internal = data.internal
+    db.commit()
+    return {"photos": photo_items(db, [v], staff).get(v.id, [])}
+
+
+@router.delete(PATH + "/{visit_id}/photos/{photo_id}")
+def delete_photo(farm_id: int, visit_id: int, photo_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    staff, v = editable_visit(db, user, farm_id, visit_id)
+    p = db.get(Photo, photo_id)
+    if not p or p.visit_id != v.id:
+        raise HTTPException(404, "사진을 찾을 수 없습니다")
+    if not staff and p.uploaded_by != user.id:
+        raise HTTPException(403, "올린 사람만 지울 수 있습니다")
+    for k in (p.key, p.thumb_key):
+        storage.delete(k)
+    db.delete(p)
+    audit(db, user.id, "consultation_photo_deleted", target_farm_id=v.farm_id, detail={"visit": v.id, "photo": photo_id})
+    db.commit()
+    return {"photos": photo_items(db, [v], staff).get(v.id, [])}
+
+
+@router.get("/api/consultations/visit-photos/{photo_id}/{size}")
+def visit_photo_file(photo_id: int, size: Literal["full", "thumb"], exp: int = Query(...), sig: str = Query(...),
+                     db: Session = Depends(get_db)):
+    if not check_visit_sig(photo_id, size, exp, sig):
+        raise HTTPException(403, "사진 링크가 만료되었습니다. 화면을 새로 고쳐 주세요")
+    p = db.get(Photo, photo_id)
+    if not p:
+        raise HTTPException(404, "사진을 찾을 수 없습니다")
+    return Response(storage.get(p.thumb_key if size == "thumb" else p.key), media_type="image/jpeg",
+                    headers={"Cache-Control": "private, max-age=3600"})
+
+
 def own_farm(db, user, farm_id):
     f = db.get(Farm, farm_id)
     if not f or not f.active or f.consultancy_id != user.consultancy_id or farm_id not in accessible_farm_ids(db, user):
@@ -184,6 +281,7 @@ def history(farm_id: int, db: Session = Depends(get_db), user: User = Depends(cu
         for w in alerts:
             signals.append(dict(**w, house_id=h.id, date=last, metrics=current, matches=[]))
     items = []
+    shots = photo_items(db, visits, staff)
     for v in visits:
         series = rows[v.house_id]
         past, at = context(series, v.visited)
@@ -193,6 +291,8 @@ def history(farm_id: int, db: Session = Depends(get_db), user: User = Depends(cu
                 "observation","action","shared","external","outcome","followed")}
         item.update(at=at, later=later, signals=[w["code"] for w in past],
                     imported=bool(v.source_key))  # 지난 노트에서 옮긴 기록 (농장 계정에도 표시만, 노트 번호는 안 보냄)
+        item["shots"] = shots.get(v.id, [])
+        item["can_photo"] = user.role != "farm_viewer" and (staff or v.external)
         if staff:
             item.update(private_note=v.private_note, source_key=v.source_key)
         items.append(item)

@@ -1477,3 +1477,23 @@ class ConsultationVisit(Base):
     external: Mapped[bool] = mapped_column(Boolean, default=False)
     outcome: Mapped[str | None] = mapped_column(Text)
     followed: Mapped[dt.date | None] = mapped_column(Date)
+
+
+class ConsultationPhoto(Base):
+    """방문 기록에 붙인 현장 사진 (계사·부검·손글씨 노트). 파일은 저장소에, 여기에는 위치만.
+
+    internal: 컨설팅사 내부용 (공유된 기록이어도 농장에는 보이지 않음).
+    """
+    __tablename__ = "consultation_photo"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    visit_id: Mapped[int] = mapped_column(ForeignKey("consultation_visit.id", ondelete="CASCADE"), index=True)
+    uploaded_by: Mapped[int] = mapped_column(ForeignKey("app_user.id"))
+    key: Mapped[str] = mapped_column(String(200))
+    thumb_key: Mapped[str] = mapped_column(String(200))
+    width: Mapped[int] = mapped_column(Integer)
+    height: Mapped[int] = mapped_column(Integer)
+    taken_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    sha256: Mapped[str] = mapped_column(String(64))
+    internal: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.utcnow)

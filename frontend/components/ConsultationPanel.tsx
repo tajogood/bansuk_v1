@@ -4,13 +4,14 @@ import { request } from "@/lib/api";
 import Reading, { structuredText } from "./Reading";
 import FarmPicker from "@/app/consultations/FarmPicker";
 import Viewer, { prefetchPhoto } from "@/app/consultations/Viewer";
+import { PhotoPicker, VisitShots, uploadVisitPhotos, type Shot } from "./VisitPhotos";
 import styles from "./ConsultationPanel.module.css";
 
 type Metrics = Record<string, number | null>;
 type Visit = {
   id: number; provider: string; advisor: string; house_id: number | null; visited: string;
   observation: string; action: string; outcome: string | null; followed: string | null;
-  issue: string; private_note?: string; source_key?: string; photos?: string[]; imported?: boolean; shared: boolean; external: boolean;
+  issue: string; private_note?: string; source_key?: string; photos?: string[]; imported?: boolean; shots?: Shot[]; can_photo?: boolean; shared: boolean; external: boolean;
   at: Metrics; later: Metrics; signals: string[];
 };
 type Signal = { house_id: number; date: string; code: string; message: string; metrics: Metrics;
@@ -42,6 +43,9 @@ function Panel({ farmId, name, token, role, expanded, compose, selected, importe
   const [sources, setSources] = useState<Source[]>([]);
   const [source, setSource] = useState<Source | undefined>(imported);
   const [opened, setOpened] = useState<Set<number>>(new Set());
+  const [pending, setPending] = useState<File[]>([]);  // 쓰는 중인 기록에 붙일 사진
+  const [pendingInternal, setPendingInternal] = useState(false);
+  const [uploading, setUploading] = useState("");
   const [sharing, setSharing] = useState<Visit>();
   const [moving, setMoving] = useState<Visit>();
   const moveDialog = useRef<HTMLDialogElement>(null);
@@ -73,7 +77,16 @@ function Panel({ farmId, name, token, role, expanded, compose, selected, importe
     if (busy) return;
     setBusy(true);
     try {
-      await request(path+(id ? "/"+id : ""), {method:id ? "PATCH":"POST",body:JSON.stringify(body)},token);
+      const out = await request<{id:number}>(path+(id ? "/"+id : ""), {method:id ? "PATCH":"POST",body:JSON.stringify(body)},token);
+      if (!id && pending.length) {
+        setUploading(`사진 0 / ${pending.length}장 올리는 중`);
+        try {
+          const r = await uploadVisitPhotos(path, out.id, pending, staff && pendingInternal, token, (d)=>setUploading(`사진 ${d} / ${pending.length}장 올리는 중`));
+          if (r.failed) setError(`기록은 저장했고, 사진 ${r.failed}장은 읽지 못해 빠졌습니다`);
+        } catch (e) { setError(`기록은 저장했지만 사진을 올리지 못했습니다: ${(e as Error).message}. 기록을 펼쳐 '사진 추가'로 다시 올려 주세요`); }
+        finally { setUploading(""); }
+      }
+      setPending([]); setPendingInternal(false);
       setDraft(undefined); setSource(undefined); setSources([]); setQuery(""); setAdvisor(""); setProvider("");
       await load();
       if (id) onChanged?.(); else onSaved?.();
@@ -143,6 +156,8 @@ function Panel({ farmId, name, token, role, expanded, compose, selected, importe
           <textarea name="observation" required placeholder="관찰한 상황과 판단 근거" defaultValue={structuredText(source?.transcription||"")||draft.message||""}/>
           <textarea name="action" required placeholder="권고 또는 실시한 조치와 후속 확인 사항"/>
           {staff && <textarea name="private_note" placeholder="컨설팅사 내부 메모 · 농장 비공개"/>}
+          <PhotoPicker files={pending} onChange={setPending} staff={staff} internal={pendingInternal} onInternal={setPendingInternal}/>
+          {uploading && <p className={styles.hint} role="status">{uploading}</p>}
         </div>
         <button disabled={busy} className={styles.primary}>저장</button> <button type="button" onClick={()=>setDraft(undefined)}>취소</button>
       </form>}
@@ -159,6 +174,8 @@ function Panel({ farmId, name, token, role, expanded, compose, selected, importe
         <summary>{v.visited}　{v.provider} / {v.advisor}　{house(v.house_id)} · {issues[v.issue]}　{v.external?"농장 등록":v.shared?"공유됨":"내부"} · {v.outcome?"결과 등록":v.imported?"지난 노트에서 옮김":"결과 대기"}</summary>
         <div className={styles.visit}>
           {!!v.photos?.length && (opened.has(v.id)||selected===v.id) && <NotePhotos ids={v.photos} token={token}/>}
+          {(opened.has(v.id)||selected===v.id) && <VisitShots shots={v.shots||[]} path={path} visitId={v.id} token={token} staff={staff} canEdit={!!v.can_photo}
+            onChange={(shots)=>setData(d=>d && {...d, visits:d.visits.map(x=>x.id===v.id?{...x,shots}:x)})}/>}
           <Reading text={v.observation}/>
           <dl className={styles.meta}>
             {v.action && <><dt>조치</dt><dd>{v.action}</dd></>}

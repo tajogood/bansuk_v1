@@ -79,7 +79,7 @@ def _taken_at(img: Image.Image) -> dt.datetime | None:
         return None
 
 
-def save_photo(case_id: int | str, data: bytes) -> dict:
+def save_photo(case_id: int | str, data: bytes, folder: str = "cases") -> dict:
     """사진을 JPEG로 정리해 원본(최대 2560px)과 썸네일을 저장한다. 위치 정보 등 EXIF는 지운다."""
     if len(data) > MAX_UPLOAD_BYTES:
         raise ValueError("사진 한 장이 너무 큽니다 (25MB 이하)")
@@ -92,7 +92,7 @@ def save_photo(case_id: int | str, data: bytes) -> dict:
     img = ImageOps.exif_transpose(img).convert("RGB")
     img.thumbnail((MAX_SIDE, MAX_SIDE))
     w, h = img.size
-    stem = f"cases/{case_id}/{dt.date.today():%Y%m}/{secrets.token_hex(8)}"
+    stem = f"{folder}/{case_id}/{dt.date.today():%Y%m}/{secrets.token_hex(8)}"
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=88, optimize=True)
     storage.put(f"{stem}.jpg", buf.getvalue())
@@ -105,11 +105,23 @@ def save_photo(case_id: int | str, data: bytes) -> dict:
             "sha256": hashlib.sha256(data).hexdigest()}
 
 
-def _sig(photo_id: int, size: str, exp: int) -> str:
+def _sig(photo_id: int | str, size: str, exp: int) -> str:
     from .demo_mode import sig_tag
 
     msg = f"{sig_tag()}{photo_id}:{size}:{exp}".encode()
     return hmac.new(_keys()[1], msg, hashlib.sha256).hexdigest()[:32]
+
+
+def signed_visit_url(photo_id: int, size: str = "full") -> str:
+    """방문 기록 사진 주소 (부검 사진과 번호가 겹치지 않게 서명에 'v' 를 붙인다)"""
+    exp = int(time.time()) + LINK_SECONDS
+    from .demo_mode import url_suffix
+
+    return f"/api/consultations/visit-photos/{photo_id}/{size}?exp={exp}&sig={_sig(f'v{photo_id}', size, exp)}{url_suffix()}"
+
+
+def check_visit_sig(photo_id: int, size: str, exp: int, sig: str) -> bool:
+    return exp >= time.time() and hmac.compare_digest(_sig(f"v{photo_id}", size, exp), sig)
 
 
 def signed_url(photo_id: int, size: str = "full") -> str:

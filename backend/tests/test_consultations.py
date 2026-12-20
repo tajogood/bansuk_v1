@@ -171,3 +171,50 @@ def test_new_farm_from_visit():
     o = office(db, vet)
     assert [x for x in o["farms"] if x["id"] == f.id][0]["test_only"]
     assert o["visits"][0]["farm_id"] == f.id and o["visits"][0]["house"] is None
+
+
+
+def test_visit_photos(tmp_path, monkeypatch):
+    """현장 사진: 컨설팅사는 자기 기록에 올리고, 농장은 공유된 기록의 공개 사진만 본다."""
+    import io, asyncio
+    from urllib.parse import parse_qs, urlparse
+    from PIL import Image
+    from starlette.datastructures import UploadFile
+    from app import storage as st
+    from app.routers.consultations import add_photos, change_photo, delete_photo, visit_photo_file, PhotoChange
+    monkeypatch.setattr(st.storage, "_root", tmp_path)
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    db = Session(engine, expire_on_commit=False)
+    a, b = Consultancy(name="반석"), Consultancy(name="새업체")
+    db.add_all([a, b]); db.flush()
+    f = Farm(name="농장", consultancy_id=a.id)
+    vet = User(name="원장", role="bansuk_vet", consultancy_id=a.id, pin_hash="x")
+    other = User(name="수의사", role="bansuk_vet", consultancy_id=b.id, pin_hash="x")
+    owner = User(name="농장주", role="farm_owner", pin_hash="x")
+    db.add_all([f, vet, other, owner]); db.flush()
+    db.add(UserFarm(user_id=owner.id, farm_id=f.id)); db.commit()
+    v = create(f.id, Create(visited=local_today(), advisor="원장", issue="other", observation="관찰", action="조치"), db, vet)["id"]
+    buf = io.BytesIO(); Image.new("RGB", (40, 30), "red").save(buf, "JPEG")
+    up = lambda: [UploadFile(io.BytesIO(buf.getvalue()), filename="a.jpg")]
+    out = asyncio.run(add_photos(f.id, v, up(), False, db, vet))
+    assert out["saved"] == 1 and out["photos"][0]["w"] == 40
+    out = asyncio.run(add_photos(f.id, v, up(), True, db, vet))
+    pid = out["photos"][1]["id"]
+    assert out["photos"][1]["internal"]
+    with pytest.raises(HTTPException):  # 농장은 컨설팅사 기록에 사진을 올리지 못한다
+        asyncio.run(add_photos(f.id, v, up(), False, db, owner))
+    with pytest.raises(HTTPException):  # 다른 컨설팅사는 기록 자체가 보이지 않는다
+        asyncio.run(add_photos(f.id, v, up(), False, db, other))
+    change(f.id, v, Change(op="share"), db, vet)
+    farm_view = history(f.id, db, owner)["visits"][0]
+    assert len(farm_view["shots"]) == 1 and not farm_view["can_photo"]  # 내부용 사진은 농장에 안 보임
+    change_photo(f.id, v, pid, PhotoChange(internal=False), db, vet)
+    assert len(history(f.id, db, owner)["visits"][0]["shots"]) == 2
+    url = farm_view["shots"][0]["thumb"]
+    q = parse_qs(urlparse(url).query)
+    pid0 = int(url.split("?")[0].split("/")[-2])
+    assert visit_photo_file(pid0, "thumb", int(q["exp"][0]), q["sig"][0], db).body[:2] == b"\xff\xd8"
+    with pytest.raises(HTTPException):  # 크기가 다르면 서명이 맞지 않음
+        visit_photo_file(pid0, "full", int(q["exp"][0]), q["sig"][0], db)
+    assert len(delete_photo(f.id, v, pid, db, vet)["photos"]) == 1
