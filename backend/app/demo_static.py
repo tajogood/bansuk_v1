@@ -205,6 +205,8 @@ def build() -> None:
     vet = db.query(User).filter_by(role="bansuk_vet").first()
     _extras(db, farm, owner, vet, today, rnd)
     _lab(db, vet, today, rnd)
+    _lab_more(db, vet, today)
+    _consult(db, farm, vet, today)
     _refs(db)
     db.close()
     print("데모 자료 완료")
@@ -372,6 +374,95 @@ def _lab(db, vet, today, rnd) -> None:
     db.flush()
     for i, (smp, res) in enumerate([("간", "positive"), ("심장", "positive"), ("비장", "negative")]):
         db.add(LabSample(submission_id=s.id, sample=smp, result=res, value="E. coli" if res == "positive" else None, sort_order=i))
+    db.commit()
+
+
+def _lab_more(db, vet, today) -> None:
+    """햇살농장 성적서 보강: 소견이 빈 혈청 성적서에 소견을 달고, PCR 성적서(AI·MG/MS)를 더한다."""
+    from .lab_catalog import ANTIGENS
+    from .models import Farm, FlockLocation, House, LabSample, LabSubmission, SeroResult
+    from .services.flocks import age_days as _age
+
+    farm = db.query(Farm).filter_by(name="햇살농장").one()
+    for s in db.query(LabSubmission).filter_by(farm_id=farm.id, kind="serology", status="issued"):
+        if s.opinion:
+            continue
+        lines = []
+        for ag in dict.fromkeys(r.antigen for r in db.query(SeroResult).filter_by(submission_id=s.id).order_by(SeroResult.sort_order)):
+            means = [r.mean for r in db.query(SeroResult).filter_by(submission_id=s.id, antigen=ag) if r.mean is not None]
+            avg = sum(means) / len(means) if means else None
+            name = ANTIGENS.get(ag, (ag,))[0].split(" ")[0]
+            if avg is None:
+                continue
+            low = CENTER.get(ag, 6.0) - 1.6
+            lines.append(OPINIONS["low" if avg < low else "good"].format(ag=name))
+        s.opinion = "\n".join(lines) or None
+    houses = {h.name: h for h in db.query(House).filter_by(farm_id=farm.id)}
+
+    def pcr(house, ago, no, target, disease, samples, opinion):
+        h = houses[house]
+        day = today - dt.timedelta(days=ago)
+        loc = (db.query(FlockLocation).filter(FlockLocation.house_id == h.id, FlockLocation.from_date <= day)
+               .filter((FlockLocation.to_date.is_(None)) | (FlockLocation.to_date >= day)).first())
+        from .models import Flock
+        fl = db.get(Flock, loc.flock_id) if loc else None
+        s = LabSubmission(consultancy_id=farm.consultancy_id, farm_id=farm.id, house_id=h.id, flock_id=fl.id if fl else None,
+                          kind="pcr", status="issued", sampled_on=day, requested_on=day, issued_on=day + dt.timedelta(days=2),
+                          method="RT-PCR" if disease == "ai" else "PCR", target=target, disease=disease, report_no=no,
+                          age_days=_age(fl, day) if fl else None, requester="김도윤 대표", created_by=vet.id, opinion=opinion)
+        db.add(s)
+        db.flush()
+        for i, (smp, res, ctl) in enumerate(samples):
+            db.add(LabSample(submission_id=s.id, sample=smp, result=res, control=ctl, sort_order=i))
+
+    pcr("2동", 34, "GF26-P0007", "AI (M gene, H5·H9)", "ai",
+        [("AI 양성 대조", "positive", True), ("AI 음성 대조", "negative", True), ("구강·총배설강 스왑 (10수 합침)", "negative", False)],
+        "정기 예찰 시료에서 AI 유전자가 검출되지 않았습니다 (음성). 겨울철 철새 도래기에는 차단방역을 계속 강화해 주세요.")
+    pcr("5동", 52, "GF26-P0011", "MG·MS (PCR)", "mg",
+        [("MG 양성 대조", "positive", True), ("MS 양성 대조", "positive", True), ("음성 대조", "negative", True),
+         ("기관 스왑 (MG)", "negative", False), ("기관 스왑 (MS)", "positive", False)],
+        "MG는 음성, MS는 양성입니다. 산란율·난각 질(난각 끝 얇아짐)을 함께 보고, 호흡기 증상이 늘면 투약을 검토합니다. "
+        "다음 계군 입추 전 MS 백신 프로그램을 상의해 주세요.")
+    db.commit()
+
+
+CONSULT = [  # (며칠 전, 동, 주제, 관찰, 조치, 결과 확인 며칠 뒤 · 결과)  — 데모용 가상 방문 기록
+    (3, "3동", "lay_drop",
+     "산란율이 2주째 조금씩 내려감 (주당 약 0.5%p)\n사료 섭취량은 평소 수준, 급수도 정상\n점등 시간 16시간 유지 중, 계사 안쪽 조도 고르지 않음 (안쪽 2줄 어두움)",
+     "안쪽 전구 교체·청소로 조도 맞추기, 1주 뒤 산란율 다시 확인", None),
+    (8, "4동", "disease",
+     "하루 폐사 15수 안팎으로 늘어 부검 5수\n간·심장 표면 섬유소성 삼출물, 난황성 복막염 1수\n대장균증 의심",
+     "간·심장 시료로 세균 배양·약제 감수성 의뢰 (GF26-B0012)\n아목시실린 음수투약 5일, 휴약 7일 지키기\n깔짚·급수라인 소독", (6, "투약 뒤 폐사가 하루 4~5수로 줄어 평소 수준으로 돌아옴. 배양 결과 아목시실린 감수성 확인")),
+    (24, None, "environment",
+     "낮 최고 계사 온도 30℃ 넘는 날이 이어짐\n휀 2대 벨트 늘어짐, 쿨링패드 한쪽 막힘",
+     "휀 벨트 교체, 쿨링패드 세척\n더운 날 오후 비타민·전해질 음수 급여", (10, "계사 최고 온도 2~3℃ 낮아지고 사료 섭취 회복")),
+    (41, "2동", "vaccine",
+     "혈청검사에서 ND 역가가 두 무리로 나뉨 (일부 개체 낮음)\n분무 접종 때 계사 끝쪽까지 닿지 않았을 가능성",
+     "다음 ND 접종은 음수로, 접종 전 2시간 절수·물 소비 확인\n4주 뒤 재검사", (30, "재검사에서 ND 역가가 고르게 올라옴 (평균 8.1)")),
+    (68, "육성사", "growth",
+     "12주령 체중 평균이 기준보다 약 60g 가벼움, 균일도 79%\n사료통 높이가 일정하지 않아 작은 개체 섭취 불리",
+     "사료통 높이 조정, 급이 횟수 하루 3회로\n2주 뒤 체중·균일도 다시 측정", (14, "체중 차이 20g 안으로 줄고 균일도 85%")),
+    (97, None, "biosecurity",
+     "농장 입구 소독조 약제 농도가 낮음 (희석 1:1500)\n출입 차량 기록은 잘 되어 있음",
+     "소독조 1:500으로 맞추고 사흘마다 교체\n외부인 출입 때 장화·방역복 갈아입기 안내판 설치", (7, "소독조 교체 기록 매주 확인됨")),
+    (128, "1동", "water_l_drop",
+     "1동 급수량이 다른 동보다 10% 적음\n니플 수압 낮고 말단 니플 몇 개 막힘",
+     "급수라인 플러싱, 수압 조절기 점검\n막힌 니플 교체", (5, "급수량 다른 동 수준으로 회복")),
+]
+
+
+def _consult(db, farm, vet, today) -> None:
+    """햇살농장 컨설팅 방문 기록 (농장에 공유된 것). 농장주 화면의 '컨설팅 이력'에서 보인다."""
+    from .models import ConsultationVisit, House
+
+    houses = {h.name: h.id for h in db.query(House).filter_by(farm_id=farm.id)}
+    for ago, house, issue, obs, act, follow in CONSULT:
+        day = today - dt.timedelta(days=ago)
+        db.add(ConsultationVisit(farm_id=farm.id, house_id=houses.get(house) if house else None, consultancy_id=farm.consultancy_id,
+                                 author_id=vet.id, provider=CONSULTANCY, advisor="이서연 수의사", visited=day, issue=issue,
+                                 observation=obs, action=act, private_note="", shared=True, external=False,
+                                 outcome=follow[1] if follow else None,
+                                 followed=day + dt.timedelta(days=follow[0]) if follow else None))
     db.commit()
 
 

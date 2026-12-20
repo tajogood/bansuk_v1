@@ -10,6 +10,7 @@ import { useEffect, useMemo, useState } from "react";
 import LineChart, { type Series } from "@/components/viz/LineChart";
 import SmoothToggle, { useSmooth } from "@/components/viz/SmoothToggle";
 import { rolling7 } from "@/lib/rolling";
+import { spanLabel } from "@/lib/format";
 import { groupApi, loadSession, type GroupDash, type GroupWeek } from "@/lib/api";
 import { rememberFarm } from "@/lib/currentFarm";
 import { useT } from "@/lib/i18n";
@@ -158,7 +159,8 @@ export default function GroupPage() {
               </div>
               <SmoothToggle on={smooth} set={setSmooth} />
             </div>
-            <LineChart dates={d.trend.map((r) => String(r.date))} series={smooth ? series.map((x) => ({ ...x, values: rolling7(x.values) })) : series} highlight={hi} onHighlight={setHi} height={280} unit="%" />
+            <LineChart dates={d.trend.map((r) => String(r.date))} series={smooth ? series.map((x) => ({ ...x, values: rolling7(x.values) })) : series} highlight={hi} onHighlight={setHi} height={280} unit="%"
+              tipDate={smooth ? (d) => t("{a} 평균", { a: spanLabel(d) }) : undefined} />
             <ul className="fc-legend">{series.map((x) => <li key={x.id}><i style={{ background: x.color }} />{x.name}</li>)}</ul>
           </section>
             ) },

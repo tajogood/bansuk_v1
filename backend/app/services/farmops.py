@@ -24,6 +24,7 @@ GRADE_LABEL = {"jumbo": "왕란", "xl": "특란", "l": "대란", "m": "중란", 
 
 # 품종·주령별 기준값은 코드에 두지 않는다: services/references.py (DB의 품종사 기준표·자체 데이터·모델 기준)
 from .references import band, resolver, standard  # noqa: E402,F401
+from .references import options as ref_options  # noqa: E402
 
 
 def economics(db: Session, farm_id: int) -> FarmEconomics:
@@ -134,9 +135,14 @@ def feed_stock(db: Session, house: House, recs: list[DailyRecord], alert_days: f
     }
 
 
-def briefing(db: Session, farm: Farm, today: dt.date) -> dict:
+def briefing(db: Session, farm: Farm, today: dt.date, ref: int | None = None) -> dict:
+    """ref: 화면에서 잠깐 고른 비교 기준 (동별 기준 비교에만 쓰고, 경고는 평소 기준 그대로)."""
     e = economics(db, farm.id)
     refs = resolver(db, farm)
+    choices = ref_options(db, farm.id)
+    if ref not in {c["id"] for c in choices}:
+        ref = None
+    row_refs = resolver(db, farm, override=ref) if ref else refs
     used_refs: dict[int, dict] = {}
     ed = econ_dict(e, db)
     prices = ed["egg_prices"]
@@ -201,7 +207,7 @@ def briefing(db: Session, farm: Farm, today: dt.date) -> dict:
 
         lay = m_last.get("lay_rate")
         lay_prev = _avg([m.get("lay_rate") for m in m_prev])
-        cur = refs.of(flock) if laying else None
+        cur = row_refs.of(flock) if laying else None
         if cur:
             used_refs[cur.id] = cur.meta()
         std_lay = standard(cur, "lay", week)
@@ -341,7 +347,7 @@ def briefing(db: Session, farm: Farm, today: dt.date) -> dict:
     return {"as_of": as_of.isoformat() if as_of else None, "alerts": alerts, "todo": todo, "houses": rows,
             "withdrawals": wds,
             "feed": feeds, "money": {"farm": farm_money, "houses": money_rows, "missing": ed["missing"]}, "economics": ed,
-            "references": list(used_refs.values())}
+            "references": list(used_refs.values()), "ref_options": choices, "ref_choice": ref}
 
 
 def egg_stock(db: Session, farm_id: int, today: dt.date) -> dict:

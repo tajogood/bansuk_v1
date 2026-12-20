@@ -27,6 +27,7 @@ export default function LineChart({
   height = 300,
   unit = "",
   fmtDate = (d) => d.slice(5).replace("-", "/"),
+  tipDate,
   yMin,
   yMax,
   label,
@@ -38,6 +39,8 @@ export default function LineChart({
   height?: number;
   unit?: string;
   fmtDate?: (d: string) => string;
+  /** 말풍선 위 날짜 글 (7일 평균선이면 "12/13~12/19 평균"처럼 구간을 보인다) */
+  tipDate?: (d: string) => string;
   yMin?: number;
   yMax?: number;
   label?: string;
@@ -227,7 +230,7 @@ export default function LineChart({
       </svg>
       {hover !== null && tip.length > 0 && (
         <div className="lc-tip" style={{ left: flip ? undefined : tipLeft + 14, right: flip ? w - tipLeft + 14 : undefined }}>
-          <div className="lc-tip-date">{dates[hover]}</div>
+          <div className="lc-tip-date">{tipDate ? tipDate(dates[hover]) : dates[hover]}</div>
           {tip.slice(0, 9).map(({ s, i, v }) => (
             <div key={s.id} className={`lc-tip-row${hi === s.id ? " is-hi" : ""}`}>
               <span className="lc-swatch" style={{ background: colorOf(s, i) }} />

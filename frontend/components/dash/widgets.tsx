@@ -7,6 +7,7 @@ import LineChart, { Sparkline } from "@/components/viz/LineChart";
 import type { CatalogMetric, SeriesData } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import { rolling7 } from "@/lib/rolling";
+import { shiftISO as shiftDays, spanLabel } from "@/lib/format";
 import SmoothToggle, { useSmooth } from "@/components/viz/SmoothToggle";
 
 type Vals = (number | string | null)[];
@@ -35,18 +36,22 @@ export function KpiWidget({ m, data }: { m: CatalogMetric; data: SeriesData }) {
   const t = useT();
   const s = data.data[m.key];
   if (!s) return <div className="dw-empty">{t("값이 없습니다")}</div>;
-  const { cur, prev } = window7(s.farm, m.kpi);
+  const { cur, prev, last } = window7(s.farm, m.kpi);
   const d = cur != null && prev != null ? cur - prev : null;
   const good = d == null || m.better == null || d === 0 ? "" : (d > 0) === (m.better === "up") ? "good" : "bad";
-  const sub = m.kpi === "sum7" ? t("최근 7일 합계") : m.kpi === "last" ? t("마지막 기록") : t("최근 7일 평균");
+  // 숫자가 어느 날짜들의 값인지: 7일 평균·합계는 구간, 마지막 기록은 그날
+  const endD = last >= 0 ? data.dates[last] : null;
+  const span = endD ? spanLabel(endD, m.kpi === "last" ? 1 : 7) : null;
+  const prevSpan = endD ? spanLabel(shiftDays(endD, -7), m.kpi === "last" ? 1 : 7) : null;
+  const sub = m.kpi === "sum7" ? t("7일 합계") : m.kpi === "last" ? t("마지막 기록") : t("7일 평균");
   return (
     <div className="dw-kpi">
-      <span className="kpi-label">{t(m.label)}</span>
+      <span className="kpi-label">{t(m.label)}{span && <small className="dw-span" title={t("{a} 값", { a: span })}>{span}</small>}</span>
       <span className="kpi-row">
         <strong>{fmtNum(cur, m.digits)}{m.unit && <small>{t(m.unit)}</small>}</strong>
         <Sparkline values={nums(s.farm).slice(-30)} w={88} h={30} color="var(--bs-spark)" />
       </span>
-      <em className={`dw-delta ${good}`}>
+      <em className={`dw-delta ${good}`} title={prevSpan ? t("비교: {a}", { a: prevSpan }) : undefined}>
         {d == null ? sub : `${d > 0 ? "▲" : d < 0 ? "▼" : ""} ${fmtNum(Math.abs(d), m.digits)}${m.unit === "%" ? "%p" : m.unit ? t(m.unit) : ""} ${t("지난주 대비")}`}
       </em>
       {d != null && <small className="dw-sub">{sub}</small>}
@@ -71,7 +76,7 @@ export function TrendWidget({ m, data, height }: { m: CatalogMetric; data: Serie
   return (
     <div className="dw-trend">
       <div className="dw-head">
-        <h3>{t("{m} 추이", { m: t(m.label) })} <small className="muted-c">{t("{n}일", { n: data.dates.length })}{smooth ? ` · ${t("7일 평균")}` : ""}</small></h3>
+        <h3>{t("{m} 추이", { m: t(m.label) })} <small className="muted-c">{t("{n}일", { n: data.dates.length })}{smooth ? ` · ${t("7일 이동평균 (점마다 그날까지 7일)")}` : ""}</small></h3>
         <SmoothToggle on={smooth} set={setSmooth} />
         {Object.keys(s.houses).length > 0 && m.agg !== "text" && (
           <div className="seg" role="group" aria-label={t("보기")}>
@@ -81,6 +86,7 @@ export function TrendWidget({ m, data, height }: { m: CatalogMetric; data: Serie
         )}
       </div>
       <LineChart dates={data.dates} series={series} highlight={hi} onHighlight={setHi} height={Math.max(140, height - 84)}
+        tipDate={smooth ? (d) => t("{a} 평균", { a: spanLabel(d) }) : undefined}
         unit={m.unit === "%" ? "%" : ""} label={t("{m} 추이", { m: t(m.label) })} />
       {series.length > 1 && (
         <div className="legend dw-legend">
@@ -236,6 +242,7 @@ export function WeeklyWidget({ metrics, data }: { metrics: CatalogMetric[]; data
   const unit = m.unit === "%" ? "%p" : m.unit ? t(m.unit) : "";
   const fmtD = (d: number | null) => (d == null ? "–" : `${d > 0 ? "▲" : d < 0 ? "▼" : ""} ${fmtNum(Math.abs(d), m.digits)}${unit}`);
   const endDate = end >= 0 ? data.dates[end] : null;
+  const wk = (k: number) => (endDate ? <small className="dw-span">{spanLabel(shiftDays(endDate, -7 * k))}</small> : null);
   return (
     <div className="dw-table dw-weekly">
       <div className="dw-head">
@@ -251,10 +258,10 @@ export function WeeklyWidget({ metrics, data }: { metrics: CatalogMetric[]; data
           <thead>
             <tr>
               <th>{t("동")}</th>
-              <th className="num">{t("이번 7일")}</th>
-              <th className="num">{t("지난 7일")}</th>
+              <th className="num">{t("이번 7일")}{wk(0)}</th>
+              <th className="num">{t("지난 7일")}{wk(1)}</th>
               <th className="num">{t("변화")}</th>
-              <th className="num">{t("4주 전 7일")}</th>
+              <th className="num">{t("4주 전 7일")}{wk(4)}</th>
               <th className="num">{t("4주 사이 변화")}</th>
               <th>{t("최근 8주")}</th>
             </tr>

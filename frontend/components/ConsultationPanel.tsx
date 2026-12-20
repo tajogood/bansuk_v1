@@ -25,7 +25,7 @@ type FarmItem = { id: number; name: string; test_only?: boolean };
 type Props = { expanded?: boolean; compose?: boolean; selected?: number; imported?: Source; onSaved?: () => void; onChanged?: () => void; farmId: number; name: string; token: string; role: string; farms?: FarmItem[] };
 
 export default function ConsultationPanel(props: Props) {
-  if (props.token.startsWith("demo_") || !["farm_owner","farm_manager","farm_viewer","admin","bansuk_staff","bansuk_vet"].includes(props.role)) return null;
+  if (!["farm_owner","farm_manager","farm_viewer","admin","bansuk_staff","bansuk_vet"].includes(props.role)) return null;
   return <Panel key={props.token + props.farmId} {...props}/>;
 }
 

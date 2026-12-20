@@ -1699,7 +1699,9 @@ html[data-theme="dark"] .kpi .kpi-cell.is-on .kpi-label { color: var(--bs-yolk);
 .ref-chip small { color: var(--bs-ink-3); font-size: 0.75rem; white-space: normal; }
 .ref-src.is-none { color: var(--st-observe); }
 .ref-src a { color: var(--bs-barn); }
-.bf-ref { margin: -4px 0 10px; }
+.bf-ref { margin: -4px 0 10px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.bf-refpick { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--bs-ink-3); }
+.bf-refpick select { font: inherit; font-size: 12.5px; padding: 4px 26px 4px 8px; border-radius: var(--bs-r-ctl); border: 1px solid var(--bs-line); background-color: var(--bs-surface-solid, var(--bs-surface)); color: var(--bs-ink); max-width: 260px; }
 
 /* 어두운 테마: 펼친 선택 목록(농장 선택 등)의 글자가 바탕에 묻히지 않게 */
 html[data-theme="dark"] select option,

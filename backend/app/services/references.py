@@ -141,8 +141,9 @@ def band(curve: Curve | None, metric: str, week: float) -> tuple[float | None, f
 class Resolver:
     """농장 하나의 계군별 기준 고르기 (한 요청 안에서 다시 읽지 않게 기억)."""
 
-    def __init__(self, db: Session, farm: Farm | int, farm_model: bool = True):
+    def __init__(self, db: Session, farm: Farm | int, farm_model: bool = True, override: int | None = None):
         self.db = db
+        self.override = override  # 화면에서 잠깐 고른 기준 (저장하지 않음): 모든 계군에 이 기준
         self.use_farm_model = farm_model
         self.farm_id = farm if isinstance(farm, int) else farm.id
         e = db.get(FarmEconomics, self.farm_id)
@@ -185,6 +186,11 @@ class Resolver:
         return None, ""
 
     def of(self, flock: Flock | None) -> Curve | None:
+        if self.override:
+            c = load(self.db, self.override, "화면에서 고른 기준", self._cache)
+            if c is not None:
+                self.used.setdefault(c.id, c.meta())
+            return c
         c = None
         if flock is not None and flock.reference_set_id:
             c = load(self.db, flock.reference_set_id, "계군에 고른 기준", self._cache)
@@ -219,8 +225,8 @@ class Resolver:
         return self.of(None)
 
 
-def resolver(db: Session, farm: Farm | int, farm_model: bool = True) -> Resolver:
-    return Resolver(db, farm, farm_model)
+def resolver(db: Session, farm: Farm | int, farm_model: bool = True, override: int | None = None) -> Resolver:
+    return Resolver(db, farm, farm_model, override)
 
 
 def used(*resolvers: Resolver) -> list[dict]:

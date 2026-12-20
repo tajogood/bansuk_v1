@@ -22,7 +22,7 @@ import { api, boardApi, loadSession, type MetricCatalog, type RefMeta } from "@/
 import Board, { coreKpis, type Section } from "./dash/Board";
 import { useLang, useT } from "@/lib/i18n";
 import { usePref } from "@/lib/usePref";
-import { shiftISO, todayISO } from "@/lib/format";
+import { shiftISO, spanLabel, todayISO } from "@/lib/format";
 import { aggregate, between, dayValue, fmt, GRADE_GROUPS, int, lastDate, m, type MetricKey, type Rec } from "@/lib/farmstats";
 import type { DayView } from "@/lib/types";
 
@@ -51,7 +51,7 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk", embed
   const [err, setErr] = useState<string | null>(null);
   const [sel, setSel] = useState<number | "all">("all");
   const detailRef = useRef<HTMLElement>(null);
-  const { brief, reload } = useBriefing(token, farmId);
+  const { brief, reload, setRef } = useBriefing(token, farmId);
   const myRole = typeof window !== "undefined" ? loadSession()?.user.role ?? "" : "";
   const std = new Map((brief?.houses ?? []).map((b) => [b.house_id, b]));
   // 동마다 쓴 비교 기준 (누르면 설명)
@@ -156,7 +156,8 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk", embed
             ))}
           </div>
           {recs ? (
-            <LineChart dates={dates} series={series} highlight={hi} onHighlight={setHi} height={400} unit={unit[metric]} label={t("동별 {m} 추이", { m: metricLabel[metric] })} />
+            <LineChart dates={dates} series={series} highlight={hi} onHighlight={setHi} height={400} unit={unit[metric]}
+              tipDate={smooth ? (d) => t("{a} 평균", { a: spanLabel(d) }) : undefined} label={t("동별 {m} 추이", { m: metricLabel[metric] })} />
           ) : (
             <div className="bh-skeleton" style={{ height: 400 }} />
           )}
@@ -194,9 +195,25 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk", embed
     table: { title: t("동별 현황 표 (기준 비교)"), render: () => (
       <section className="panel bf-table-panel">
         <div className="panel-head">
-          <h2>{t("동별 현황")} <small className="muted-c">{t("최근 7일 평균, 폐사는 7일 합계")}</small></h2>
+          <h2>{t("동별 현황")} <small className="muted-c">{last ? t("{a} 평균, 폐사는 7일 합계", { a: spanLabel(last) }) : t("최근 7일 평균, 폐사는 7일 합계")}</small></h2>
         </div>
-        {brief && <p className="bf-ref"><RefSource refs={brief.references} manageLink={who === "bansuk"} /></p>}
+        {brief && <div className="bf-ref">
+          <RefSource refs={brief.references} manageLink={who === "bansuk"} />
+          {!!brief.ref_options?.length && <label className="bf-refpick">
+            <span>{t("기준 바꾸기")}</span>
+            <select value={brief.ref_choice ?? ""} onChange={(e) => setRef(e.target.value ? Number(e.target.value) : null)}>
+              <option value="">{t("자동 (계군 품종에 맞게)")}</option>
+              {(["official", "data", "model"] as const).map((k) => {
+                const list = brief.ref_options!.filter((r) => r.kind === k);
+                // 닫힌 칸에서도 어느 종류인지 보이게 이름 앞에 종류를 붙인다 (품종사 기준표 / 자체 데이터 / 학습 모델)
+                const kl = t(({ official: "품종사 기준표", data: "자체 데이터", model: "학습 모델" } as const)[k]);
+                return list.length ? <optgroup key={k} label={kl}>
+                  {list.map((r) => <option key={r.id} value={r.id}>{`${kl} · ${r.name.startsWith(`${r.kind_label} · `) ? t(r.name.slice(r.kind_label.length + 3)) : r.name}`}</option>)}
+                </optgroup> : null;
+              })}
+            </select>
+          </label>}
+        </div>}
         <div className="bf-scroll">
           <table className="dt bf-ht">
             <thead>

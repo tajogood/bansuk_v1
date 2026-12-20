@@ -829,6 +829,8 @@ export type Briefing = {
   as_of: string | null; alerts: BriefAlert[]; todo: BriefTodo[]; houses: BriefHouse[]; feed: FeedStock[];
   money: { farm: BriefMoney | null; houses: (BriefMoney & { house_id: number; house: string; cull: BriefCull })[]; missing?: string[] | null } | null;
   economics: Economics | null; references: RefMeta[]; withdrawals?: Withdrawal[];
+  /** 동별 기준 비교에 고를 수 있는 기준과 지금 고른 것 (null 이면 자동) */
+  ref_options?: RefOption[]; ref_choice?: number | null;
 };
 export type EggShip = { id: number; date: string; buyer: string; grade: string; grade_label: string; trays: number; price: number | null; amount: number | null; note: string | null };
 export type BirdShip = { id: number; date: string; house: string | null; flock: string | null; flock_id: number | null; count: number; buyer: string | null; price: number | null; avg_weight: number | null; amount: number | null; full: boolean; note: string | null };
@@ -841,7 +843,7 @@ export type Shipments = {
 };
 
 export const opsApi = {
-  briefing: (t: string, farmId: number) => request<Briefing>(`/api/farms/${farmId}/briefing`, {}, t),
+  briefing: (t: string, farmId: number, ref?: number | null) => request<Briefing>(`/api/farms/${farmId}/briefing${ref ? `?ref=${ref}` : ""}`, {}, t),
   econ: (t: string, farmId: number) => request<Economics>(`/api/farms/${farmId}/economics`, {}, t),
   saveEcon: (t: string, farmId: number, body: Pick<Economics, "egg_prices" | "feed_price" | "other_cost" | "feed_alert_days" | "reference_set_id">) =>
     request<Economics>(`/api/farms/${farmId}/economics`, { method: "PUT", body: JSON.stringify(body) }, t),

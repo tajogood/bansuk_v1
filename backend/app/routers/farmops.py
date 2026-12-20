@@ -41,9 +41,10 @@ def _farm(db: Session, user: User, farm_id: int) -> Farm:
 
 
 @router.get("/farms/{farm_id}/briefing")
-def get_briefing(farm_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def get_briefing(farm_id: int, ref: int | None = None, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """ref: 동별 기준 비교에 잠깐 쓸 비교 기준 (없으면 계군 품종에 맞게 자동)."""
     farm = _farm(db, user, farm_id)
-    out = farmops.briefing(db, farm, dt.date.today())
+    out = farmops.briefing(db, farm, dt.date.today(), ref)
     db.commit()  # 단가 기본값을 처음 만들었을 수 있다
     if user.role != "farm_owner":
         # 단가·수익은 농장주만 (반석과 직원에게는 보내지 않는다)

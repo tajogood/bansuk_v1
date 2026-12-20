@@ -18,14 +18,27 @@ export const man = (v: number | null | undefined) => {
 
 const LEVEL: Record<string, string> = { danger: "위험", warn: "주의", info: "확인" };
 
+/** 동별 기준 비교에 쓸 기준을 화면에서 고른 값 (농장마다 이 브라우저에만 기억, 농장 설정은 바꾸지 않음) */
+function readRef(farmId: number): number | null {
+  try { const v = localStorage.getItem(`bansuk.refPick.${farmId}`); return v ? Number(v) || null : null; } catch { return null; }
+}
+
 export function useBriefing(token: string, farmId: number) {
   const [brief, setBrief] = useState<Briefing | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [rev, setRev] = useState(0);
+  const [ref, setRefState] = useState<number | null>(null);
+  useEffect(() => setRefState(readRef(farmId)), [farmId]);
   useEffect(() => {
-    opsApi.briefing(token, farmId).then(setBrief, (e) => setErr((e as Error).message));
-  }, [token, farmId, rev]);
-  return { brief, err, reload: () => setRev((r) => r + 1) };
+    let live = true;
+    opsApi.briefing(token, farmId, ref).then((b) => live && setBrief(b), (e) => live && setErr((e as Error).message));
+    return () => { live = false; };
+  }, [token, farmId, rev, ref]);
+  const setRef = (id: number | null) => {
+    try { if (id) localStorage.setItem(`bansuk.refPick.${farmId}`, String(id)); else localStorage.removeItem(`bansuk.refPick.${farmId}`); } catch { /* 기억 못 해도 이번 화면에는 쓴다 */ }
+    setRefState(id);
+  };
+  return { brief, err, reload: () => setRev((r) => r + 1), ref, setRef };
 }
 
 export function BriefingPanel({ brief, farmId, compact = false }: { brief: Briefing | null; farmId: number; compact?: boolean }) {

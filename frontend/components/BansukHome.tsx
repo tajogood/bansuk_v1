@@ -10,6 +10,7 @@ import HouseTreemap from "./dash/HouseTreemap";
 import { useEffect, useMemo, useState } from "react";
 import LineChart from "./viz/LineChart";
 import { rolling7 } from "@/lib/rolling";
+import { spanLabel } from "@/lib/format";
 import SmoothToggle, { useSmooth } from "./viz/SmoothToggle";
 import OsmMap, { esc } from "./viz/OsmMap";
 import ScopeSwitch from "./ScopeSwitch";
@@ -244,7 +245,8 @@ export default function BansukHome({ token }: { token: string }) {
               ))}
             </div>
           </div>
-          <LineChart dates={d.dates} series={chartSeries} highlight={focus} onHighlight={pinned === null ? setHi : undefined} height={340} unit="%" yMin={fullY ? 0 : yFloor} label={t("농장별 산란율 추이")} />
+          <LineChart dates={d.dates} series={chartSeries} highlight={focus} onHighlight={pinned === null ? setHi : undefined} height={340} unit="%" yMin={fullY ? 0 : yFloor}
+            tipDate={smooth ? (d) => t("{a} 평균", { a: spanLabel(d) }) : undefined} label={t("농장별 산란율 추이")} />
           <p className="muted-s bh-yaxis">
             {clipped > 0 && <span>{t("눈금 아래 값 {n}개는 잘려 보입니다.", { n: clipped })} </span>}
             <button type="button" className="link-s" onClick={() => setFullY(!fullY)} aria-pressed={fullY}>

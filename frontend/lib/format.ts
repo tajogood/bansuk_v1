@@ -16,6 +16,12 @@ export function shiftISO(iso: string, days: number): string {
   return dt.toISOString().slice(0, 10);
 }
 
+/** "12/13~12/19": end 날짜를 포함해 앞 days일 구간 (7일 평균·합계가 어느 날짜들인지 보이려고) */
+export function spanLabel(end: string, days = 7): string {
+  const md = (iso: string) => iso.slice(5).replace("-", "/");
+  return days <= 1 ? md(end) : `${md(shiftISO(end, -(days - 1)))}~${md(end)}`;
+}
+
 export function dateLabel(iso: string): string {
   const [y, m, d] = iso.split("-").map(Number);
   const w = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
