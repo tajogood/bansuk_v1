@@ -1147,3 +1147,50 @@ export const opinionEngineApi = {
     return request<{ total: number; items: OeCase[] }>(`/api/opinion-engine/cases?${qs}`, {}, t);
   },
 };
+
+// ---------- 기상 위험 엔진 ----------
+export type WxDay = {
+  date: string; forecast: boolean; t_min: number | null; t_max: number | null; t_mean: number | null; rh_mean: number | null;
+  rh_max: number | null; dew_mean: number | null; precip_mm: number | null; precip_hours: number | null; wind_max: number | null;
+  spread: number | null; diurnal: number | null; rules: string[];
+};
+export type WxCond = { m: string; op: ">=" | "<=" | ">" | "<"; v: number };
+export type WxRule = {
+  id: number; code: string; title: string; level: "danger" | "warn" | "info"; months: number[]; min_days: number;
+  conditions: WxCond[]; reason: string; guidance: string[]; source: "general" | "experience"; builtin: boolean; enabled: boolean;
+  evidence?: { confirmed: number; review: number; farms: number };
+};
+export type WxSummary = { days: number; t_min: number | null; t_max: number | null; t_mean: number | null; rh_mean: number | null;
+  spread: number | null; diurnal: number | null; precip_mm: number | null; forecast_days: number };
+export type WxEffect = { baseline_per10k: number; window_per10k: number; peak_per10k: number; peak_date: string | null; excess_deaths: number; ratio: number | null };
+export type WxWarning = {
+  rule: WxRule; phase: "now" | "soon" | "after"; start: string; end: string; level: "danger" | "warn" | "info"; summary: WxSummary;
+  evidence: { confirmed: number; review: number; farms: number };
+  farm_cases: { start: string; end: string; note: string; summary: { weather?: WxSummary; farm?: WxEffect | null } }[];
+};
+export type WxOutlook = { engine: string; point: string | null; rough?: boolean; today?: string; days: WxDay[]; warnings: WxWarning[]; reason?: string };
+export type WxCase = {
+  id: number; farm_id: number; farm: string | null; rule_id: number | null; rule: string | null; start: string; end: string;
+  status: "review" | "confirmed" | "dismissed"; effect: string; summary: { weather?: WxSummary | null; farm?: WxEffect | null };
+  note: string; auto: boolean; decided_at: string | null;
+};
+export type WxOverview = {
+  engine: string; fetched_at: string | null; review: number; syncing: boolean; sync_error: string | null;
+  farms: { farm_id: number; farm: string; region: string | null; point: string | null; rough?: boolean; warnings: WxWarning[]; after: WxWarning[]; today: WxDay | null; has_weather: boolean }[];
+};
+export type WxRuleIn = Omit<WxRule, "id" | "code" | "guidance" | "source" | "builtin" | "evidence"> & { guidance: string };
+export type WxEpisode = { farm_id: number; farm: string; start: string; end: string; weather: WxSummary; farm_effect: WxEffect | null; spike: boolean };
+
+export const weatherApi = {
+  farm: (t: string, farmId: number) => request<WxOutlook>(`/api/farms/${farmId}/weather`, {}, t),
+  overview: (t: string) => request<WxOverview>("/api/weather/overview", {}, t),
+  sync: (t: string) => request<{ started: boolean; running: boolean }>("/api/weather/sync", { method: "POST" }, t),
+  rules: (t: string) => request<{ engine: string; metrics: Record<string, { label: string; unit: string }>; rules: WxRule[]; can_edit: boolean }>("/api/weather/rules", {}, t),
+  createRule: (t: string, b: WxRuleIn) => request<WxRule>("/api/weather/rules", { method: "POST", body: JSON.stringify(b) }, t),
+  editRule: (t: string, id: number, b: WxRuleIn) => request<WxRule>(`/api/weather/rules/${id}`, { method: "PUT", body: JSON.stringify(b) }, t),
+  deleteRule: (t: string, id: number) => request<{ ok: boolean }>(`/api/weather/rules/${id}`, { method: "DELETE" }, t),
+  preview: (t: string, b: WxRuleIn & { farm_id?: number | null }) => request<{ episodes: WxEpisode[]; total: number; with_records: number; spikes: number }>("/api/weather/preview", { method: "POST", body: JSON.stringify(b) }, t),
+  cases: (t: string) => request<{ cases: WxCase[] }>("/api/weather/cases", {}, t),
+  changeCase: (t: string, id: number, b: { status?: WxCase["status"]; note?: string }) => request<{ ok: boolean }>(`/api/weather/cases/${id}`, { method: "PATCH", body: JSON.stringify(b) }, t),
+  createCase: (t: string, b: { farm_id: number; rule_id: number | null; start: string; end: string; note: string }) => request<{ id: number }>("/api/weather/cases", { method: "POST", body: JSON.stringify(b) }, t),
+};

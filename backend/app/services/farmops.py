@@ -164,6 +164,11 @@ def briefing(db: Session, farm: Farm, today: dt.date, ref: int | None = None) ->
     def alert(level: str, house: str | None, kind: str, title: str, detail: str = ""):
         alerts.append({"level": level, "house": house, "kind": kind, "title": title, "detail": detail})
 
+    # 기상 위험 엔진: 지금 이어지는·곧 올 날씨 위험 (지역 날씨 + 쌓인 경험 규칙)
+    from .weather_engine import alerts as weather_alerts
+
+    alerts.extend(weather_alerts(db, farm, today))
+
     # 계사별 평소 범위로 본 이상 (산란율 급락·서서히 하락, 폐사, 음수, 사료)
     if as_of:
         cfg = stats.settings_of(e.alert_settings)

@@ -270,6 +270,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
     { href: "/analysis/", label: t("데이터 분석기"), group: t("분석"), icon: "chart" },
     { href: "/report/", label: t("계군 성적 보고서"), group: t("분석"), icon: "report" },
     { href: "/references/", label: t("비교 기준"), group: t("분석"), icon: "chart" },
+    { href: "/weather/", label: t("기상 위험 엔진"), group: t("분석"), icon: "map" },
     { href: "/admin/", label: t("계정·농장 관리"), group: t("설정"), icon: "users", hide: s.user.role !== "admin" },
     { href: "/help/", label: t("사용법 전체 보기"), group: t("도움말"), icon: "report" },
   ].filter((i) => !i.hide);

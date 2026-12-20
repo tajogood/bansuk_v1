@@ -1497,3 +1497,80 @@ class ConsultationPhoto(Base):
     sha256: Mapped[str] = mapped_column(String(64))
     internal: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.utcnow)
+
+
+# ---------- 기상 위험 엔진 ----------
+
+class WeatherDay(Base):
+    """한 지점(위경도 0.1° 격자)의 하루 날씨. 지난날은 관측·재분석, 앞날은 예보 (예보는 다음 수집 때 덮어씀)."""
+    __tablename__ = "weather_day"
+    __table_args__ = (UniqueConstraint("point", "date", name="uq_weather_point_date"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    point: Mapped[str] = mapped_column(String(20), index=True)  # "36.5,126.8"
+    date: Mapped[dt.date] = mapped_column(Date, index=True)
+    t_min: Mapped[float | None] = mapped_column(Float)
+    t_max: Mapped[float | None] = mapped_column(Float)
+    t_mean: Mapped[float | None] = mapped_column(Float)
+    rh_mean: Mapped[float | None] = mapped_column(Float)
+    rh_max: Mapped[float | None] = mapped_column(Float)
+    dew_mean: Mapped[float | None] = mapped_column(Float)
+    precip_mm: Mapped[float | None] = mapped_column(Float)
+    precip_hours: Mapped[float | None] = mapped_column(Float)
+    wind_max: Mapped[float | None] = mapped_column(Float)  # km/h
+    forecast: Mapped[bool] = mapped_column(Boolean, default=False)
+    source: Mapped[str] = mapped_column(String(20), default="open-meteo")
+    fetched_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.utcnow)
+
+
+class WeatherRule(Base):
+    """기상 위험 규칙: 이런 날씨가 며칠 이어지면 → 이런 위험 → 농장은 이렇게.
+
+    conditions: [{"m": "rh_mean", "op": ">=", "v": 85}, ...] 모두 맞는 날이 min_days 이상 이어지면 해당.
+    source: general(일반 사양 기준) | experience(현장 경험에서 만든 규칙). builtin=True는 기본 제공.
+    """
+    __tablename__ = "weather_rule"
+    __table_args__ = (UniqueConstraint("consultancy_id", "code", name="uq_weather_rule_code"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    consultancy_id: Mapped[int | None] = mapped_column(ForeignKey("consultancy.id"), index=True)
+    code: Mapped[str] = mapped_column(String(40))
+    title: Mapped[str] = mapped_column(String(120))
+    level: Mapped[str] = mapped_column(String(8), default="warn")  # danger | warn | info
+    months: Mapped[list] = mapped_column(JSON, default=list)  # 비면 일 년 내내
+    conditions: Mapped[list] = mapped_column(JSON, default=list)
+    min_days: Mapped[int] = mapped_column(Integer, default=1)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    guidance: Mapped[str] = mapped_column(Text, default="")  # 한 줄에 하나씩
+    source: Mapped[str] = mapped_column(String(12), default="general")
+    builtin: Mapped[bool] = mapped_column(Boolean, default=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class WeatherCase(Base):
+    """쌓이는 경험: 어떤 날씨 구간에 어느 농장에서 무슨 일이 있었나.
+
+    status: review(엔진이 찾은 후보, 사람이 확인 전) | confirmed(맞음) | dismissed(관계없음)
+    엔진은 지난 날씨 구간마다 그 농장 폐사가 평소보다 늘었는지 보고 후보를 만든다. 사람이 직접 적을 수도 있다.
+    """
+    __tablename__ = "weather_case"
+    __table_args__ = (UniqueConstraint("farm_id", "rule_id", "start", name="uq_weather_case"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    consultancy_id: Mapped[int | None] = mapped_column(ForeignKey("consultancy.id"), index=True)
+    rule_id: Mapped[int | None] = mapped_column(ForeignKey("weather_rule.id", ondelete="SET NULL"), index=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farm.id"), index=True)
+    start: Mapped[dt.date] = mapped_column(Date)
+    end: Mapped[dt.date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(10), default="review")
+    effect: Mapped[str] = mapped_column(String(20), default="mortality")
+    summary: Mapped[dict] = mapped_column(JSON, default=dict)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))  # 없으면 엔진이 찾은 것
+    decided_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    decided_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())

@@ -135,6 +135,13 @@ async def loop() -> None:
                         maybe_sync(db)
                 except Exception:  # noqa: BLE001  (기록은 track이 남긴다)
                     pass
+                try:  # 기상 위험 엔진: 3시간마다 날씨 받고 지난 구간과 폐사를 맞춰 경험 후보 만들기
+                    from .weather import maybe_sync as weather_sync
+
+                    with SessionLocal() as db:
+                        weather_sync(db)
+                except Exception:  # noqa: BLE001
+                    pass
 
             await asyncio.to_thread(work)
         except Exception:  # noqa: BLE001 — 알림 실패로 서버가 죽으면 안 된다

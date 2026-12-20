@@ -207,6 +207,7 @@ def build() -> None:
     _lab(db, vet, today, rnd)
     _lab_more(db, vet, today)
     _consult(db, farm, vet, today)
+    _weather(db, farm, today)
     _refs(db)
     db.close()
     print("데모 자료 완료")
@@ -464,6 +465,48 @@ def _consult(db, farm, vet, today) -> None:
                                  outcome=follow[1] if follow else None,
                                  followed=day + dt.timedelta(days=follow[0]) if follow else None))
     db.commit()
+
+
+def _weather(db, farm, today) -> None:
+    """가상 날씨 (데모 DB는 밖에서 날씨를 받지 않는다): 지난 400일 + 앞 7일.
+    두 주 전 겨울비가 6일 이어진 고습 구간(→ 4동 대장균 폐사 증가와 맞춤)과 모레부터 다시 비 예보를 넣는다."""
+    import math
+
+    from .models import WeatherCase, WeatherDay
+    from .services import weather_engine as E
+    from .services.weather import point_of, weather_farms
+
+    rnd = random.Random(11)
+    damp = {today - dt.timedelta(days=d) for d in range(11, 17)} | {today + dt.timedelta(days=d) for d in (2, 3, 4)}
+    points = {p[0] for f in weather_farms(db) if (p := point_of(f))}
+    for k, point in enumerate(sorted(points)):
+        for i in range(-400, 8):
+            d = today + dt.timedelta(days=i)
+            base = 12 - 14 * math.cos(2 * math.pi * (d.timetuple().tm_yday - 20) / 365) + rnd.gauss(0, 2) - k * 0.4
+            summer = 6 <= d.month <= 8
+            if d in damp:
+                t_mean, rh, rain = base + 3, 92 + rnd.random() * 4, 3 + rnd.random() * 9
+                dew = t_mean - 0.6 - rnd.random() * 0.8
+            else:
+                rh = (76 if summer else 62) + rnd.gauss(0, 8)
+                rain = rnd.random() * 18 if rnd.random() < (0.35 if summer else 0.15) else 0.0
+                t_mean = base
+                dew = t_mean - (100 - min(rh, 97)) / 5
+            swing = 5 if d in damp else 9 + rnd.random() * 3
+            db.add(WeatherDay(point=point, date=d, t_min=round(t_mean - swing / 2, 1), t_max=round(t_mean + swing / 2, 1),
+                              t_mean=round(t_mean, 1), rh_mean=round(min(rh, 99), 1), rh_max=round(min(rh + 12, 100), 1),
+                              dew_mean=round(dew, 1), precip_mm=round(rain, 1), precip_hours=round(rain / 1.5) if rain else 0,
+                              wind_max=round(8 + rnd.random() * 12, 1), forecast=i > 0, source="demo"))
+    db.commit()
+    rule = next(r for r in E.rules_of(db, farm.consultancy_id) if r.code == "winter_damp")
+    start, end = today - dt.timedelta(days=16), today - dt.timedelta(days=11)
+    p = point_of(farm)
+    run = [w for w in db.query(WeatherDay).filter(WeatherDay.point == p[0], WeatherDay.date >= start, WeatherDay.date <= end)]
+    db.add(WeatherCase(consultancy_id=farm.consultancy_id, rule_id=rule.id, farm_id=farm.id, start=start, end=end, status="confirmed",
+                       summary={"weather": E.summarize(sorted(run, key=lambda w: w.date)), "farm": E.effect(db, farm.id, start, end)},
+                       note="비가 6일 이어지며 계사 천장 결로가 심했고, 비 그친 뒤 4동부터 폐사가 늘어 부검 — 대장균증 확인"))
+    db.commit()
+    E.learn(db, today)  # 다른 지난 구간에서 폐사가 늘었던 곳은 '확인 필요' 후보로
 
 
 def _refs(db) -> None:
