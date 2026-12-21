@@ -173,3 +173,59 @@
   line-height: 1.5;
 }
 .up-format ul { margin: 2px 0 0; padding-left: 18px; }
+
+/* 올리기·반영 진행 표시 (components/WorkProgress) */
+.wp {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--pad);
+}
+.wp-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+.wp-top strong {
+  font-size: 16px;
+}
+.wp-pct {
+  font-size: 22px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--bs-barn, var(--barn));
+}
+.wp-bar {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+.wp-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background-color: var(--bs-barn, var(--barn));
+  background-image: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.35) 50%, transparent 70%);
+  background-size: 200% 100%;
+  transition: width 0.25s linear;
+  animation: wp-shine 1.4s linear infinite;
+}
+@keyframes wp-shine {
+  from { background-position: 150% 0; }
+  to { background-position: -50% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wp-bar span { animation: none; transition: none; }
+}
+.wp-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}

@@ -426,27 +426,39 @@ export const flocksApi = {
 export const importsApi = {
   list: (t: string, farmId: number) =>
     request<{ importer: { code: string; label: string } | null; batches: ImportBatchItem[] }>(`/api/farms/${farmId}/imports`, {}, t),
-  upload: async (t: string, farmId: number, file: File, overwriteManual: boolean) => {
-    const fd = new FormData();
-    fd.append("file", file, file.name);
-    fd.append("overwrite_manual", overwriteManual ? "true" : "false");
-    const res = await fetch(`${API_URL}/api/farms/${farmId}/imports`, {
-      method: "POST",
-      body: fd,
-      headers: { Authorization: `Bearer ${t}`, "Accept-Language": storedLang() },
-    });
-    if (!res.ok) {
-      let msg = tr("요청을 처리하지 못했습니다 ({status})", { status: res.status });
-      try {
-        const b = await res.json();
-        if (typeof b.detail === "string") msg = b.detail;
-      } catch {
-        /* 본문 없음 */
+  /** 올리기. onSent(0~1)로 보낸 비율을, 다 보내면 1을 알린다 (그 뒤는 서버가 읽는 시간) */
+  upload: (t: string, farmId: number, file: File, overwriteManual: boolean, onSent?: (frac: number) => void) =>
+    new Promise<ImportBatchItem>((resolve, reject) => {
+      const fd = new FormData();
+      fd.append("file", file, file.name);
+      fd.append("overwrite_manual", overwriteManual ? "true" : "false");
+      const path = `/api/farms/${farmId}/imports`;
+      const x = new XMLHttpRequest();
+      x.open("POST", `${API_URL}${path}`);
+      x.setRequestHeader("Authorization", `Bearer ${t}`);
+      x.setRequestHeader("Accept-Language", storedLang());
+      if (onSent) {
+        x.upload.onprogress = (e) => e.lengthComputable && e.total > 0 && onSent(e.loaded / e.total);
+        x.upload.onload = () => onSent(1);
       }
-      throw new ApiError(res.status, msg);
-    }
-    return (await res.json()) as ImportBatchItem;
-  },
+      x.onerror = () => {
+        reportNetwork(path, "POST");
+        reject(new ApiError(0, OFFLINE()));
+      };
+      x.onload = () => {
+        let body: unknown = null;
+        try {
+          body = JSON.parse(x.responseText);
+        } catch {
+          /* 본문 없음 */
+        }
+        if (x.status >= 200 && x.status < 300) return resolve(body as ImportBatchItem);
+        if (x.status >= 502 && x.status <= 504) reportNetwork(path, "POST", x.status === 504 ? "timeout" : "unreachable");
+        const d = (body as { detail?: unknown } | null)?.detail;
+        reject(new ApiError(x.status, typeof d === "string" ? d : tr("요청을 처리하지 못했습니다 ({status})", { status: x.status })));
+      };
+      x.send(fd);
+    }),
   apply: (t: string, id: number) => request<ImportBatchItem>(`/api/imports/${id}/apply`, { method: "POST" }, t),
   discard: (t: string, id: number) => request<ImportBatchItem>(`/api/imports/${id}/discard`, { method: "POST" }, t),
   revert: (t: string, id: number) => request<ImportBatchItem>(`/api/imports/${id}/revert`, { method: "POST" }, t),

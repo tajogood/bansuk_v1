@@ -12,6 +12,8 @@ import type { ImportBatchItem, Session } from "@/lib/types";
 import "../cases.css";
 import "../upload.css";
 import NeedLogin from "@/components/NeedLogin";
+import WorkProgress, { useWorkProgress } from "@/components/WorkProgress";
+import type { ReactNode } from "react";
 
 function warningText(w: { code: string } & Record<string, string | number>): string {
   switch (w.code) {
@@ -47,7 +49,7 @@ const STATUS: Record<string, string> = {
   discarded: k("취소"),
 };
 
-function Preview({ b, busy, onApply, onDiscard }: { b: ImportBatchItem; busy: boolean; onApply: () => void; onDiscard: () => void }) {
+function Preview({ b, busy, progress, onApply, onDiscard }: { b: ImportBatchItem; busy: boolean; progress?: ReactNode; onApply: () => void; onDiscard: () => void }) {
   const t = useT();
   const s = b.summary;
   const tot = s.totals!;
@@ -114,6 +116,7 @@ function Preview({ b, busy, onApply, onDiscard }: { b: ImportBatchItem; busy: bo
           ))}
         </ul>
       )}
+      {progress}
       <div className="cs-actions">
         <button type="button" onClick={onDiscard} disabled={busy}>
           {t("취소")}
@@ -140,6 +143,7 @@ export default function UploadPage() {
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const prog = useWorkProgress();
 
   useEffect(() => {
     const s = loadSession();
@@ -170,23 +174,29 @@ export default function UploadPage() {
   const pick = async (file: File | undefined) => {
     if (!file || !session || !farmId) return;
     setError(null);
-    setBusy(t("파일을 읽는 중입니다. 큰 파일은 1분쯤 걸릴 수 있습니다."));
+    setBusy(t("파일을 올리는 중"));
+    // 서버가 진행을 알려 주지 않으므로 파일 크기로 짐작한 시간에 맞춰 차오르게 한다.
+    // 올리는 동안은 보낸 비율로 앞쪽 25%까지 채우고, 다 보내면 '읽는 중'으로 이름만 바꾼다.
+    prog.step(t("파일을 올리는 중"), 0, 97, 5 + (file.size / 1e6) * 7, true);
+    const onSent = (f: number) => (f < 1 ? prog.floor(f * 25) : prog.relabel(t("엑셀을 읽는 중")));
     try {
-      const b = await importsApi.upload(session.token, farmId, file, overwrite);
+      const b = await importsApi.upload(session.token, farmId, file, overwrite, onSent);
       setPreview(b);
       load();
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(null);
+      prog.stop();
       if (input.current) input.current.value = "";
     }
   };
 
-  const run = async (fn: () => Promise<ImportBatchItem>, msg: (b: ImportBatchItem) => string) => {
+  const run = async (fn: () => Promise<ImportBatchItem>, msg: (b: ImportBatchItem) => string, show?: { label: string; est: number }) => {
     if (!session) return;
     setBusy(t("처리 중"));
     setError(null);
+    if (show) prog.step(show.label, 0, 97, show.est, true);
     try {
       const b = await fn();
       flash(msg(b));
@@ -196,6 +206,7 @@ export default function UploadPage() {
       setError((e as Error).message);
     } finally {
       setBusy(null);
+      prog.stop();
     }
   };
 
@@ -253,9 +264,13 @@ export default function UploadPage() {
                     <small>{t("끄면 직접 입력한 날은 그대로 둡니다.")}</small>
                   </span>
                 </label>
-                <button type="button" className="btn-primary" onClick={() => input.current?.click()} disabled={!!busy}>
-                  {busy ?? t("엑셀 파일 고르기")}
-                </button>
+                {prog.active ? (
+                  <WorkProgress label={prog.label} pct={prog.pct} secs={prog.secs} note={t("큰 파일은 1분쯤 걸릴 수 있습니다")} />
+                ) : (
+                  <button type="button" className="btn-primary" onClick={() => input.current?.click()} disabled={!!busy}>
+                    {busy ?? t("엑셀 파일 고르기")}
+                  </button>
+                )}
                 <input ref={input} type="file" accept=".xlsx,.xlsm,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden onChange={(e) => pick(e.target.files?.[0])} />
               </section>
             )}
@@ -263,11 +278,13 @@ export default function UploadPage() {
               <Preview
                 b={preview}
                 busy={!!busy}
+                progress={prog.active ? <WorkProgress label={prog.label} pct={prog.pct} secs={prog.secs} /> : undefined}
                 onDiscard={() => run(() => importsApi.discard(session.token, preview.id), () => t("업로드를 취소했습니다"))}
                 onApply={() =>
                   run(
                     () => importsApi.apply(session.token, preview.id),
                     (b) => t("반영했습니다: 새로 {a}일, 고침 {b}일", { a: b.summary.applied?.new ?? 0, b: b.summary.applied?.overwrite ?? 0 }),
+                    { label: t("반영하는 중"), est: 3 + ((preview.summary.totals?.new ?? 0) + (preview.summary.totals?.overwrite ?? 0)) / 150 },
                   )
                 }
               />
