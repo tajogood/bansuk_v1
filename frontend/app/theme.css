@@ -85,7 +85,7 @@ body.bs-on.bs-role-farm {
   --bs-barn-deep: #143d2d;
   --bs-barn: #17614a;
 }
-html[data-theme="dark"] body.bs-on.bs-role-farm { --bs-side-paint: #0a1512; --bs-barn-deep: #0a1512; }
+html[data-theme="dark"] body.bs-on.bs-role-farm { --bs-side-paint: #0a1512; --bs-barn-deep: #0a1512; --bs-barn: #56c592; } /* 어두운 바탕에서 읽히는 초록 */
 
 /* ---------- 상태 알약: 어느 화면에서나 같은 뜻 ---------- */
 .st-pill {
