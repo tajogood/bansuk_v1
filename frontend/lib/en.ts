@@ -706,7 +706,7 @@ export const EN: Record<string, string> = {
   "연월을 알 수 없어 건너뛴 시트: {sheets}": "Sheets skipped because the month could not be read: {sheets}",
   "같은 달이 이미 있어 건너뛴 시트: {sheets}": "Sheets skipped as duplicate months: {sheets}",
   "산란율이 100%를 넘는 날이 {n}건 있습니다. 값은 그대로 넣습니다. 수수(분모)나 산란수 집계를 확인하세요.":
-    "{n} days have a lay rate above 100%. Values are kept as entered; check the bird count (denominator) or egg counting."
+    "{n} days have a lay rate above 100%. Values are kept as entered; check the bird count (denominator) or egg counting.",
   "반영하기 전에 확인해 주세요": "Check before applying",
   "새로 들어갈 날": "New days",
   "엑셀 값으로 고칠 날": "Days to update",
