@@ -1097,6 +1097,11 @@ export type VizHouse = {
   group_id: number | null; group: string; farm_id: number; farm: string; house_id: number; house: string; kind: string;
   age_weeks: number | null; birds: number | null; lay7: number | null; lay_prev: number | null; lay_change: number | null;
   mort7: number; mort_rate7: number | null; level: SignalLevel; stale?: boolean; last_record?: string | null; as_of: string | null;
+  /** rearing 육성사 · prelay 산란동이지만 아직 산란 전 · laying 산란 중 */
+  stage?: "rearing" | "prelay" | "laying";
+  feed_g7?: number | null; bw?: number | null; bw_date?: string | null; uniformity?: number | null;
+  /** 계군 기준표의 그 주령 체중과 차이 (기준이 없으면 null) */
+  bw_std?: number | null; bw_vs_std?: number | null; bw_std_name?: string | null;
 };
 export const vizApi = {
   flows: (t: string, farmId: number, days = 30) => request<Flows>(`/api/farms/${farmId}/flows?days=${days}`, {}, t),

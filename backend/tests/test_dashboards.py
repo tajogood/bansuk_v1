@@ -159,4 +159,38 @@ def test_flows_and_treemap_data(client):
     assert {h["farm_id"] for h in allh} == {client.a, client.b}
     mine = client.get(f"/api/viz/houses?scope=group:{client.g}", headers=own).json()["houses"]
     assert {h["farm_id"] for h in mine} == {client.a}
+    # 산란동·육성 화면 구분: 기록이 없는 산란동 계군은 '산란 전', 육성 지표 칸이 함께 온다
+    assert all(h["stage"] in ("laying", "prelay", "rearing") for h in allh)
+    assert all({"feed_g7", "bw", "uniformity"} <= set(h) for h in allh)
     assert client.get(f"/api/viz/houses?scope=farm:{client.a}", headers=st).status_code == 403
+
+
+def test_treemap_rearing_body_weight_vs_standard(client):
+    """육성사 화면: 최근 체중을 계군 기준표의 체중과 비교한다 (기준표에 체중이 있을 때만)."""
+    from app.models import DailyRecord, Farm, Flock, FlockLocation, House, ReferencePoint
+    from tests.helpers import add_reference
+    adm = _h(client, "01000000013")
+    db = SessionLocal()
+    farm = db.get(Farm, client.a)
+    last = db.query(DailyRecord).filter_by(farm_id=client.a).order_by(DailyRecord.date.desc()).first().date
+    s = add_reference(db, farms=[farm])
+    db.add(ReferencePoint(set_id=s.id, metric="body_weight", week=4, value=300))
+    db.add(ReferencePoint(set_id=s.id, metric="body_weight", week=8, value=700))
+    h = House(farm_id=client.a, name="육추동", kind="rearing")
+    db.add(h)
+    db.flush()
+    fl = Flock(farm_id=client.a, placed_on=last - dt.timedelta(days=42), placed_count=10000, status="rearing")
+    db.add(fl)
+    db.flush()
+    db.add(FlockLocation(flock_id=fl.id, house_id=h.id, from_date=fl.placed_on))
+    for i in range(3):
+        db.add(DailyRecord(farm_id=client.a, house_id=h.id, date=last - dt.timedelta(days=i), bird_count=9900, mortality=2,
+                           feed_kg=495.0, body_weight=450.0 if i == 0 else None, uniformity=85.0 if i == 0 else None))
+    db.commit()
+    db.close()
+    rows = client.get(f"/api/viz/houses?scope=farm:{client.a}", headers=adm).json()["houses"]
+    r = next(x for x in rows if x["house"] == "육추동")
+    assert r["stage"] == "rearing" and r["bw"] == 450.0 and r["uniformity"] == 85.0 and r["feed_g7"] == 50.0
+    # 6주령 근처 기준 (4주 300g ~ 8주 700g 사이를 주령으로 나눈 값)
+    assert 500 <= r["bw_std"] <= 520 and r["bw_std_name"]
+    assert r["bw_vs_std"] == round((450 - r["bw_std"]) / r["bw_std"] * 100, 1)

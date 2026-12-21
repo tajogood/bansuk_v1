@@ -6,6 +6,7 @@ GET /api/farms/{id}/flows?days=30
   - causes: 최근 days일 계사별 상태의 근거 → 동 → 원인 지표 → 판정 → 확인할 것 (동·일 수)
 GET /api/viz/houses?scope=all|group:N|farm:N
   - 그룹 → 농장 → 계사: 수수, 7일 산란율·그 전 7일, 7일 폐사·폐사율, 상태 (트리맵)
+  - stage(산란·산란 전·육성)와 육성 화면용 7일 수당 사료·최근 체중·균일도
 """
 from __future__ import annotations
 
@@ -17,7 +18,8 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import DailyRecord, Farm, FarmGroup, User
-from ..services.references import resolver
+from ..services.references import resolver, standard
+from ..services.flocks import age_days, flock_location_at
 from ..security import BANSUK_ROLES, current_user, require_farm, managed_farm_ids
 from ..services import farmops as fo, stats
 from ..services.metrics import total_eggs
@@ -158,7 +160,13 @@ def houses(scope: str = "all", user: User = Depends(current_user), db: Session =
         lay7: dict[int, list[float]] = defaultdict(lambda: [0.0, 0.0])
         layp: dict[int, list[float]] = defaultdict(lambda: [0.0, 0.0])
         mort7: dict[int, int] = defaultdict(int)
+        feed7: dict[int, list[float]] = defaultdict(lambda: [0.0, 0.0])  # 사료 kg 합, 수수 합 (육성 화면)
+        bw: dict[int, tuple] = {}  # 동 → 가장 최근 체중 (날짜, g, 균일도)
         if as_of:
+            for r in (db.query(DailyRecord).filter(DailyRecord.farm_id == f.id, DailyRecord.body_weight.isnot(None),
+                                                   DailyRecord.date > as_of - dt.timedelta(days=28), DailyRecord.date <= as_of)
+                      .order_by(DailyRecord.date)):
+                bw[r.house_id] = (r.date.isoformat(), r.body_weight, r.uniformity)
             for r in db.query(DailyRecord).filter(DailyRecord.farm_id == f.id, DailyRecord.date > as_of - dt.timedelta(days=14),
                                                   DailyRecord.date <= as_of):
                 cur = r.date > as_of - dt.timedelta(days=7)
@@ -169,11 +177,32 @@ def houses(scope: str = "all", user: User = Depends(current_user), db: Session =
                     acc[r.house_id][1] += r.bird_count
                 if cur:
                     mort7[r.house_id] += r.mortality or 0
+                    if r.feed_kg and r.bird_count:
+                        feed7[r.house_id][0] += r.feed_kg
+                        feed7[r.house_id][1] += r.bird_count
         rate = lambda a: round(a[0] / a[1] * 100, 1) if a[1] else None  # noqa: E731
+        res = resolver(db, f)
+
+        def bw_vs_std(hid: int, b: tuple | None):
+            """육성 체중을 그 계군 기준(품종사·자체 데이터 등)과 비교: (기준 g, 차이 %, 기준 이름). 기준이 없으면 None."""
+            if not b:
+                return None
+            d = dt.date.fromisoformat(b[0])
+            loc = flock_location_at(db, hid, d)
+            if not loc:
+                return None
+            cv = res.of(loc.flock)
+            std = standard(cv, "body_weight", age_days(loc.flock, d) / 7)
+            return (std, round((b[1] - std) / std * 100, 1), cv.name) if std else None
         for h in sig.get("houses", []):
             hid = h["house_id"]
             birds = h.get("birds")
             l7, lp = rate(lay7[hid]) if hid in lay7 else None, rate(layp[hid]) if hid in layp else None
+            # 화면 구분: 육성사 / 산란동이지만 아직 산란 전 / 산란 중
+            stage = "rearing" if h["kind"] != "laying" else ("prelay" if not l7 else "laying")
+            fd = feed7.get(hid)
+            b = bw.get(hid)
+            bs = bw_vs_std(hid, b) if stage != "laying" else None
             out.append({
                 "group_id": f.group_id or -f.id, "group": groups.get(f.group_id) or f.name, "farm_id": f.id, "farm": f.name,
                 "house_id": hid, "house": h["house"], "kind": h["kind"], "age_weeks": h.get("age_weeks"), "birds": birds,
@@ -183,5 +212,9 @@ def houses(scope: str = "all", user: User = Depends(current_user), db: Session =
                 # 오늘이 판정 보류(기록이 밀림)면 마지막 기록일의 판정으로 칠한다
                 "level": h["level"] if h["level"] != "missing" or not h.get("last_level") else h["last_level"],
                 "stale": h["level"] == "missing", "last_record": h.get("last_record"), "as_of": sig.get("as_of"),
+                "stage": stage,
+                "feed_g7": round(fd[0] * 1000 / fd[1], 1) if fd and fd[1] else None,  # 7일 평균 수당 사료 g
+                "bw": b[1] if b else None, "bw_date": b[0] if b else None, "uniformity": b[2] if b else None,
+                "bw_std": bs[0] if bs else None, "bw_vs_std": bs[1] if bs else None, "bw_std_name": bs[2] if bs else None,
             })
     return {"as_of": today.isoformat(), "houses": out}
