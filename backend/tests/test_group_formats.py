@@ -183,3 +183,40 @@ def test_ensure_account_creates_and_relinks():
     with pytest.raises(ValueError):
         ensure_account(db, "x", "010-3333-5555", "admin", ["가농장"])
     db.close()
+
+
+def wide_ledger(path):
+    """대/특란·중란 칸이 있는 변형 양식 (동일피에스). C2 는 8자리 날짜."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "4동"
+    ws["C2"] = "20260428 하이라인브라운"
+    ws["B3"], ws["E3"] = 8500, 200
+    heads = {"M3": "대/특란", "N3": "중란", "O3": "경란", "P3": "쌍란", "Q3": "오란", "R3": "파란", "S3": "방란",
+             "T3": "총산란", "X3": "난중", "AE3": "사료\n합산", "C4": "날짜"}
+    for k, v in heads.items():
+        ws[k] = v
+    for i in range(3):
+        r = 6 + i
+        ws[f"B{r}"], ws[f"C{r}"] = 200 + i, D0 + dt.timedelta(days=i)
+        ws[f"H{r}"], ws[f"I{r}"], ws[f"J{r}"], ws[f"K{r}"] = 2, 6400 - i * 2, 0, 195
+        ws[f"M{r}"], ws[f"N{r}"], ws[f"O{r}"], ws[f"P{r}"], ws[f"Q{r}"], ws[f"R{r}"], ws[f"S{r}"] = 4800, 50, 0, 60, 250, 110, 3300
+        ws[f"T{r}"] = 5270
+        ws[f"X{r}"], ws[f"AE{r}"], ws[f"AF{r}"] = 62.5, 824, 1700
+        ws[f"AI{r}"] = f"=AI{r - 1}+1"  # 보간 체중은 버린다
+        ws[f"AL{r}"], ws[f"AM{r}"], ws[f"AO{r}"], ws[f"AP{r}"] = 13.7, 15.2, 76, 91
+        ws[f"AR{r}"] = "거담제" if i == 1 else None
+    wb.save(path)
+
+
+def test_wide_ledger_adapter(tmp_path):
+    p = tmp_path / "w.xlsx"
+    wide_ledger(p)
+    days, rep = nonsan.parse_workbook(str(p))
+    assert rep.houses == {"4동"} and not rep.skipped_sheets and len(days) == 3
+    assert rep.flocks[0]["placed_on"] == "2026-04-28" and rep.flocks[0]["hens"] == 8500
+    v = days[1].values
+    assert (v["egg_pass"], v["egg_m"], v["egg_double"], v["egg_dirty"], v["egg_broken"], v["egg_floor"]) == (4800, 50, 60, 250, 110, 3300)
+    assert v["egg_weight"] == 62.5 and v["feed_kg"] == 824 and v["water_l"] == 1700
+    assert (v["temp_min"], v["temp_max"], v["humidity"]) == (13.7, 15.2, 83.5)
+    assert "body_weight" not in v and v["memo"] == "거담제" and v["bird_count"] == 6398
