@@ -29,7 +29,8 @@ PROD_SHEET = re.compile(r"^(\d+)동\s*생산$")
 REARING_HOUSE = "1동"
 LIGHT_RANGE = re.compile(r"(\d{1,2}):(\d{2})\s*[-~]\s*(\d{1,2}):(\d{2})")
 LIGHT_HOURS = re.compile(r"(\d+(?:\.\d+)?)\s*시간")
-BW_RE = re.compile(r"체중[^\d]{0,12}(\d{2,4}(?:\.\d+)?)\s*g")
+# '체중체크 평균:1,019g 87%' — 현장에서 '체증'으로도 적고, 천 단위 쉼표를 쓰며, 뒤에 균일도(%)를 붙인다
+BW_RE = re.compile(r"체[중증][^\d]{0,12}(\d{1,2},\d{3}|\d{2,4})(\.\d+)?\s*g(?:\s*(\d{2,3}(?:\.\d+)?)\s*%)?")
 
 
 @dataclass
@@ -139,7 +140,9 @@ def _feed_rows(ws, wsf) -> list[dict]:
         if health:
             m = BW_RE.search(health)
             if m:
-                v["body_weight"] = float(m.group(1))
+                v["body_weight"] = float(m.group(1).replace(",", "") + (m.group(2) or ""))
+                if m.group(3) and 30 <= float(m.group(3)) <= 100:
+                    v["uniformity"] = float(m.group(3))
         memo = []
         for col, lab in (("V", "기록"), ("X", "약품"), ("Y", "건강"), ("W", "환기")):
             t = _text(ws[f"{col}{r}"].value)

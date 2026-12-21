@@ -220,3 +220,14 @@ def test_wide_ledger_adapter(tmp_path):
     assert v["egg_weight"] == 62.5 and v["feed_kg"] == 824 and v["water_l"] == 1700
     assert (v["temp_min"], v["temp_max"], v["humidity"]) == (13.7, 15.2, 83.5)
     assert "body_weight" not in v and v["memo"] == "거담제" and v["bird_count"] == 6398
+
+
+def test_book_body_weight_variants():
+    """현장 표기: '체증체크', 천 단위 쉼표, 뒤에 붙은 균일도 %."""
+    def bw(t):
+        m = uiseong.BW_RE.search(t)
+        return m and (float(m.group(1).replace(",", "") + (m.group(2) or "")), m.group(3))
+    assert bw("[건강] 체증체크 평균:2,009g 87%") == (2009.0, "87")
+    assert bw("10/27 체증체크 평균:330.1g") == (330.1, None)
+    assert bw("체중체크 평균:66.96g") == (66.96, None)
+    assert bw("체중 미달 등등") is None and bw("체중체크 보류") is None

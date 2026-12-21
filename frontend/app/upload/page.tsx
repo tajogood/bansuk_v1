@@ -32,7 +32,7 @@ function warningText(w: { code: string } & Record<string, string | number>): str
     case "duplicate_sheets":
       return tr("같은 달이 이미 있어 건너뛴 시트: {sheets}", { sheets: w.sheets });
     case "lay_over_100":
-      return tr("산란율이 100%를 넘는 날이 {n}건 있습니다 (집란 시간 차이로 보이며 그대로 넣습니다).", { n: w.n });
+      return tr("산란율이 100%를 넘는 날이 {n}건 있습니다. 값은 그대로 넣습니다. 수수(분모)나 산란수 집계를 확인하세요.", { n: w.n });
     case "note":
       return String(w.text);
     case "shipments":

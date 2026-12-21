@@ -224,7 +224,8 @@ def _warnings(info: dict, summary: dict) -> list[dict]:
         w.append({"code": "skipped_sheets", "sheets": ", ".join(info["skipped_sheets"])})
     if info.get("duplicate_sheets"):
         w.append({"code": "duplicate_sheets", "sheets": ", ".join(info["duplicate_sheets"])})
-    if info.get("lay_over_100"):
+    # 어댑터가 동별로 자세히 알린 경우(노트)에는 같은 경고를 두 번 띄우지 않는다
+    if info.get("lay_over_100") and not any("산란율 100%" in n for n in info.get("notes", [])):
         w.append({"code": "lay_over_100", "n": info["lay_over_100"]})
     if info.get("shipments"):
         w.append({"code": "shipments", "n": len(info["shipments"]), "trays": round(sum(s["eggs"] for s in info["shipments"]) / 30)})
