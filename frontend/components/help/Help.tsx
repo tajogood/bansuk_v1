@@ -3,7 +3,8 @@ import { stripBase } from "@/lib/base";
 
 /* 사용법: 화면 옆에서 열리는 도움말 창, 여는 버튼(PC 메뉴·휴대폰 떠 있는 버튼·? 키), 용어 툴팁(Tip).
    어느 화면에서든 openHelp()나 openHelp("주제 id")로 연다. */
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { loadSession } from "@/lib/api";
 import { GLOSSARY, HELP, findTopic, textOf, topicsFor, type HelpTopic, type L, type Role } from "@/lib/help";
 import { useLang, useT } from "@/lib/i18n";
@@ -152,6 +153,27 @@ export function Tip({ term, text, label }: { term?: string; text?: string; label
       document.removeEventListener("keydown", esc);
     };
   }, [open]);
+  // 툴팁은 화면 맨 위층(body)에 띄운다: 카드·표의 overflow에 잘리지 않게, 화면 가장자리에서는 안쪽으로 밀어 넣는다
+  const popRef = useRef<HTMLSpanElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!open) { setPos(null); return; }
+    const place = () => {
+      const b = ref.current?.getBoundingClientRect();
+      const el = popRef.current;
+      if (!b || !el) return;
+      const w = el.offsetWidth, h = el.offsetHeight, m = 8;
+      let left = b.left + b.width / 2 - w / 2;
+      left = Math.max(m, Math.min(left, window.innerWidth - w - m));
+      let top = b.bottom + 6;
+      if (top + h > window.innerHeight - m && b.top - 6 - h >= m) top = b.top - 6 - h; // 아래 자리가 없으면 위로
+      setPos({ left, top });
+    };
+    place();
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    return () => { window.removeEventListener("scroll", place, true); window.removeEventListener("resize", place); };
+  }, [open]);
   const body = text ?? p(g?.def);
   if (!body) return null;
   return (
@@ -170,11 +192,14 @@ export function Tip({ term, text, label }: { term?: string; text?: string; label
       >
         i
       </button>
-      {open && (
-        <span role="tooltip" id={id} className="hp-tip-pop">
+      {open && typeof document !== "undefined" && createPortal(
+        <span ref={popRef} role="tooltip" id={id} className="hp-tip-pop hp-tip-float"
+          style={pos ? { left: pos.left, top: pos.top } : { left: -9999, top: 0, visibility: "hidden" }}
+          onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
           {g && <b>{p(g.term)}</b>}
           {body}
-        </span>
+        </span>,
+        document.body,
       )}
     </span>
   );

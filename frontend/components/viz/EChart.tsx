@@ -79,7 +79,11 @@ export default function EChart({ option, height, onEvents, label }: {
   }, []);
 
   useEffect(() => {
-    chart.current?.setOption(option, { notMerge: true });
+    // 툴팁을 body에 붙여 카드 경계에 잘리지 않게 (모든 차트 공통)
+    const tt = (option as { tooltip?: unknown }).tooltip;
+    const fix = (x: unknown) => (x && typeof x === "object" ? { appendTo: "body", ...(x as object) } : x);
+    const opt = tt ? { ...option, tooltip: Array.isArray(tt) ? tt.map(fix) : fix(tt) } : option;
+    chart.current?.setOption(opt, { notMerge: true });
   }, [option]);
 
   useEffect(() => {
