@@ -24,7 +24,7 @@ import Board, { coreKpis, type Section } from "./dash/Board";
 import { useLang, useT } from "@/lib/i18n";
 import { usePref } from "@/lib/usePref";
 import { shiftISO, spanLabel, todayISO } from "@/lib/format";
-import { aggregate, between, dayValue, fmt, GRADE_GROUPS, int, lastDate, m, type MetricKey, type Rec } from "@/lib/farmstats";
+import { aggregate, between, dayValue, fmt, GRADE_GROUPS, GRADE_LABEL, GRADES, int, lastDate, m, type MetricKey, type Rec } from "@/lib/farmstats";
 import type { DayView } from "@/lib/types";
 
 type Who = "bansuk" | "farm";
@@ -501,14 +501,9 @@ function DailyDetail({ recs, houses, sel, onSel, farmName }: { recs: Rec[] | nul
     { h: t("폐사"), v: (r) => nv(r.mortality), num: true },
     { h: t("산란수"), v: (r) => nv(m(r, "total_eggs")), num: true },
     { h: t("산란율"), v: (r) => nv(m(r, "lay_rate"), 1), num: true },
-    { h: t("왕란"), v: (r) => nv(r.egg_jumbo), num: true },
-    { h: t("특란"), v: (r) => nv(r.egg_xl), num: true },
-    { h: t("대란"), v: (r) => nv(r.egg_l), num: true },
-    { h: t("중란"), v: (r) => nv(r.egg_m), num: true },
-    { h: t("소란"), v: (r) => nv(r.egg_s), num: true },
-    { h: t("쌍란"), v: (r) => nv(r.egg_double), num: true },
-    { h: t("무대"), v: (r) => nv(r.egg_mudae), num: true },
-    { h: t("파란"), v: (r) => nv(r.egg_broken), num: true },
+    // 등급 칸: 이 농장 기록에 실제로 있는 등급만 (농장마다 일보 칸이 다름: 왕·특·대… / 합격·경·오… / 유정·중소·혈란…)
+    ...[...GRADES, "floor"].filter((g) => rows.some((r) => Number((r as Record<string, unknown>)[`egg_${g}`]) > 0))
+      .map((g) => ({ h: t(g === "floor" ? "방란" : GRADE_LABEL[g]), v: (r: Rec) => nv((r as Record<string, unknown>)[`egg_${g}`]), num: true })),
     { h: t("난중"), v: (r) => nv(r.egg_weight, 2), num: true },
     { h: t("사료 kg"), v: (r) => nv(r.feed_kg), num: true },
     { h: t("수당 사료 g"), v: (r) => nv(m(r, "feed_per_bird_g"), 1), num: true },
