@@ -262,6 +262,15 @@ def exec_dash(farm_id: int, user: User = Depends(current_user), db: Session = De
     return out
 
 
+@router.get("/farms/{farm_id}/egg-quality")
+def egg_quality(farm_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """정란(합격란)·방란 현황: 최근 7일·동별·주별·월별, 어떻게 셌는지 (돈 없음)."""
+    from ..services.eggquality import farm_quality
+
+    require_farm(db, user, farm_id)
+    return farm_quality(db, db.get(Farm, farm_id))
+
+
 @router.get("/farms/{farm_id}/flock-status")
 def flock_status(farm_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """계군 현황: 표준에서 벗어난 계군부터. 돈은 없어 농장 직원·반석 모두 볼 수 있다."""

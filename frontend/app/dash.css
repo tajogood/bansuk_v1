@@ -144,3 +144,12 @@ html[data-theme="dark"] .fs-card.is-watch .fs-reasons { color: #f0c87a; backgrou
 .gp-farm footer .link { padding: 0; font-size: 13px; font-weight: 600; color: var(--bs-barn, #17614a); }
 .fc-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; margin: 10px 2px 0; padding: 0; font-size: 12.5px; color: var(--bs-ink-2, #48554e); }
 .fc-legend i { display: inline-block; width: 14px; height: 3px; margin-right: 6px; vertical-align: middle; border-radius: 2px; }
+
+/* 정란(합격란)·방란 현황 */
+.eq-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 20px; margin-top: 14px; }
+.eq-grid .dt { margin-bottom: 12px; }
+.eq-h { margin: 4px 0 8px; font-size: 13px; font-weight: 700; color: var(--ink-2, inherit); }
+.eq-parts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 14px; line-height: 1.5; }
+.eq-part b { font-weight: 700; }
+.kpi-label .hp-tip { display: inline-flex; vertical-align: middle; }
+@media (max-width: 900px) { .eq-grid { grid-template-columns: 1fr; } }

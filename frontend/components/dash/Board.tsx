@@ -20,7 +20,7 @@ import FlowWidget from "./FlowWidget";
 import HouseTreemap from "./HouseTreemap";
 import "./board.css";
 
-export type Section = { title: string; render: () => ReactNode; w?: number; h?: number; minW?: number };
+export type Section = { title: string; render: () => ReactNode; w?: number; h?: number; minW?: number; ensure?: boolean };
 export type BuiltIn = (cat: MetricCatalog | null) => DashItem[];
 
 const COLS = 12;
@@ -47,6 +47,18 @@ function chunks(items: DashItem[]): DashItem[][] {
     const last = out[out.length - 1];
     if (it.type === "kpi" && last && last[0].type === "kpi") last.push(it);
     else out.push([it]);
+  }
+  return out;
+}
+
+/** 저장된 배치에 없는 '꼭 보일' 블록(ensure)을 처음 구성의 자리에 끼우고, 그 아래 항목을 블록 높이만큼 내린다 */
+function withEnsured(saved: DashItem[], fresh: DashItem[], sections: Record<string, Section>): DashItem[] {
+  let out = [...saved];
+  for (const it of fresh) {
+    if (it.type !== "section" || !it.section || !sections[it.section]?.ensure) continue;
+    if (out.some((x) => x.type === "section" && x.section === it.section)) continue;
+    out = out.map((x) => (x.y >= it.y ? { ...x, y: x.y + it.h } : x));
+    out.push(it);
   }
   return out;
 }
@@ -102,7 +114,9 @@ export default function Board({ board, scope, token, farmId, sections, builtin, 
   const source = server?.mine ? "mine" : server?.default ? "default" : "builtin";
   useEffect(() => {
     if (!server || !cat || items) return;
-    const base: DashItem[] = server.mine?.items ?? server.default?.items ?? builtin(cat).map((it) => ({ ...it, opts: { ...it.opts, auto: AUTO_TYPES.has(it.type) } }));
+    const saved0 = server.mine?.items ?? server.default?.items;
+    const fresh = builtin(cat).map((it) => ({ ...it, opts: { ...it.opts, auto: AUTO_TYPES.has(it.type) } }));
+    const base: DashItem[] = saved0 ? withEnsured(saved0, fresh, sections) : fresh;
     const list = usable(base);
     setItems(list);
     setSaved(JSON.stringify(strip(list)));

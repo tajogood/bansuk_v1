@@ -7,7 +7,8 @@ import type { ReactNode } from "react";
 import type { DashItem, MetricCatalog } from "@/lib/api";
 import Board, { coreKpis, type Section } from "./Board";
 
-export type Block = { key: string; title: string; node: ReactNode; w?: number; h?: number };
+/** ensure: 새로 추가한 주요 블록 — 이미 저장된 배치에도 없으면 처음 구성 자리에 끼워 넣는다 */
+export type Block = { key: string; title: string; node: ReactNode; w?: number; h?: number; ensure?: boolean };
 
 export default function SimpleBoard({ board, scope, token, farmId, blocks, kpisAfter, scopeLabel }: {
   board: string;
@@ -21,7 +22,7 @@ export default function SimpleBoard({ board, scope, token, farmId, blocks, kpisA
 }) {
   const list = blocks.filter((b): b is Block => !!b);
   const sections: Record<string, Section> = {};
-  for (const b of list) sections[b.key] = { title: b.title, w: b.w ?? 12, h: b.h ?? 10, render: () => b.node };
+  for (const b of list) sections[b.key] = { title: b.title, w: b.w ?? 12, h: b.h ?? 10, render: () => b.node, ensure: b.ensure };
   const builtin = (cat: MetricCatalog | null): DashItem[] => {
     const out: DashItem[] = [];
     let x = 0;

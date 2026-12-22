@@ -998,11 +998,22 @@ export type BiosecDash = {
   withdrawals: { farm_id: number; farm: string; medicine: string; houses: string[]; until: string; dosing: boolean }[];
   no_disinfect: { farm_id: number; farm: string; last: string | null }[];
 };
+/* 정란(합격란)·방란 현황 — 어떻게 셌는지(basis)를 항상 함께 */
+export type EggQualityBasis = { method: "recorded" | "derived" | "none"; pass_grades: string[]; defect_grades: string[]; other_grades: string[]; has_floor: boolean; how: string; formula: string };
+export type EggQualitySum = { days: number; total: number; pass: number | null; pass_rate: number | null; floor: number | null; floor_rate: number | null;
+  parts: { grade: string; label: string; kind: "defect" | "other"; count: number; rate: number | null }[] };
+export type EggQuality = { farm_id: number; farm: string; as_of: string | null; basis: EggQualityBasis;
+  week?: EggQualitySum & { start: string; end: string }; prev?: EggQualitySum;
+  houses?: (EggQualitySum & { house_id: number; house: string })[];
+  trend?: { start: string; end: string; pass_rate: number | null; floor_rate: number | null; total: number }[];
+  months?: { month: string; days: number; total: number; pass: number | null; pass_rate: number | null; floor: number | null; floor_rate: number | null }[] };
+
 export const dashApi = {
   biosec: (t: string) => request<BiosecDash>(`/api/bansuk/biosecurity`, {}, t),
   benchmark: (t: string, window = 28) => request<Benchmark>(`/api/bansuk/benchmark?window=${window}`, {}, t),
   exec: (t: string, f: number) => request<ExecDash>(`/api/farms/${f}/exec`, {}, t),
   flockStatus: (t: string, f: number) => request<FlockStatusDash>(`/api/farms/${f}/flock-status`, {}, t),
+  eggQuality: (t: string, f: number) => request<EggQuality>(`/api/farms/${f}/egg-quality`, {}, t),
 };
 
 // ---------- 그룹 (회사) ----------
@@ -1019,6 +1030,7 @@ export type GroupDash = {
 export const groupApi = {
   list: (t: string) => request<{ groups: { id: number; name: string; single?: boolean; farms: { id: number; name: string }[] }[] }>(`/api/groups`, {}, t),
   dash: (t: string, id: number) => request<GroupDash>(`/api/groups/${id}/dashboard`, {}, t),
+  eggQuality: (t: string, id: number) => request<{ farms: EggQuality[] }>(`/api/groups/${id}/egg-quality`, {}, t),
 };
 
 /* ---------- 경보 설정 · 통계 분석 ---------- */

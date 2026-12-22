@@ -2,6 +2,7 @@
 
 /* 경영 대시보드 (농장주 전용): 이번 달 얼마 남나, 어디서 벌고 어디로 나가나. */
 import SimpleBoard from "@/components/dash/SimpleBoard";
+import { EggQualityPanel } from "@/components/dash/EggQuality";
 import RefInfo from "@/components/RefInfo";
 import RefSource from "@/components/RefSource";
 import { useEffect, useMemo, useState } from "react";
@@ -93,6 +94,7 @@ export default function ExecPage() {
               <em>{k.this.avg_price ? t("평균 {v}원/판", { v: k.this.avg_price.toLocaleString() }) : t("출하 단가를 넣으면 보입니다")}</em>)}
           </section>
             ) },
+            { key: "quality", title: t("정란(합격란)·방란 현황"), w: 12, h: 14, ensure: true, node: <EggQualityPanel token={session.token} farmId={farmId} /> },
             { key: "trend", title: t("월별 생산액·비용·마진"), w: 12, node: (
             <section className="panel dx-wide">
               <div className="panel-head">

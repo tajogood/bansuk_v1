@@ -33,8 +33,8 @@
 .hp-tip-btn:focus-visible { outline: 2px solid var(--hp-accent); outline-offset: 2px; }
 .hp-tip-pop {
   position: absolute; left: 50%; top: calc(100% + 6px); z-index: 500; transform: translateX(-50%);
-  width: max-content; max-width: 280px; padding: 9px 11px; border-radius: 10px; background: #1d2a24; color: #f2f5f3;
-  font-size: 12.5px; font-weight: 500; line-height: 1.5; text-align: left; white-space: normal; letter-spacing: 0; text-transform: none;
+  width: max-content; max-width: 340px; padding: 9px 11px; border-radius: 10px; background: #1d2a24; color: #f2f5f3;
+  font-size: 12.5px; font-weight: 500; line-height: 1.5; text-align: left; white-space: pre-line; letter-spacing: 0; text-transform: none;
   box-shadow: 0 8px 22px rgb(0 0 0 / 0.25);
 }
 .hp-tip-pop b { display: block; margin-bottom: 2px; color: #fff; font-weight: 800; }

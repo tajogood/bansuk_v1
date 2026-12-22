@@ -6,6 +6,7 @@ import SimpleBoard from "@/components/dash/SimpleBoard";
 import RefInfo from "@/components/RefInfo";
 import RefSource from "@/components/RefSource";
 import HouseTreemap from "@/components/dash/HouseTreemap";
+import { GroupEggQuality } from "@/components/dash/EggQuality";
 import { useEffect, useMemo, useState } from "react";
 import LineChart, { type Series } from "@/components/viz/LineChart";
 import SmoothToggle, { useSmooth } from "@/components/viz/SmoothToggle";
@@ -116,6 +117,7 @@ export default function GroupPage() {
             <div className="kpi-cell"><span className="kpi-label">{t("사육 수수")}</span><span className="kpi-row"><strong>{k.birds.toLocaleString()}<small>{t("수")}</small></strong></span><em>{t("마지막 기록 {d}", { d: (d.as_of ?? "").slice(5).replace("-", "/") })}</em></div>
           </section>
             ) },
+            { key: "quality", title: t("농장별 정란(합격란)·방란 현황"), w: 12, h: 14, ensure: true, node: <GroupEggQuality token={session!.token} gid={gid} /> },
             { key: "treemap", title: t("그룹 한눈에"), w: 12, node: (
               <HouseTreemap token={session!.token} scope={`group:${gid}`} height={480} title={t("그룹 한눈에")} />
             ) },

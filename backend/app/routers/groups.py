@@ -47,6 +47,34 @@ def list_groups(user: User = Depends(current_user), db: Session = Depends(get_db
     return {"groups": out}
 
 
+def _ids(db: Session, user: User, group_id: int):
+    if group_id < 0:  # 그룹이 없는 농장 하나
+        f = db.get(Farm, -group_id)
+        if not f or not f.active:
+            raise HTTPException(404, "그룹이 없습니다")
+        allowed = managed_farm_ids(db, user)
+        return [f.id] if allowed is None or f.id in allowed else []
+    g = db.get(FarmGroup, group_id)
+    if not g:
+        raise HTTPException(404, "그룹이 없습니다")
+    return _visible(db, user, g)
+
+
+@router.get("/{group_id}/egg-quality")
+def egg_quality(group_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """그룹 농장들의 정란(합격란)·방란 현황. 농장마다 세는 방법이 달라 그룹 합계는 내지 않는다."""
+    from ..services.eggquality import farm_quality
+
+    ids = _ids(db, user, group_id)
+    if not ids:
+        raise HTTPException(403, "이 그룹의 농장을 볼 권한이 없습니다")
+    farms = db.query(Farm).filter(Farm.id.in_(ids), Farm.active.is_(True)).order_by(Farm.name).all()
+    out = [farm_quality(db, f, weeks=12) for f in farms]
+    for q in out:
+        q.pop("months", None)
+    return {"farms": out}
+
+
 @router.get("/{group_id}/dashboard")
 def dashboard(group_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     from ..services.groupdash import group_dashboard
