@@ -58,6 +58,8 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk", embed
   // 동마다 쓴 비교 기준 (누르면 설명)
   const refById = new Map((brief?.references ?? []).map((r) => [r.id, r]));
   const refOf = (houseId: number) => { const id = std.get(houseId)?.reference_id; return id != null ? refById.get(id) : undefined; };
+  // 동마다 다른 기준을 쓰면 (동별 기준 사양) 동 이름 아래에 품종을 적는다
+  const mixedRefs = new Set((brief?.houses ?? []).map((b) => b.reference_id).filter((x) => x != null)).size > 1;
   // 이 농장 생산일보에 실제로 있는 항목 (없는 항목의 탭·열은 숨긴다)
   const [cat, setCat] = useState<MetricCatalog | null>(null);
   useEffect(() => {
@@ -204,7 +206,7 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk", embed
           {!!brief.ref_options?.length && <label className="bf-refpick">
             <span>{t("기준 바꾸기")}</span>
             <select value={brief.ref_choice ?? ""} onChange={(e) => setRef(e.target.value ? Number(e.target.value) : null)}>
-              <option value="">{t("자동 (계군 품종에 맞게)")}</option>
+              <option value="">{t("동별 설정대로")}</option>
               {(["official", "data", "model"] as const).map((k) => {
                 const list = brief.ref_options!.filter((r) => r.kind === k);
                 // 닫힌 칸에서도 어느 종류인지 보이게 이름 앞에 종류를 붙인다 (품종사 기준표 / 자체 데이터 / 학습 모델)
@@ -215,7 +217,9 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk", embed
               })}
             </select>
           </label>}
+          {myRole !== "farm_viewer" && <a className="bf-refset" href={`/settings/?farm=${farmId}&tab=houses`}>{t("동별 기준 설정")}</a>}
         </div>}
+        {brief?.ref_choice != null && <p className="bf-refnote">{t("지금은 모든 동을 고른 기준 하나로 비교해 보는 중입니다. 동별 설정은 그대로이고, '동별 설정대로'를 고르면 돌아갑니다.")}</p>}
         <div className="bf-scroll">
           <table className="dt bf-ht">
             <thead>
@@ -253,7 +257,7 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk", embed
                       detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
                     }}
                   >
-                    <td className="strong">{h.house.name}</td>
+                    <td className="strong">{h.house.name}{mixedRefs && refOf(h.house.id) && <small className="bf-hbreed">{refOf(h.house.id)!.breed ?? refOf(h.house.id)!.name}</small>}</td>
                     <td>
                       {h.flock ? (
                         <span className="bf-flock">
