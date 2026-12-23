@@ -1,6 +1,6 @@
 """국내에서 쓰는 산란계 품종사 사양관리 지침의 주령별 기준표 (모든 컨설팅사 공용 품종사 기준표).
 
-표의 숫자는 지침서에 적힌 그대로 data/breed_guides/*.txt 에 옮겼다 (문서 쪽은 각 파일 첫 줄과 GUIDES 의 source_note). 서버가 켜질 때 ensure() 가 없는 것만 등록한다.
+표의 숫자는 지침서에 적힌 그대로 breed_guide_tables/*.txt 에 옮겼다 (문서 쪽은 각 파일 첫 줄과 GUIDES 의 source_note). 서버가 켜질 때 ensure() 가 없는 것만 등록한다.
 같은 내용이면 다시 등록하지 않고(내용 지문 source_sha256), 숫자를 고치면 지문이 바뀌어 새 기준표로 등록되고
 예전 것은 쓰지 않음으로 돌린다 (지운 것이 아니라 기록으로 남는다).
 
@@ -17,7 +17,7 @@ import hashlib
 import json
 from pathlib import Path
 
-DATA = Path(__file__).parent / "data" / "breed_guides"  # 표 원문 (한 줄 = 한 주령, 칸 설명은 파일 첫 줄 #)
+DATA = Path(__file__).parent / "breed_guide_tables"  # 표 원문 (한 줄 = 한 주령, 칸 설명은 파일 첫 줄 #)
 
 
 def _rows(name: str) -> list[list[str]]:
