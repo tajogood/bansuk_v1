@@ -191,7 +191,7 @@ def houses(scope: str = "all", user: User = Depends(current_user), db: Session =
             loc = flock_location_at(db, hid, d)
             if not loc:
                 return None
-            cv = res.of(loc.flock)
+            cv = res.of(loc.flock, hid)
             std = standard(cv, "body_weight", age_days(loc.flock, d) / 7)
             return (std, round((b[1] - std) / std * 100, 1), cv.name) if std else None
         for h in sig.get("houses", []):

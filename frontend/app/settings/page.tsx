@@ -3,7 +3,7 @@
 /* 농장 설정: 농장 정보 · 계사 · 직원 · 거래처 · 사료 · 약품 · 경보 기준.
    농장주·관리인은 고칠 수 있고, 직원 계정은 농장주만 본다. 동 담당·열람은 보기만. */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { loadSession, setupApi, statsApi, type AlertSettings, type AlertSettingsPayload, type StatMetric, type FarmSetup, type SetupHouse, type SetupMed, type SetupPartner, type SetupFeed, type SetupStaff } from "@/lib/api";
+import { loadSession, setupApi, statsApi, type AlertSettings, type AlertSettingsPayload, type StatMetric, type FarmSetup, type SetupHouse, type SetupMed, type SetupPartner, type SetupFeed, type SetupStaff, type RefOption } from "@/lib/api";
 import { pickFarm } from "@/lib/currentFarm";
 import { useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
@@ -126,7 +126,42 @@ function FarmInfo({ d, can, save }: { d: FarmSetup; can: boolean; save: (b: Reco
   );
 }
 
-const emptyHouse = { name: "", kind: "laying", active: true, capacity: "", area_m2: "", housing: "", tiers: "", silo_count: "", silo_t: "" };
+const emptyHouse = { name: "", kind: "laying", active: true, capacity: "", area_m2: "", housing: "", tiers: "", silo_count: "", silo_t: "", ref: "" };
+
+/** 기준 사양 고르기: 종류(품종사 기준표·자체 데이터·예측 모델)별로 묶어서 */
+function RefSelect({ options, value, onChange, empty, disabled }: { options: RefOption[]; value: string; onChange: (v: string) => void; empty: string; disabled?: boolean }) {
+  const t = useT();
+  const kinds = [...new Set(options.map((o) => o.kind))];
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled}>
+      <option value="">{empty}</option>
+      {kinds.map((k) => (
+        <optgroup key={k} label={t(options.find((o) => o.kind === k)!.kind_label)}>
+          {options.filter((o) => o.kind === k).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+        </optgroup>
+      ))}
+    </select>
+  );
+}
+
+function FarmStandard({ d, can, token, farmId, done, fail }: Common & { can: boolean }) {
+  const t = useT();
+  const opts = d.standards.options;
+  const cur = d.standards.farm_default;
+  const picked = opts.find((o) => o.id === cur);
+  return (
+    <section className="sh-card sh-wide st-std">
+      <h2>{t("기준 사양")} <small>{t("품종사 사양관리 지침 등 비교 기준")}</small></h2>
+      <p className="st-hint">{t("동마다 다른 품종을 키우면 아래 계사 목록에서 계사마다 고르세요. 계사에 고르지 않으면 이 농장 기본값을, 농장 기본값도 없으면 계군 품종에 맞는 기준을 씁니다.")}</p>
+      <label className="st-std-pick">
+        {t("농장 기본값")}
+        <RefSelect options={opts} value={cur ? String(cur) : ""} disabled={!can} empty={t("자동: 계군 품종에 맞는 기준")}
+          onChange={(v) => setupApi.standards(token, farmId, { farm_default: v ? Number(v) : null }).then(() => done(t("기준 사양을 저장했습니다")), fail)} />
+        {picked && <small>{picked.source}</small>}
+      </label>
+    </section>
+  );
+}
 
 function Houses({ d, can, token, farmId, done, fail }: Common & { can: boolean }) {
   const t = useT();
@@ -134,13 +169,21 @@ function Houses({ d, can, token, farmId, done, fail }: Common & { can: boolean }
   const [v, setV] = useState<Record<string, string | boolean>>(emptyHouse);
   const open = (h: SetupHouse | null) => {
     setEdit(h ? h.id : "new");
-    setV(h ? { name: h.name, kind: h.kind, active: h.active, capacity: str(h.capacity), area_m2: str(h.area_m2), housing: str(h.housing), tiers: str(h.tiers), silo_count: str(h.silo_count), silo_t: str(h.silo_t) } : emptyHouse);
+    setV(h ? { name: h.name, kind: h.kind, active: h.active, capacity: str(h.capacity), area_m2: str(h.area_m2), housing: str(h.housing), tiers: str(h.tiers), silo_count: str(h.silo_count), silo_t: str(h.silo_t), ref: str(h.reference_set_id) } : emptyHouse);
   };
   const body = () => ({
     name: v.name, kind: v.kind, active: v.active, housing: v.housing || null,
     capacity: numOrNull(String(v.capacity)), area_m2: numOrNull(String(v.area_m2)), tiers: numOrNull(String(v.tiers)),
     silo_count: numOrNull(String(v.silo_count)), silo_t: numOrNull(String(v.silo_t)),
+    reference_set_id: v.ref ? Number(v.ref) : null,
   });
+  const opts = d.standards.options;
+  const refName = (id: number | null) => {
+    const o = id ? opts.find((x) => x.id === id) : null;
+    if (o) return o.name;
+    const f = opts.find((x) => x.id === d.standards.farm_default);
+    return f ? `${t("농장 기본")} · ${f.name}` : t("자동 (계군 품종)");
+  };
   const save = () => {
     const p = edit === "new" ? setupApi.addHouse(token, farmId, body()) : setupApi.putHouse(token, farmId, edit as number, body());
     p.then(() => { setEdit(null); done(t("계사를 저장했습니다")); }, fail);
@@ -155,6 +198,7 @@ function Houses({ d, can, token, farmId, done, fail }: Common & { can: boolean }
   const s = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setV({ ...v, [k]: e.target.value });
   return (
     <div className="sh-grid st-grid">
+      <FarmStandard d={d} can={can} token={token} farmId={farmId} done={done} fail={fail} />
       <section className="sh-card sh-wide">
         <div className="st-head">
           <h2>{t("계사")} <small>{t("입력 화면 순서대로")}</small></h2>
@@ -162,7 +206,7 @@ function Houses({ d, can, token, farmId, done, fail }: Common & { can: boolean }
         </div>
         <div className="sh-scroll">
           <table className="sh-table">
-            <thead><tr><th>{t("이름")}</th><th>{t("종류")}</th><th>{t("수용 두수")}</th><th>{t("면적 ㎡")}</th><th>{t("마리당 ㎡")}</th><th>{t("사육 방식")}</th><th>{t("사일로")}</th><th>{t("상태")}</th><th /></tr></thead>
+            <thead><tr><th>{t("이름")}</th><th>{t("종류")}</th><th>{t("수용 두수")}</th><th>{t("면적 ㎡")}</th><th>{t("마리당 ㎡")}</th><th>{t("사육 방식")}</th><th>{t("기준 사양")}</th><th>{t("사일로")}</th><th>{t("상태")}</th><th /></tr></thead>
             <tbody>
               {d.houses.map((h, i) => (
                 <tr key={h.id} className={h.active ? "" : "st-off"}>
@@ -172,6 +216,7 @@ function Houses({ d, can, token, farmId, done, fail }: Common & { can: boolean }
                   <td>{h.area_m2?.toLocaleString() ?? "–"}</td>
                   <td>{h.capacity && h.area_m2 ? (h.area_m2 / h.capacity).toFixed(3) : "–"}</td>
                   <td>{h.housing ? t(d.labels.housing[h.housing]) : "–"}{h.tiers ? ` · ${t("{n}단", { n: h.tiers })}` : ""}</td>
+                  <td className={h.reference_set_id ? "" : "st-muted"}>{refName(h.reference_set_id)}</td>
                   <td>{h.silo_t ? `${h.silo_count ?? ""}${h.silo_count ? t("개") + " · " : ""}${h.silo_t}t` : "–"}</td>
                   <td>{h.active ? t("사용") : t("꺼짐")}</td>
                   <td className="st-act">
@@ -200,6 +245,10 @@ function Houses({ d, can, token, farmId, done, fail }: Common & { can: boolean }
             <label>{t("케이지 단수")}<input type="number" inputMode="numeric" value={String(v.tiers)} onChange={s("tiers")} /></label>
             <label>{t("사일로 개수")}<input type="number" inputMode="numeric" value={String(v.silo_count)} onChange={s("silo_count")} /></label>
             <label>{t("사일로 전체 용량 (t)")}<input type="number" inputMode="decimal" value={String(v.silo_t)} onChange={s("silo_t")} /></label>
+            <label className="st-span2">{t("기준 사양 (품종)")}
+              <RefSelect options={opts} value={String(v.ref)} onChange={(x) => setV({ ...v, ref: x })} empty={t("농장 기본값 따름")} />
+              <small>{opts.find((o) => String(o.id) === String(v.ref))?.source ?? t("이 동에서 키우는 품종의 사양관리 지침을 고르면, 이 동 계군의 산란율·체중·사료 등을 그 기준과 비교합니다.")}</small>
+            </label>
             {edit !== "new" && (
               <label className="sh-check"><input type="checkbox" checked={Boolean(v.active)} onChange={(e) => setV({ ...v, active: e.target.checked })} /><span>{t("사용")}<small>{t("끄면 입력 화면에서 빠집니다. 기록은 남습니다.")}</small></span></label>
             )}

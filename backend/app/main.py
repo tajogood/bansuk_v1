@@ -32,6 +32,9 @@ async def lifespan(_: FastAPI):
         from .consultancies import seed_all
 
         seed_all(db)  # 컨설팅사마다 기본 백신 목록·엔진 규칙 (없는 것만), 기본 컨설팅사는 매뉴얼 프로그램도
+        from .breed_guides import ensure as ensure_guides
+
+        ensure_guides(db)  # 국내 품종사 사양관리 지침 기준표 (로만·하이라인·이사, 없는 것만)
         from .services.input_fit import fit_all
 
         fit_all(db)  # 일보를 올렸는데 아직 입력 화면을 맞추지 않은 농장 (한 번만)

@@ -212,7 +212,7 @@ def briefing(db: Session, farm: Farm, today: dt.date, ref: int | None = None) ->
 
         lay = m_last.get("lay_rate")
         lay_prev = _avg([m.get("lay_rate") for m in m_prev])
-        cur = row_refs.of(flock) if laying else None
+        cur = row_refs.of(flock, h.id) if laying else None
         if cur:
             used_refs[cur.id] = cur.meta()
         std_lay = standard(cur, "lay", week)

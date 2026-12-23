@@ -129,6 +129,8 @@ class House(Base):
     tiers: Mapped[int | None] = mapped_column(Integer)  # 케이지 단수
     silo_count: Mapped[int | None] = mapped_column(Integer)
     silo_t: Mapped[float | None] = mapped_column(Float)  # 사일로 전체 용량 t
+    # 이 계사의 기준 사양 (품종사 기준표 등). 동마다 품종이 다를 수 있어서. 없으면 농장 기본값 → 계군 품종 순
+    reference_set_id: Mapped[int | None] = mapped_column(ForeignKey("reference_set.id", ondelete="SET NULL"))
 
     farm: Mapped[Farm] = relationship(back_populates="houses")
 

@@ -7,8 +7,9 @@
 기준이 없으면 None 을 돌려주고, 화면은 비교를 하지 않는다. 코드에 기준 숫자를 적지 않는다.
 
 계군 하나의 기준은 이 순서로 고른다:
-  1) 계군에 직접 고른 기준  2) 농장 기본 기준  3) 이 농장 예측 모델 (검증을 통과한 것, services/farm_model.py)
-  4) 계군 품종과 맞는 품종사 기준표 (가장 최근 발행)  5) 같은 품종의 자체 데이터 기준  6) 품종 구분 없는 자체 데이터 기준
+  1) 계군에 직접 고른 기준  2) 계군이 있는 계사의 기준 사양 (동마다 품종이 다를 수 있어서)  3) 농장 기본 기준
+  4) 이 농장 예측 모델 (검증을 통과한 것, services/farm_model.py)
+  5) 계군 품종과 맞는 품종사 기준표 (가장 최근 발행)  6) 같은 품종의 자체 데이터 기준  7) 품종 구분 없는 자체 데이터 기준
   농장끼리 줄 세우는 화면(농장 비교·그룹)은 모든 농장이 같은 잣대를 쓰도록 3)을 건너뛴다 (farm_model=False).
 """
 from __future__ import annotations
@@ -20,7 +21,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from ..models import Farm, FarmEconomics, Flock, ReferencePoint, ReferenceSet
+from ..models import Farm, FarmEconomics, Flock, FlockLocation, House, ReferencePoint, ReferenceSet
 from ..security import cid_eq
 
 KINDS = {"official": "품종사 기준표", "data": "자체 데이터", "model": "예측 모델"}
@@ -148,7 +149,10 @@ class Resolver:
         self.farm_id = farm if isinstance(farm, int) else farm.id
         e = db.get(FarmEconomics, self.farm_id)
         self.farm_default = e.reference_set_id if e else None
+        self.house_ref = {hid: rid for hid, rid in db.query(House.id, House.reference_set_id).filter(House.farm_id == self.farm_id)
+                          if rid}
         self._cache: dict = {}
+        self._house_cache: dict[int, int | None] = {}
         self._sets = None
         self.used: dict[int, dict] = {}  # 이 요청에서 실제로 쓴 기준 (화면에 출처를 보이려고)
 
@@ -185,7 +189,17 @@ class Resolver:
             return dat_all[0].id, "자체 데이터 (품종 구분 없음)"
         return None, ""
 
-    def of(self, flock: Flock | None) -> Curve | None:
+    def _house_of(self, flock: Flock) -> int | None:
+        """계군이 지금(마지막으로) 있는 계사."""
+        if flock.id in self._house_cache:
+            return self._house_cache[flock.id]
+        loc = (self.db.query(FlockLocation.house_id).filter(FlockLocation.flock_id == flock.id)
+               .order_by(FlockLocation.to_date.isnot(None), FlockLocation.from_date.desc()).first())
+        self._house_cache[flock.id] = loc[0] if loc else None
+        return self._house_cache[flock.id]
+
+    def of(self, flock: Flock | None, house_id: int | None = None) -> Curve | None:
+        """계군의 기준. house_id 를 주면 그 계사의 기준 사양을, 없으면 계군이 지금 있는 계사의 것을 본다."""
         if self.override:
             c = load(self.db, self.override, "화면에서 고른 기준", self._cache)
             if c is not None:
@@ -194,6 +208,10 @@ class Resolver:
         c = None
         if flock is not None and flock.reference_set_id:
             c = load(self.db, flock.reference_set_id, "계군에 고른 기준", self._cache)
+        if c is None and self.house_ref:
+            hid = house_id if house_id is not None else (self._house_of(flock) if flock is not None else None)
+            if hid in self.house_ref:
+                c = load(self.db, self.house_ref[hid], "계사 기준 사양", self._cache)
         if c is None and self.farm_default:
             c = load(self.db, self.farm_default, "농장 기본 기준", self._cache)
         week = None

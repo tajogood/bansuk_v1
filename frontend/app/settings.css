@@ -43,3 +43,12 @@ html[data-theme="dark"] .sh-table .link-s { color: #7fe0b0; }
   .st-alert-table th, .st-alert-table td { border: 0; padding: 0; }
   .st-alert-table td:nth-of-type(1), .st-alert-table td:nth-of-type(2) { grid-column: 1 / -1; }
 }
+/* 기준 사양 */
+.st-std { display: flex; flex-direction: column; gap: 10px; }
+.st-std h2 { margin: 0; }
+.st-std-pick { display: flex; flex-direction: column; gap: 4px; max-width: 520px; font-size: 13px; font-weight: 600; }
+.st-std-pick select, .st-span2 select { font: inherit; font-size: 15px; padding: 9px 10px; border-radius: 12px; border: 1px solid var(--bs-line, #d6ddd8); background: var(--bs-surface-solid, #fff); color: inherit; }
+.st-std-pick small, .st-span2 small { font-weight: 400; font-size: 12.5px; color: var(--bs-ink-3, #6b746f); line-height: 1.45; }
+.st-span2 { grid-column: span 2; }
+.sh-table td.st-muted { color: var(--bs-ink-3, #6b746f); }
+@media (max-width: 820px) { .st-span2 { grid-column: 1 / -1; } }

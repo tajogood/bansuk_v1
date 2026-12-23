@@ -870,7 +870,7 @@ export const opsApi = {
 };
 
 /* ---------- 농장 설정: 농장 정보·계사·직원·거래처·사료·약품 ---------- */
-export type SetupHouse = { id: number; name: string; kind: string; sort_order: number; active: boolean; capacity: number | null; area_m2: number | null; housing: string | null; tiers: number | null; silo_count: number | null; silo_t: number | null; has_records: boolean };
+export type SetupHouse = { id: number; name: string; kind: string; sort_order: number; active: boolean; capacity: number | null; area_m2: number | null; housing: string | null; tiers: number | null; silo_count: number | null; silo_t: number | null; reference_set_id: number | null; has_records: boolean };
 export type SetupStaff = { id: number; name: string; role: string; role_label: string; email: string | null; phone: string | null; active: boolean; house_ids: number[]; must_change_pin: boolean };
 export type SetupPartner = { id: number; kind: string; name: string; biz_no: string | null; contact: string | null; phone: string | null; prices: Record<string, number>; note: string | null; active: boolean };
 export type SetupFeed = { id: number; name: string; partner_id: number | null; stage: string | null; price_per_kg: number | null; active: boolean };
@@ -878,6 +878,7 @@ export type SetupMed = { id: number; kind: string; name: string; ingredient: str
 export type FarmSetup = {
   farm: { id: number; name: string; region: string | null; farm_no: string | null; egg_code: string | null; housing_env: number | null; licensed_birds: number | null; address: string | null; owner_name: string | null; phone: string | null };
   houses: SetupHouse[]; partners: SetupPartner[]; feeds: SetupFeed[]; medicines: SetupMed[]; staff?: SetupStaff[];
+  standards: { options: RefOption[]; farm_default: number | null };
   labels: { housing: Record<string, string>; partner_kinds: Record<string, string>; feed_stages: Record<string, string>; med_kinds: Record<string, string>; staff_roles: Record<string, string> };
   me: { role: string; can_manage: boolean; is_owner: boolean };
 };
@@ -890,6 +891,7 @@ export const setupApi = {
   addHouse: (t: string, f: number, b: J) => request<SetupHouse>(`/api/farms/${f}/houses`, sPost(b), t),
   putHouse: (t: string, f: number, id: number, b: J) => request<SetupHouse>(`/api/farms/${f}/houses/${id}`, sPut(b), t),
   order: (t: string, f: number, ids: number[]) => request<{ ok: boolean }>(`/api/farms/${f}/house-order`, sPut({ house_ids: ids }), t),
+  standards: (t: string, f: number, b: { farm_default?: number | null; houses?: Record<number, number | null> }) => request<{ ok: boolean }>(`/api/farms/${f}/standards`, sPut(b), t),
   addStaff: (t: string, f: number, b: J) => request<{ staff: SetupStaff; temp_pin: string }>(`/api/farms/${f}/staff`, sPost(b), t),
   editStaff: (t: string, f: number, id: number, b: J) => request<{ staff: SetupStaff }>(`/api/farms/${f}/staff/${id}`, { method: "PATCH", body: JSON.stringify(b) }, t),
   resetStaff: (t: string, f: number, id: number) => request<{ temp_pin: string }>(`/api/farms/${f}/staff/${id}/reset-pin`, { method: "POST" }, t),

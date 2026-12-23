@@ -15,7 +15,8 @@ from sqlalchemy.orm import Session
 
 from ..audit import audit
 from ..db import get_db
-from ..models import DailyRecord, Farm, FarmInputConfig, FeedProduct, House, Medicine, Partner, User, UserFarm, UserHouse
+from ..models import DailyRecord, Farm, FarmEconomics, FarmInputConfig, FeedProduct, House, Medicine, Partner, User, UserFarm, UserHouse
+from ..services.references import options as ref_options
 from ..security import (FARM_STAFF_ROLES, ROLE_LABELS, current_user, require_farm, require_manage,
                         require_owner, revoke_tokens, set_contact, set_temp_pin)
 
@@ -39,7 +40,7 @@ def _house_dict(db: Session, h: House) -> dict:
     has = db.query(DailyRecord.id).filter(DailyRecord.house_id == h.id).first() is not None
     return {"id": h.id, "name": h.name, "kind": h.kind, "sort_order": h.sort_order, "active": h.active,
             "capacity": h.capacity, "area_m2": h.area_m2, "housing": h.housing, "tiers": h.tiers,
-            "silo_count": h.silo_count, "silo_t": h.silo_t, "has_records": has}
+            "silo_count": h.silo_count, "silo_t": h.silo_t, "reference_set_id": h.reference_set_id, "has_records": has}
 
 
 def _staff(db: Session, farm_id: int) -> list[dict]:
@@ -72,6 +73,9 @@ def get_setup(farm_id: int, user: User = Depends(current_user), db: Session = De
                  "housing_env": f.housing_env, "licensed_birds": f.licensed_birds, "address": f.address,
                  "owner_name": f.owner_name, "phone": f.phone},
         "houses": [_house_dict(db, h) for h in houses],
+        # 기준 사양 (동마다 품종이 다를 수 있어 계사마다 고르고, 농장 기본값도 둔다)
+        "standards": {"options": ref_options(db, farm_id),
+                      "farm_default": (db.get(FarmEconomics, farm_id).reference_set_id if db.get(FarmEconomics, farm_id) else None)},
         "partners": [_row(p) for p in db.query(Partner).filter(Partner.farm_id == farm_id).order_by(Partner.kind, Partner.name)],
         "feeds": [_row(p) for p in db.query(FeedProduct).filter(FeedProduct.farm_id == farm_id).order_by(FeedProduct.name)],
         "medicines": [_row(p) for p in db.query(Medicine).filter(Medicine.farm_id == farm_id).order_by(Medicine.kind, Medicine.name)],
@@ -117,6 +121,12 @@ class HouseIn(BaseModel):
     tiers: int | None = Field(default=None, ge=1, le=20)
     silo_count: int | None = Field(default=None, ge=0, le=50)
     silo_t: float | None = Field(default=None, ge=0, le=5000)
+    reference_set_id: int | None = None  # 기준 사양 (보내지 않으면 그대로 둔다)
+
+
+def _check_ref(db: Session, farm_id: int, ref_id: int | None) -> None:
+    if ref_id and ref_id not in {o["id"] for o in ref_options(db, farm_id)}:
+        raise HTTPException(400, "고를 수 없는 기준입니다")
 
 
 @router.post("/{farm_id}/houses")
@@ -125,6 +135,7 @@ def add_house(farm_id: int, body: HouseIn, user: User = Depends(current_user), d
     _farm(db, farm_id)
     if db.query(House.id).filter(House.farm_id == farm_id, House.name == body.name.strip()).first():
         raise HTTPException(409, "같은 이름의 계사가 있습니다")
+    _check_ref(db, farm_id, body.reference_set_id)
     last = db.query(House).filter(House.farm_id == farm_id).order_by(House.sort_order.desc()).first()
     h = House(farm_id=farm_id, sort_order=(last.sort_order + 1) if last else 0, **{**body.model_dump(), "name": body.name.strip()})
     db.add(h)
@@ -142,11 +153,47 @@ def put_house(farm_id: int, house_id: int, body: HouseIn, user: User = Depends(c
     dup = db.query(House.id).filter(House.farm_id == farm_id, House.name == body.name.strip(), House.id != h.id).first()
     if dup:
         raise HTTPException(409, "같은 이름의 계사가 있습니다")
-    for k, v in body.model_dump().items():
+    data = body.model_dump()
+    if "reference_set_id" not in body.model_fields_set:
+        data.pop("reference_set_id")
+    else:
+        _check_ref(db, farm_id, body.reference_set_id)
+    for k, v in data.items():
         setattr(h, k, v.strip() if isinstance(v, str) and k == "name" else v)
     audit(db, user.id, "house_updated", target_farm_id=farm_id, detail={"house_id": h.id})
     db.commit()
     return _house_dict(db, h)
+
+
+class StandardIn(BaseModel):
+    farm_default: int | None = None  # 농장 기본 기준 (없으면 계군 품종에 맞춰 자동)
+    houses: dict[int, int | None] = Field(default_factory=dict)  # 계사 id → 기준 (없으면 농장 기본값)
+
+
+@router.put("/{farm_id}/standards")
+def put_standards(farm_id: int, body: StandardIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """기준 사양: 농장 기본값과 계사별 값을 한 번에 저장한다."""
+    require_manage(db, user, farm_id)
+    _farm(db, farm_id)
+    ok = {o["id"] for o in ref_options(db, farm_id)}
+    for rid in [body.farm_default, *body.houses.values()]:
+        if rid and rid not in ok:
+            raise HTTPException(400, "고를 수 없는 기준입니다")
+    if "farm_default" in body.model_fields_set:
+        e = db.get(FarmEconomics, farm_id)
+        if e is None:
+            e = FarmEconomics(farm_id=farm_id)
+            db.add(e)
+        e.reference_set_id = body.farm_default
+    for hid, rid in body.houses.items():
+        h = db.get(House, hid)
+        if not h or h.farm_id != farm_id:
+            raise HTTPException(404, "계사가 없습니다")
+        h.reference_set_id = rid
+    audit(db, user.id, "standards_updated", target_farm_id=farm_id,
+          detail={"farm_default": body.farm_default, "houses": {str(k): v for k, v in body.houses.items()}})
+    db.commit()
+    return {"ok": True}
 
 
 class OrderIn(BaseModel):

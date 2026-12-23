@@ -549,7 +549,7 @@ def siblings(db: Session, items: list[dict], breed, as_of: dt.date) -> list[dict
                 return round(sum(xs) / len(xs), 1) if xs else None
 
             lay = avg("lay_rate")
-            s = standard(breed.of(it["flock"]) if breed is not None else None, "lay", age_days(it["flock"], as_of) / 7) if it["house"].kind == "laying" else None
+            s = standard(breed.of(it["flock"], it["house"].id) if breed is not None else None, "lay", age_days(it["flock"], as_of) / 7) if it["house"].kind == "laying" else None
             start = starting_count(db, it["loc"]) or 0
             # 전입 후 손실은 계군 기간 전체로 (it["recs"] 는 최근 몇 달만 담고 있다)
             dead = (db.query(func.coalesce(func.sum(DailyRecord.mortality), 0))
