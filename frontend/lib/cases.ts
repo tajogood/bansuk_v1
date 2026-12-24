@@ -51,6 +51,10 @@ export const ORGANS: Opt[] = [
   { code: "crop", label: k("식도·소낭") },
   { code: "fat", label: k("복강 지방") },
   { code: "bursa", label: k("F낭") },
+  { code: "gallbladder", label: k("담낭") },
+  { code: "thorax", label: k("흉강") },
+  { code: "muscle", label: k("근육") },
+  { code: "other", label: k("기타 구조") },
 ];
 
 export const LESIONS: Opt[] = [

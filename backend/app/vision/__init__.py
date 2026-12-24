@@ -127,7 +127,9 @@ def apply_auto(db, photo, det: Detector | None = None) -> int:
     except Exception:  # noqa: BLE001
         log.exception("사진 %s 자동 인식 실패", photo.id)
         return 0
-    db.query(PhotoRegion).filter(PhotoRegion.photo_id == photo.id, PhotoRegion.status == "suggested").delete()
+    # 모델이 낸 제안만 지운다 (가져온 주석 자료는 확인 전이어도 남긴다)
+    db.query(PhotoRegion).filter(PhotoRegion.photo_id == photo.id, PhotoRegion.status == "suggested",
+                                 PhotoRegion.source == "auto").delete()
     confirmed = {r.organ for r in db.query(PhotoRegion).filter(PhotoRegion.photo_id == photo.id, PhotoRegion.status == "confirmed")}
     n = 0
     for r in regions:

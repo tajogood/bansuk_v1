@@ -744,9 +744,16 @@ export type PhotoRegionItem = {
   organ: string;
   lesions: string[];
   points: Pt[];
-  source?: "manual" | "auto";
+  source?: "manual" | "auto" | "import";
   status: "suggested" | "confirmed";
   score?: number | null;
+  kind?: "organ" | "finding"; // finding: 장기 위에서 눈에 띄는 색·형태 부위
+  label?: string | null; // 자유 이름 (예: 구강점막, 적색분지선군)
+  parent_key?: string | null; // finding 이 놓인 장기 영역의 key
+};
+export type PhotoDataset = {
+  name?: string; source_group?: string | null; scene_link?: string | null; split?: string | null; coverage?: string | null;
+  filename_hints?: string[]; files?: string[]; vet_verified?: boolean;
 };
 export type LabelPhotoBrief = {
   id: number;
@@ -760,6 +767,7 @@ export type LabelPhotoBrief = {
   suggested: number;
   diseases: string[];
   normal: boolean;
+  ext_id?: string | null;
 };
 export type LabelPhoto = {
   id: number;
@@ -776,6 +784,11 @@ export type LabelPhoto = {
   house: string;
   case: { id: number; suspected: string[]; final_diagnosis: string | null; final_diseases?: string[]; summary: string | null; findings: { organ: string; lesions: string[] }[] } | null;
   regions: PhotoRegionItem[];
+  ext_id?: string | null;
+  observation?: string | null;
+  limitations?: string | null;
+  dataset?: PhotoDataset | null;
+  label_suggestions?: { organ: string[]; finding: string[] };
   auto_model: string | null;
   prev_id: number | null;
   next_id: number | null;

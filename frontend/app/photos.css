@@ -471,3 +471,18 @@
     display: block;
   }
 }
+
+/* 가져온 주석: 소견 부위·학습용 설명 */
+.pl-tag.is-finding { color: #3a2a00; font-size: 11.5px; padding: 1px 7px; }
+.pl-seg { display: inline-flex; gap: 4px; padding: 3px; border-radius: 10px; background: var(--wash, #f1f4f1); margin-bottom: 10px; }
+.pl-seg button { border: 0; background: none; padding: 6px 12px; border-radius: 8px; font: inherit; font-size: 13.5px; font-weight: 700; color: var(--ink-3); cursor: pointer; }
+.pl-seg button[aria-pressed="true"] { background: var(--paper, #fff); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
+.pl-input { width: 100%; min-height: 42px; padding: 0 10px; border: 1.5px solid var(--line); border-radius: 10px; font: inherit; font-size: 15px; background: var(--paper, #fff); color: inherit; margin-bottom: 6px; }
+.pl-note textarea { padding: 8px 10px; border: 1.5px solid var(--line); border-radius: 10px; font: inherit; font-size: 14px; font-weight: 400; line-height: 1.55; resize: vertical; background: var(--paper, #fff); color: inherit; }
+.pl-meta { margin: 0 0 4px; font-size: 12.5px; }
+.pl-sub { list-style: none; margin: -4px 0 6px; padding: 0 0 0 18px; display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.pl-list .pl-sub li + li { border-top: 0; }
+.pl-sub button { display: inline-flex; align-items: center; gap: 5px; width: auto; padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 12.5px; }
+.pl-sub button i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.ph-search { margin-left: auto; min-width: 240px; min-height: 38px; padding: 0 12px; border: 1.5px solid var(--line); border-radius: 10px; font: inherit; font-size: 14px; background: var(--paper, #fff); color: inherit; }
+@media (max-width: 720px) { .ph-search { margin-left: 0; width: 100%; } }

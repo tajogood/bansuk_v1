@@ -78,7 +78,7 @@ def summary(user: User = Depends(bansuk), db: Session = Depends(get_db)):
     organs = dict(
         db.query(PhotoRegion.organ, func.count())
         .join(CasePhoto, CasePhoto.id == PhotoRegion.photo_id)
-        .filter(PhotoRegion.status == "confirmed", CasePhoto.label_status == "done", _mine())
+        .filter(PhotoRegion.status == "confirmed", PhotoRegion.kind == "organ", CasePhoto.label_status == "done", _mine())
         .group_by(PhotoRegion.organ)
         .all()
     )
@@ -101,8 +101,15 @@ def summary(user: User = Depends(bansuk), db: Session = Depends(get_db)):
     }
 
 
-def _queue(db: Session, status: str, farm_id: int | None = None, organ: str | None = None, disease: str | None = None):
+def _queue(db: Session, status: str, farm_id: int | None = None, organ: str | None = None, disease: str | None = None,
+           text: str | None = None):
     q = db.query(CasePhoto).filter(_mine())
+    if text and text.strip():
+        # 사진 번호(C0001)·영역 이름·관찰 글에서 찾기 (띄어 쓴 낱말이 모두 들어 있는 사진)
+        for w in text.split()[:5]:
+            like = f"%{w}%"
+            q = q.filter(CasePhoto.ext_id.ilike(like) | CasePhoto.observation.ilike(like)
+                         | CasePhoto.id.in_(db.query(PhotoRegion.photo_id).filter(PhotoRegion.label.ilike(like))))
     if status == "suggested":
         ids = db.query(PhotoRegion.photo_id).filter(PhotoRegion.status == "suggested").distinct()
         q = q.filter(CasePhoto.id.in_(ids), CasePhoto.label_status == "todo")
@@ -126,12 +133,13 @@ def list_photos(
     farm_id: int | None = None,
     organ: str | None = None,
     disease: str | None = None,
+    q: str | None = Query(None, max_length=60),
     limit: int = Query(60, le=200),
     offset: int = Query(0, ge=0),
     user: User = Depends(bansuk),
     db: Session = Depends(get_db),
 ):
-    q = _queue(db, status, farm_id, organ, disease)
+    q = _queue(db, status, farm_id, organ, disease, q)
     if isinstance(q, list):
         total, photos = len(q), q[offset: offset + limit]
     else:
@@ -150,7 +158,7 @@ def list_photos(
                 "farm": farms.get(p.farm_id, "") if p.farm_id else "", "date": _date(p), "status": p.label_status,
                 "regions": counts.get(p.id, Counter()).get("confirmed", 0),
                 "suggested": counts.get(p.id, Counter()).get("suggested", 0),
-                "diseases": p.diseases or [], "normal": p.normal,
+                "diseases": p.diseases or [], "normal": p.normal, "ext_id": p.ext_id,
             }
             for p in photos
         ],
@@ -168,7 +176,8 @@ def _neighbors(db: Session, p: CasePhoto, status: str) -> tuple[int | None, int 
 
 def _region(r: PhotoRegion) -> dict:
     return {"id": r.id, "organ": r.organ, "lesions": r.lesions or [], "points": r.points or [], "source": r.source,
-            "status": r.status, "score": r.score}
+            "status": r.status, "score": r.score, "kind": r.kind or "organ", "label": r.label,
+            "parent_key": f"r{r.parent_id}" if r.parent_id else None}
 
 
 @router.get("/photos/{pid}")
@@ -190,26 +199,45 @@ def get_photo(pid: int, queue: str = Query("todo"), user: User = Depends(bansuk)
             if case else None
         ),
         "regions": [_region(r) for r in regions],
+        "ext_id": p.ext_id, "observation": p.observation, "limitations": p.limitations, "dataset": p.dataset,
+        # 같은 사진 안에서 고를 이름 (지금까지 쓴 영역 이름)
+        "label_suggestions": _label_suggestions(db),
         "auto_model": p.auto_model,
         "prev_id": prev_id, "next_id": next_id,
     }
+
+
+def _label_suggestions(db: Session) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {"organ": [], "finding": []}
+    rows = (db.query(PhotoRegion.kind, PhotoRegion.label, func.count()).join(CasePhoto, CasePhoto.id == PhotoRegion.photo_id)
+            .filter(PhotoRegion.label.isnot(None), _mine()).group_by(PhotoRegion.kind, PhotoRegion.label)
+            .order_by(func.count().desc()).limit(600))
+    for kind, lab, _n in rows:
+        out.setdefault(kind or "organ", []).append(lab)
+    return out
 
 
 # ---------- 저장 ----------
 
 class RegionIn(BaseModel):
     id: int | None = None
+    key: str | None = Field(default=None, max_length=20)  # 화면의 영역 키 (소견이 어느 장기 위인지 잇는 데 씀)
     organ: str
     lesions: list[str] = Field(default_factory=list, max_length=10)
     points: list[list[float]] = Field(min_length=3, max_length=400)
     status: str = "confirmed"  # 제안을 그대로 두고 저장하면 suggested
+    kind: str = "organ"  # organ | finding
+    label: str | None = Field(default=None, max_length=60)
+    parent_key: str | None = Field(default=None, max_length=20)
 
 
 class LabelIn(BaseModel):
-    regions: list[RegionIn] = Field(default_factory=list, max_length=60)
+    regions: list[RegionIn] = Field(default_factory=list, max_length=120)
     diseases: list[str] = Field(default_factory=list, max_length=10)
     normal: bool = False
     note: str | None = Field(default=None, max_length=300)
+    observation: str | None = Field(default=None, max_length=3000)  # 보내지 않으면 그대로
+    limitations: str | None = Field(default=None, max_length=3000)
     status: str = "done"  # done | todo (임시 저장) | skip (학습에 안 씀: 흐림 등)
 
 
@@ -221,6 +249,8 @@ def save_label(pid: int, body: LabelIn, user: User = Depends(bansuk), db: Sessio
     for r in body.regions:
         if r.organ not in ORGANS:
             raise HTTPException(400, "모르는 장기입니다")
+        if r.kind not in ("organ", "finding"):
+            raise HTTPException(400, "영역 종류가 올바르지 않습니다")
         if any(x not in LESIONS for x in r.lesions):
             raise HTTPException(400, "모르는 소견입니다")
         if any(len(pt) != 2 or not (-0.01 <= pt[0] <= 1.01 and -0.01 <= pt[1] <= 1.01) for pt in r.points):
@@ -230,26 +260,42 @@ def save_label(pid: int, body: LabelIn, user: User = Depends(bansuk), db: Sessio
     if body.status == "done" and not body.regions and not body.normal and not body.diseases:
         raise HTTPException(400, "장기 영역을 하나 이상 그리거나, 질병 또는 '이상 없음'을 골라 주세요")
     if body.status == "done" and any(r.status == "suggested" for r in body.regions):
-        raise HTTPException(400, "확인하지 않은 자동 표시가 남아 있습니다. 확인하거나 지워 주세요")
+        raise HTTPException(400, "확인하지 않은 표시(자동 표시·가져온 주석)가 남아 있습니다. 확인하거나 지워 주세요")
 
     old = {r.id: r for r in db.query(PhotoRegion).filter(PhotoRegion.photo_id == p.id)}
     keep: set[int] = set()
+    by_key: dict[str, PhotoRegion] = {}
     for r in body.regions:
         pts = [[round(min(1.0, max(0.0, x)), 4), round(min(1.0, max(0.0, y)), 4)] for x, y in r.points]
         st = "suggested" if r.status == "suggested" else "confirmed"
+        lab = (r.label or "").strip() or None
         if r.id and r.id in old:
             o = old[r.id]
             o.organ, o.lesions, o.points, o.status, o.updated_by = r.organ, r.lesions, pts, st, user.id
+            o.kind, o.label = r.kind, lab
             keep.add(o.id)
         else:
-            db.add(PhotoRegion(photo_id=p.id, organ=r.organ, lesions=r.lesions, points=pts, source="manual",
-                               status="confirmed", created_by=user.id, updated_by=user.id))
+            o = PhotoRegion(photo_id=p.id, organ=r.organ, lesions=r.lesions, points=pts, source="manual", kind=r.kind,
+                            label=lab, status="confirmed", created_by=user.id, updated_by=user.id)
+            db.add(o)
+        by_key[r.key or (f"r{r.id}" if r.id else "")] = o
     for rid, o in old.items():
         if rid not in keep:
+            db.query(PhotoRegion).filter(PhotoRegion.parent_id == rid).update({PhotoRegion.parent_id: None})
             db.delete(o)
+    db.flush()
+    for r in body.regions:
+        o = by_key.get(r.key or (f"r{r.id}" if r.id else ""))
+        par = by_key.get(r.parent_key) if r.parent_key and r.kind == "finding" else None
+        if o is not None:
+            o.parent_id = par.id if par is not None and par is not o else None
     p.diseases = list(dict.fromkeys(body.diseases))
     p.normal = body.normal
     p.label_note = (body.note or "").strip() or None
+    if "observation" in body.model_fields_set:
+        p.observation = (body.observation or "").strip() or None
+    if "limitations" in body.model_fields_set:
+        p.limitations = (body.limitations or "").strip() or None
     p.label_status = body.status
     if body.status != "todo":
         p.labeled_by, p.labeled_at = user.id, dt.datetime.now(dt.UTC).replace(tzinfo=None)
@@ -326,7 +372,8 @@ def build_dataset(db: Session, out: zipfile.ZipFile) -> dict:
     regions: dict[int, list[PhotoRegion]] = {}
     for r in db.query(PhotoRegion).filter(PhotoRegion.status == "confirmed"):
         regions.setdefault(r.photo_id, []).append(r)
-    used = sorted({r.organ for rs in regions.values() for r in rs}, key=ORGANS.index)
+    # 장기 인식 모델(coco.json)에는 장기 영역만, 소견 부위와 설명은 dataset.json 에
+    used = sorted({r.organ for rs in regions.values() for r in rs if (r.kind or "organ") == "organ"}, key=ORGANS.index)
     ds = {"version": dt.date.today().isoformat(), "classes": used, "lesions": LESIONS,
           "diseases": list(DISEASE_LABELS), "images": []}
     coco = {"images": [], "annotations": [], "categories": [{"id": i + 1, "name": c} for i, c in enumerate(used)]}
@@ -342,10 +389,17 @@ def build_dataset(db: Session, out: zipfile.ZipFile) -> dict:
         rs = regions.get(p.id, [])
         ds["images"].append({
             "id": p.id, "file": name, "width": w, "height": h, "diseases": p.diseases or [], "normal": p.normal,
-            "regions": [{"organ": r.organ, "lesions": r.lesions or [], "points": r.points} for r in rs],
+            "observation": p.observation, "limitations": p.limitations,
+            # 평가를 나눌 때 같은 묶음을 한쪽에만 두도록 (모델 입력에는 쓰지 않는다)
+            "group": (p.dataset or {}).get("source_group"), "scene_link": (p.dataset or {}).get("scene_link"),
+            "split": (p.dataset or {}).get("split"),
+            "regions": [{"id": r.id, "kind": r.kind or "organ", "organ": r.organ, "label": r.label, "parent": r.parent_id,
+                         "lesions": r.lesions or [], "points": r.points} for r in rs],
         })
         coco["images"].append({"id": p.id, "file_name": name, "width": w, "height": h})
         for r in rs:
+            if (r.kind or "organ") != "organ":
+                continue
             ann_id += 1
             poly = [v for x, y in r.points for v in (x * w, y * h)]
             xs, ys = poly[0::2], poly[1::2]

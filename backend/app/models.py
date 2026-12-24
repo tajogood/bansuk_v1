@@ -488,13 +488,22 @@ class CasePhoto(Base):
     auto_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
     uploaded_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     uploaded_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
+    # 학습용 설명 (사진에 보이는 것을 글로, 그리고 그 해석의 한계). 수의사가 고칠 수 있다
+    ext_id: Mapped[str | None] = mapped_column(String(20))  # 가져온 주석 자료의 사진 번호 (예: C0001)
+    observation: Mapped[str | None] = mapped_column(Text)
+    limitations: Mapped[str | None] = mapped_column(Text)
+    # 가져온 자료 정보: 자료 이름, 원본 묶음(source_group), 비슷한 장면(scene_link), 학습/검증/시험 분할,
+    # 파일명 단서(미검증), 원본 파일 이름들. 모델 입력에는 쓰지 않는다 (질병명이 새어 들어가지 않게)
+    dataset: Mapped[dict | None] = mapped_column(JSON)
 
 
 class PhotoRegion(Base):
     """사진 속 장기 영역 하나. 좌표는 사진 크기에 대한 비율(0~1)이라 원본·축소본 어디에나 맞는다.
 
-    source: manual (수의사가 그림) | auto (모델이 잡음)
-    status: suggested (모델 제안, 확인 전) | confirmed (수의사 확인·직접 그림)
+    source: manual (수의사가 그림) | auto (모델이 잡음) | import (가져온 주석 자료, 수의사 미검증)
+    status: suggested (모델 제안·가져온 주석, 확인 전) | confirmed (수의사 확인·직접 그림)
+    kind: organ (장기·구조 영역) | finding (눈에 띄는 색·형태 부위. parent 는 그 부위가 놓인 장기 영역)
+    label: 자유 이름 (예: '구강점막', '적색분지선군'). organ 은 학습용 장기 분류 코드
     """
 
     __tablename__ = "photo_region"
@@ -508,6 +517,9 @@ class PhotoRegion(Base):
     status: Mapped[str] = mapped_column(String(10), default="confirmed")
     score: Mapped[float | None] = mapped_column(Float)
     model: Mapped[str | None] = mapped_column(String(60))
+    kind: Mapped[str] = mapped_column(String(10), default="organ", server_default="organ")
+    label: Mapped[str | None] = mapped_column(String(60))
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("photo_region.id", ondelete="SET NULL"))
     created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     updated_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())

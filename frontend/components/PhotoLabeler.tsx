@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DISEASES, LESIONS, ORGANS, label } from "@/lib/cases";
 import { tr, useT } from "@/lib/i18n";
+import type { LabelSaveBody } from "@/lib/api";
 import type { LabelPhoto, PhotoRegionItem, Pt } from "@/lib/types";
 
 /** 장기마다 다른 색 (이름 표시를 같이 하므로 색만으로 구분하지 않는다) */
@@ -65,12 +66,16 @@ function centroid(p: Pt[]): Pt {
 
 let seq = 0;
 const newKey = () => `n${++seq}`;
+const FINDING = "#ffd166"; // 소견 부위 (장기 위의 색·형태). 이름표를 같이 보이므로 색만으로 구분하지 않는다
+const isFinding = (r: PhotoRegionItem) => r.kind === "finding";
+const nameOf = (r: PhotoRegionItem) => r.label || label(ORGANS, r.organ);
+const colorOf = (r: PhotoRegionItem) => (isFinding(r) ? FINDING : organColor(r.organ));
 
 type Props = {
   photo: LabelPhoto;
   busy: boolean;
   modelEnabled: boolean;
-  onSave: (b: { regions: PhotoRegionItem[]; diseases: string[]; normal: boolean; note: string | null; status: "done" | "todo" | "skip" }) => void;
+  onSave: (b: LabelSaveBody) => void;
   onAuto: () => void;
 };
 
@@ -80,6 +85,12 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
   const [diseases, setDiseases] = useState<string[]>([]);
   const [normal, setNormal] = useState(false);
   const [note, setNote] = useState("");
+  const [obs, setObs] = useState("");
+  const [lim, setLim] = useState("");
+  const [showOrgans, setShowOrgans] = useState(true);
+  const [showFindings, setShowFindings] = useState(true);
+  const [pendKind, setPendKind] = useState<"organ" | "finding">("organ");
+  const [pendLabel, setPendLabel] = useState("");
   const [sel, setSel] = useState<string | null>(null);
   const [drawing, setDrawing] = useState(false);
   const [draft, setDraft] = useState<Pt[]>([]); // 점을 찍어 그리는 중
@@ -95,6 +106,8 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
     setDiseases(photo.diseases);
     setNormal(photo.normal);
     setNote(photo.note ?? "");
+    setObs(photo.observation ?? "");
+    setLim(photo.limitations ?? "");
     setSel(null);
     setDraft([]);
     setPending(null);
@@ -123,11 +136,30 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
   const finishPending = (organ: string) => {
     if (!pending) return;
     const key = newKey();
-    setRegions((rs) => [...rs, { key, organ, lesions: [], points: pending, source: "manual", status: "confirmed" }]);
+    setRegions((rs) => [...rs, { key, organ, lesions: [], points: pending, source: "manual", status: "confirmed", kind: "organ", label: null }]);
     setPending(null);
     setSel(key);
     setLastOrgan(organ);
     setNormal(false);
+  };
+  // 소견 부위: 그린 영역 가운데가 들어 있는 가장 작은 장기 영역에 잇는다
+  const organAt = (pts: Pt[]) => {
+    const c = centroid(pts);
+    return regions.filter((r) => !isFinding(r) && inside(c, r.points)).sort((a, b) => area(a.points) - area(b.points))[0];
+  };
+  const finishFinding = () => {
+    if (!pending || !pendLabel.trim()) return;
+    const key = newKey();
+    const par = organAt(pending);
+    setRegions((rs) => [...rs, { key, organ: par?.organ ?? "other", lesions: [], points: pending, source: "manual", status: "confirmed",
+      kind: "finding", label: pendLabel.trim(), parent_key: par?.key ?? null }]);
+    setPending(null);
+    setPendLabel("");
+    setSel(key);
+  };
+  const removeRegion = (key: string) => {
+    setRegions((rs) => rs.filter((r) => r.key !== key).map((r) => (r.parent_key === key ? { ...r, parent_key: null } : r)));
+    setSel(null);
   };
 
   const onDown = (e: React.PointerEvent) => {
@@ -182,8 +214,8 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
       return;
     }
     if (!d.moved) {
-      // 영역 고르기: 들어 있는 것 중 가장 작은 것
-      const hits = regions.filter((r) => inside(p, r.points)).sort((a, b) => area(a.points) - area(b.points));
+      // 영역 고르기: 보이는 것 중 들어 있는 가장 작은 것
+      const hits = regions.filter((r) => shown(r) && inside(p, r.points)).sort((a, b) => area(a.points) - area(b.points));
       setSel(hits[0]?.key ?? null);
     }
   };
@@ -200,8 +232,7 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
         e.preventDefault();
         closeDraft(draft);
       } else if ((e.key === "Delete" || e.key === "Backspace") && sel) {
-        setRegions((rs) => rs.filter((r) => r.key !== sel));
-        setSel(null);
+        removeRegion(sel);
       } else if (e.key === "d") {
         setDrawing((v) => !v);
       }
@@ -224,7 +255,12 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
   }, [photo.case]);
 
   const save = (status: "done" | "todo" | "skip") =>
-    onSave({ regions: regions.map(({ key: _k, ...r }) => r), diseases, normal, note: note.trim() || null, status });
+    onSave({ regions, diseases, normal, note: note.trim() || null, status, observation: obs.trim() || null, limitations: lim.trim() || null });
+  const shown = (r: PhotoRegionItem) => (isFinding(r) ? showFindings : showOrgans);
+  const organRegions = regions.filter((r) => !isFinding(r));
+  const sugg = photo.label_suggestions ?? { organ: [], finding: [] };
+  const ds = photo.dataset;
+  const SPLIT: Record<string, string> = { train: t("학습"), val: t("검증"), test: t("시험") };
 
   return (
     <div className="pl-wrap">
@@ -238,6 +274,10 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
           )}
           {draft.length > 0 && <button type="button" onClick={() => setDraft((x) => x.slice(0, -1))}>{t("점 하나 취소")}</button>}
           <button type="button" aria-pressed={hide} onClick={() => setHide((v) => !v)}>{hide ? t("영역 보이기") : t("영역 숨기기")}</button>
+          {regions.some(isFinding) && <>
+            <button type="button" aria-pressed={!showOrgans} onClick={() => setShowOrgans((v) => !v)}>{showOrgans ? t("장기 끄기") : t("장기 켜기")}</button>
+            <button type="button" aria-pressed={!showFindings} onClick={() => setShowFindings((v) => !v)}>{showFindings ? t("소견 부위 끄기") : t("소견 부위 켜기")}</button>
+          </>}
           {modelEnabled && <button type="button" disabled={busy} onClick={onAuto}>{t("자동 표시 다시")}</button>}
         </div>
         <p className="pl-help">
@@ -258,17 +298,17 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
             onPointerUp={onUp}
           >
             {!hide &&
-              regions.map((r) => {
-                const c = organColor(r.organ);
+              regions.filter(shown).map((r) => {
+                const c = colorOf(r);
                 const on = r.key === sel;
                 return (
                   <g key={r.key}>
                     <polygon
                       points={r.points.map((p) => p.join(",")).join(" ")}
                       fill={c}
-                      fillOpacity={on ? 0.35 : 0.18}
+                      fillOpacity={on ? 0.35 : isFinding(r) ? 0.1 : 0.18}
                       stroke={c}
-                      strokeWidth={on ? 3 : 2}
+                      strokeWidth={on ? 3 : isFinding(r) ? 1.5 : 2}
                       strokeDasharray={r.status === "suggested" ? "6 4" : undefined}
                       vectorEffect="non-scaling-stroke"
                     />
@@ -296,11 +336,11 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
             ))}
           </svg>
           {!hide &&
-            regions.map((r) => {
+            regions.filter(shown).filter((r) => !isFinding(r) || r.key === sel || !showOrgans).map((r) => {
               const [x, y] = centroid(r.points);
               return (
-                <span key={r.key} className={`pl-tag${r.status === "suggested" ? " is-suggested" : ""}`} style={{ left: `${x * 100}%`, top: `${y * 100}%`, background: organColor(r.organ) }}>
-                  {label(ORGANS, r.organ)}
+                <span key={r.key} className={`pl-tag${r.status === "suggested" ? " is-suggested" : ""}${isFinding(r) ? " is-finding" : ""}`} style={{ left: `${x * 100}%`, top: `${y * 100}%`, background: colorOf(r) }}>
+                  {nameOf(r)}
                   {r.status === "suggested" && r.score ? ` ${Math.round(r.score * 100)}%` : ""}
                 </span>
               );
@@ -311,6 +351,17 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
       <aside className="pl-panel">
         {pending ? (
           <section className="pl-box is-focus">
+            <div className="pl-seg" role="group" aria-label={t("영역 종류")}>
+              <button type="button" aria-pressed={pendKind === "organ"} onClick={() => setPendKind("organ")}>{t("장기·구조")}</button>
+              <button type="button" aria-pressed={pendKind === "finding"} onClick={() => setPendKind("finding")}>{t("소견 부위")}</button>
+            </div>
+            {pendKind === "finding" ? <>
+              <h3>{t("눈에 띄는 부위의 이름")}</h3>
+              <input className="pl-input" list="pl-finding-names" value={pendLabel} autoFocus onChange={(e) => setPendLabel(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") finishFinding(); }} placeholder={t("예: 적색점군, 황색과립군")} maxLength={60} />
+              <p className="cs-muted">{organAt(pending) ? t("놓인 장기: {name}", { name: nameOf(organAt(pending)!) }) : t("이 부위를 덮는 장기 영역이 없습니다. 저장 뒤 고를 수 있습니다.")}</p>
+              <button type="button" className="cs-primary" disabled={!pendLabel.trim()} onClick={finishFinding}>{t("소견 부위 추가")}</button>
+            </> : <>
             <h3>{t("이 영역은 어떤 장기인가요?")}</h3>
             <div className="pl-chips">
               {lastOrgan && (
@@ -325,25 +376,42 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
                 </button>
               ))}
             </div>
+            </>}
             <button type="button" className="link-btn" onClick={() => setPending(null)}>{t("그린 것 취소")}</button>
           </section>
         ) : selected ? (
           <section className="pl-box is-focus">
             <div className="pl-box-head">
               <h3>
-                <i style={{ background: organColor(selected.organ) }} />
-                {label(ORGANS, selected.organ)}
+                <i style={{ background: colorOf(selected) }} />
+                {nameOf(selected)}
               </h3>
-              {selected.status === "suggested" && <span className="pl-badge">{t("자동 표시")}</span>}
+              {selected.status === "suggested" && <span className="pl-badge">{selected.source === "import" ? t("가져온 주석") : t("자동 표시")}</span>}
             </div>
             {selected.status === "suggested" && (
               <div className="pl-confirm">
                 <button type="button" className="is-primary" onClick={() => patchSel({ status: "confirmed" })}>{t("맞음")}</button>
-                <button type="button" onClick={() => { setRegions((rs) => rs.filter((r) => r.key !== sel)); setSel(null); }}>{t("틀림 (지우기)")}</button>
+                <button type="button" onClick={() => removeRegion(sel!)}>{t("틀림 (지우기)")}</button>
               </div>
             )}
-            <h4>{t("장기")}</h4>
-            <select value={selected.organ} onChange={(e) => patchSel({ organ: e.target.value, status: "confirmed" })} aria-label={t("장기")}>
+            <div className="pl-seg" role="group" aria-label={t("영역 종류")}>
+              <button type="button" aria-pressed={!isFinding(selected)} onClick={() => patchSel({ kind: "organ", parent_key: null, status: "confirmed" })}>{t("장기·구조")}</button>
+              <button type="button" aria-pressed={isFinding(selected)} onClick={() => patchSel({ kind: "finding", status: "confirmed" })}>{t("소견 부위")}</button>
+            </div>
+            <h4>{t("이름")}</h4>
+            <input className="pl-input" list={isFinding(selected) ? "pl-finding-names" : "pl-organ-names"} value={selected.label ?? ""} maxLength={60}
+              placeholder={isFinding(selected) ? t("예: 적색점군") : label(ORGANS, selected.organ)}
+              onChange={(e) => patchSel({ label: e.target.value, status: "confirmed" })} />
+            {isFinding(selected) ? <>
+              <h4>{t("놓인 장기")}</h4>
+              <select value={selected.parent_key ?? ""} aria-label={t("놓인 장기")}
+                onChange={(e) => { const par = organRegions.find((r) => r.key === e.target.value); patchSel({ parent_key: par?.key ?? null, organ: par?.organ ?? "other", status: "confirmed" }); }}>
+                <option value="">{t("없음")}</option>
+                {organRegions.map((r) => <option key={r.key} value={r.key}>{nameOf(r)}</option>)}
+              </select>
+            </> : <>
+            <h4>{t("장기 분류 (학습용)")}</h4>
+            <select value={selected.organ} onChange={(e) => patchSel({ organ: e.target.value, status: "confirmed" })} aria-label={t("장기 분류 (학습용)")}>
               {ORGANS.map((o) => (
                 <option key={o.code} value={o.code}>{t(o.label)}</option>
               ))}
@@ -356,9 +424,10 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
                 </button>
               ))}
             </div>
+            </>}
             <div className="pl-row">
               <button type="button" className="link-btn" onClick={() => setSel(null)}>{t("고르기 끝")}</button>
-              <button type="button" className="link-btn is-danger" onClick={() => { setRegions((rs) => rs.filter((r) => r.key !== sel)); setSel(null); }}>
+              <button type="button" className="link-btn is-danger" onClick={() => removeRegion(sel!)}>
                 {t("영역 지우기")}
               </button>
             </div>
@@ -368,28 +437,60 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
             <div className="pl-box-head">
               <h3>{t("표시한 장기")}</h3>
               {suggested > 0 && (
-                <button type="button" className="link-btn" onClick={confirmAll}>{t("자동 표시 모두 맞음")}</button>
+                <button type="button" className="link-btn" onClick={confirmAll}>{t("확인 전 표시 모두 맞음")}</button>
               )}
             </div>
             {regions.length === 0 ? (
               <p className="cs-muted">{t("아직 없습니다. '윤곽 그리기'로 장기를 둘러 주세요.")}</p>
             ) : (
               <ul className="pl-list">
-                {regions.map((r) => (
+                {[...organRegions, ...regions.filter((r) => isFinding(r) && !organRegions.some((o) => o.key === r.parent_key))].map((r) => (
                   <li key={r.key}>
                     <button type="button" onClick={() => { setSel(r.key!); setDrawing(false); }}>
-                      <i style={{ background: organColor(r.organ) }} />
-                      <strong>{label(ORGANS, r.organ)}</strong>
+                      <i style={{ background: colorOf(r) }} />
+                      <strong>{nameOf(r)}</strong>
                       <small>
-                        {r.status === "suggested" ? t("자동 표시 · 확인 필요") : r.lesions.map((l) => label(LESIONS, l)).join(", ")}
+                        {r.status === "suggested" ? (r.source === "import" ? t("가져온 주석 · 확인 필요") : t("자동 표시 · 확인 필요")) : r.lesions.map((l) => label(LESIONS, l)).join(", ")}
                       </small>
                     </button>
+                    {regions.filter((f) => isFinding(f) && f.parent_key === r.key).length > 0 && (
+                      <ul className="pl-sub">
+                        {regions.filter((f) => isFinding(f) && f.parent_key === r.key).map((f) => (
+                          <li key={f.key}>
+                            <button type="button" onClick={() => { setSel(f.key!); setDrawing(false); if (!showFindings) setShowFindings(true); }}>
+                              <i style={{ background: FINDING }} />
+                              <span>{nameOf(f)}</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </li>
                 ))}
               </ul>
             )}
           </section>
         )}
+
+        <section className="pl-box">
+          <h3>{t("학습용 설명")}</h3>
+          {(photo.ext_id || ds) && (
+            <p className="cs-muted pl-meta">
+              {[photo.ext_id, ds?.source_group && t("묶음 {g}", { g: ds.source_group }), ds?.split && SPLIT[ds.split], ds?.scene_link && t("비슷한 장면 {s}", { s: ds.scene_link })].filter(Boolean).join(" · ")}
+            </p>
+          )}
+          {!!ds?.filename_hints?.length && (
+            <p className="cs-muted pl-meta">{t("파일명 단서 (미검증)")}: {ds.filename_hints.join(", ")}{ds.files?.length ? ` · ${ds.files[0]}` : ""}</p>
+          )}
+          <label className="pl-note">
+            {t("관찰")}
+            <textarea rows={4} value={obs} onChange={(e) => setObs(e.target.value)} maxLength={3000} placeholder={t("사진에 보이는 것을 위치·색·모양으로 적습니다")} />
+          </label>
+          <label className="pl-note">
+            {t("해석 한계")}
+            <textarea rows={3} value={lim} onChange={(e) => setLim(e.target.value)} maxLength={3000} placeholder={t("반사광·절개 흔적처럼 판단을 흐리는 것, 확정하지 못한 것")} />
+          </label>
+        </section>
 
         <section className="pl-box">
           <h3>{t("이 사진의 질병 (수의사 판단)")}</h3>
@@ -414,6 +515,8 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
           </label>
         </section>
 
+        <datalist id="pl-organ-names">{sugg.organ.map((x) => <option key={x} value={x} />)}</datalist>
+        <datalist id="pl-finding-names">{sugg.finding.map((x) => <option key={x} value={x} />)}</datalist>
         <div className="pl-actions">
           <button type="button" className="cs-primary" disabled={busy || !!pending || draft.length > 0} onClick={() => save("done")}>
             {busy ? t("저장 중") : t("완료하고 다음 사진")}
@@ -424,7 +527,7 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
               {t("건너뛰기 (학습 제외)")}
             </button>
           </div>
-          {suggested > 0 && <p className="cs-muted">{t("자동 표시 {n}개를 확인하거나 지워야 완료할 수 있습니다.", { n: suggested })}</p>}
+          {suggested > 0 && <p className="cs-muted">{t("확인 전 표시 {n}개를 확인하거나 지워야 완료할 수 있습니다.", { n: suggested })}</p>}
           <p className="cs-muted pl-keys">{t("단축키: D 그리기 켜기·끄기, Enter 윤곽 닫기, Esc 취소, Delete 영역 지우기")}</p>
         </div>
       </aside>

@@ -3,7 +3,7 @@
 ORGANS = [
     "trachea", "lung", "air_sac", "heart", "liver", "spleen", "kidney", "ovary", "proventriculus", "gizzard",
     "intestine", "cecum", "cloaca", "abdomen", "skin_comb", "leg_joint", "brain",
-    "oral", "crop", "fat", "bursa",
+    "oral", "crop", "fat", "bursa", "gallbladder", "thorax", "muscle", "other",
 ]
 LESIONS = [
     "normal", "hemorrhage", "swelling", "atrophy", "congestion", "necrosis", "nodules", "mucus", "caseous", "fibrin",

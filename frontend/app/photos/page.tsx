@@ -17,7 +17,7 @@ import NeedLogin from "@/components/NeedLogin";
 const BANSUK = new Set(["bansuk_vet", "bansuk_staff", "admin"]);
 const TABS = [
   { code: "todo", label: k("할 일") },
-  { code: "suggested", label: k("자동 표시 확인") },
+  { code: "suggested", label: k("확인할 표시") },
   { code: "done", label: k("완료") },
   { code: "skip", label: k("건너뜀") },
 ];
@@ -69,7 +69,7 @@ function Summary({ s, session, onReload }: { s: LabelSummary; session: Session; 
             <span style={{ width: `${pct}%` }} />
           </div>
           <p className="cs-muted">
-            {[t("할 일 {n}", { n: s.todo }), s.suggested ? t("자동 표시 확인 {n}", { n: s.suggested }) : "", s.skip ? t("건너뜀 {n}", { n: s.skip }) : "", s.normal ? t("이상 없음 {n}", { n: s.normal }) : ""].filter(Boolean).join(" · ")}
+            {[t("할 일 {n}", { n: s.todo }), s.suggested ? t("확인할 표시 {n}장", { n: s.suggested }) : "", s.skip ? t("건너뜀 {n}", { n: s.skip }) : "", s.normal ? t("이상 없음 {n}", { n: s.normal }) : ""].filter(Boolean).join(" · ")}
           </p>
         </div>
         <div className="ph-model">
@@ -79,7 +79,7 @@ function Summary({ s, session, onReload }: { s: LabelSummary; session: Session; 
                 <strong>{t("자동 인식 켜짐")}</strong> <span className="cs-muted">{s.model.version}</span>
               </p>
               <p className="cs-muted">{t("새로 올리는 사진에 장기가 자동으로 표시됩니다.")}</p>
-              <button type="button" className="link-btn" onClick={() => labelingApi.autoPending(session.token).then((r) => { setMsg(tr("{n}장에 자동 표시를 붙이는 중입니다. 잠시 뒤 '자동 표시 확인'에서 보세요.", { n: r.queued })); setTimeout(onReload, 4000); }).catch((e) => setError(e.message))}>
+              <button type="button" className="link-btn" onClick={() => labelingApi.autoPending(session.token).then((r) => { setMsg(tr("{n}장에 자동 표시를 붙이는 중입니다. 잠시 뒤 '확인할 표시'에서 보세요.", { n: r.queued })); setTimeout(onReload, 4000); }).catch((e) => setError(e.message))}>
                 {t("태깅 안 한 사진 자동 표시")}
               </button>
             </>
@@ -144,16 +144,19 @@ function Queue({ session }: { session: Session }) {
   const [items, setItems] = useState<LabelPhotoBrief[] | null>(null);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [query, setQuery] = useState("");
+  useEffect(() => { const id = window.setTimeout(() => setQuery(text.trim()), 350); return () => window.clearTimeout(id); }, [text]);
   const load = useCallback(() => {
     labelingApi.summary(session.token).then(setSummary).catch((e) => setError(e.message));
     labelingApi
-      .list(session.token, tab)
+      .list(session.token, tab, { q: query || undefined })
       .then((r) => {
         setItems(r.items);
         setTotal(r.total);
       })
       .catch((e) => setError(e.message));
-  }, [session, tab]);
+  }, [session, tab, query]);
   useEffect(() => load(), [load, lang]);
   return (
     <div className="cs-body ph-body">
@@ -166,6 +169,8 @@ function Queue({ session }: { session: Session }) {
             {summary && <span className="ph-count">{x.code === "suggested" ? summary.suggested : (summary as unknown as Record<string, number>)[x.code]}</span>}
           </button>
         ))}
+        <input className="ph-search" type="search" value={text} onChange={(e) => setText(e.target.value)}
+          placeholder={t("찾기: 사진 번호·영역 이름·관찰 (예: C0313 난포)")} aria-label={t("사진 찾기")} />
       </div>
       {items === null ? (
         <p className="cs-muted">{t("불러오는 중")}</p>
@@ -175,7 +180,7 @@ function Queue({ session }: { session: Session }) {
         </p>
       ) : (
         <>
-          {tab !== "done" && tab !== "skip" && (
+          {tab !== "done" && tab !== "skip" && !query && (
             <a className="cs-primary lb-btn ph-start" href={`/photos/?id=${items[0].id}&q=${tab}`}>
               {t("첫 사진부터 태깅 시작")}
             </a>
@@ -187,7 +192,8 @@ function Queue({ session }: { session: Session }) {
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={p.thumb} alt="" loading="lazy" />
                   <span className="ph-meta">
-                    {p.suggested > 0 && <b className="ph-auto">{t("자동 {n}", { n: p.suggested })}</b>}
+                    {p.ext_id && <b>{p.ext_id}</b>}
+                    {p.suggested > 0 && <b className="ph-auto">{t("확인 전 {n}", { n: p.suggested })}</b>}
                     {p.regions > 0 && <b>{t("장기 {n}", { n: p.regions })}</b>}
                     {p.normal && <b>{t("이상 없음")}</b>}
                     {p.diseases.slice(0, 1).map((d) => <b key={d} className="ph-dis">{label(DISEASES, d)}</b>)}
@@ -234,7 +240,7 @@ function Editor({ session, id, queue }: { session: Session; id: number; queue: s
     <div className="cs-body ph-edit">
       <div className="ph-edit-head">
         <p className="cs-muted">
-          {[photo.farm, photo.house, photo.date, photo.case ? t("부검 건 #{id}", { id: photo.case.id }) : t("지난 사진")].filter(Boolean).join(" · ")}
+          {[photo.ext_id, photo.farm, photo.house, photo.date, photo.case ? t("부검 건 #{id}", { id: photo.case.id }) : t("지난 사진")].filter(Boolean).join(" · ")}
           {photo.status === "done" && <span className="ph-done"> · {t("완료됨")}</span>}
         </p>
         <div className="ph-nav">

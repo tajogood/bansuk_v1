@@ -687,9 +687,13 @@ export const epidemicApi = {
     request<Epidemic>(`/api/epidemic?days=${days}${region ? `&region=${encodeURIComponent(region)}` : ""}`, {}, t),
 };
 
+export type LabelSaveBody = {
+  regions: PhotoRegionItem[]; diseases: string[]; normal: boolean; note: string | null; status: "done" | "todo" | "skip";
+  observation?: string | null; limitations?: string | null;
+};
 export const labelingApi = {
   summary: (t: string) => request<LabelSummary>("/api/labeling/summary", {}, t),
-  list: (t: string, status: string, f: { farm_id?: number; organ?: string; disease?: string; offset?: number } = {}) => {
+  list: (t: string, status: string, f: { farm_id?: number; organ?: string; disease?: string; offset?: number; q?: string } = {}) => {
     const qs = new URLSearchParams({ status, limit: "60", ...Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)])) });
     return request<{ total: number; items: LabelPhotoBrief[] }>(`/api/labeling/photos?${qs}`, {}, t);
   },
@@ -697,11 +701,17 @@ export const labelingApi = {
   save: (
     t: string,
     id: number,
-    b: { regions: PhotoRegionItem[]; diseases: string[]; normal: boolean; note: string | null; status: "done" | "todo" | "skip" },
+    b: LabelSaveBody,
   ) =>
     request<LabelPhoto>(
       `/api/labeling/photos/${id}`,
-      json("PUT", { ...b, regions: b.regions.map((r) => ({ id: r.id, organ: r.organ, lesions: r.lesions, points: r.points, status: r.status })) }),
+      json("PUT", {
+        ...b,
+        regions: b.regions.map((r) => ({
+          id: r.id, key: r.key, organ: r.organ, lesions: r.lesions, points: r.points, status: r.status,
+          kind: r.kind ?? "organ", label: r.label ?? null, parent_key: r.parent_key ?? null,
+        })),
+      }),
       t,
     ),
   auto: (t: string, id: number) => request<LabelPhoto & { added: number }>(`/api/labeling/photos/${id}/auto`, { method: "POST" }, t),
