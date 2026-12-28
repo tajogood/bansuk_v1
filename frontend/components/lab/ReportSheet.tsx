@@ -257,7 +257,8 @@ function SeroTableView({ rows, ev }: { rows: SeroRow[]; ev?: SeroEval | null }) 
   const grades = ev?.grades ?? [];
   const cuts = ev?.cuts ?? {};
   const t = useT();
-  const max = Math.max(8, ...rows.map((r) => r.counts.length - 1));
+  // 역가군은 데이터와 상관없이 항상 0~18로 같은 칸 (성적서끼리 한눈에 비교)
+  const max = Math.max(MAX_GROUP, ...rows.map((r) => r.counts.length - 1));
   const cols = Array.from({ length: max + 1 }, (_, i) => i);
   const hasGroup = rows.some((r) => r.layer || r.position || r.group_label);
   const antigens = Array.from(new Set(rows.map((r) => r.antigen)));

@@ -486,3 +486,14 @@
 .pl-sub button i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
 .ph-search { margin-left: auto; min-width: 240px; min-height: 38px; padding: 0 12px; border: 1.5px solid var(--line); border-radius: 10px; font: inherit; font-size: 14px; background: var(--paper, #fff); color: inherit; }
 @media (max-width: 720px) { .ph-search { margin-left: 0; width: 100%; } }
+
+/* 윤곽 수정·정상/비정상 */
+.pl-edit { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.pl-edit button { padding: 6px 12px; border-radius: 8px; border: 1px solid var(--bs-line, #d6ddd8); background: var(--bs-surface, #fff); color: inherit; font-weight: 600; cursor: pointer; }
+.pl-edit button.is-primary { background: var(--bs-accent, #17614a); border-color: var(--bs-accent, #17614a); color: #fff; }
+.pl-edit button[aria-pressed="true"] { border-color: var(--bs-accent, #17614a); color: var(--bs-accent, #17614a); }
+.pl-stage svg .pl-mid { cursor: copy; }
+.pl-stage svg .pl-vertex { cursor: grab; }
+.pl-seg.is-cond button[aria-pressed="true"] { font-weight: 700; }
+.pl-dirty { margin: 0 0 6px; color: #c96a4a; font-size: 13px; font-weight: 600; }
+.pl-changed { color: #c96a4a; font-style: normal; font-size: 12px; }

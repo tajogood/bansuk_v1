@@ -504,6 +504,7 @@ class PhotoRegion(Base):
     status: suggested (모델 제안·가져온 주석, 확인 전) | confirmed (수의사 확인·직접 그림)
     kind: organ (장기·구조 영역) | finding (눈에 띄는 색·형태 부위. parent 는 그 부위가 놓인 장기 영역)
     label: 자유 이름 (예: '구강점막', '적색분지선군'). organ 은 학습용 장기 분류 코드
+    condition: 장기 영역이 정상인지 비정상인지 (장기별 정상/비정상 학습 자료)
     """
 
     __tablename__ = "photo_region"
@@ -520,6 +521,8 @@ class PhotoRegion(Base):
     kind: Mapped[str] = mapped_column(String(10), default="organ", server_default="organ")
     label: Mapped[str | None] = mapped_column(String(60))
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("photo_region.id", ondelete="SET NULL"))
+    # 장기 영역의 상태: normal(정상) | abnormal(비정상) | None(판단 전). 소견이 있으면 비정상으로 본다
+    condition: Mapped[str | None] = mapped_column(String(10))
     created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     updated_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())

@@ -100,7 +100,9 @@ function Summary({ s, session, onReload }: { s: LabelSummary; session: Session; 
               <li key={o.organ}>
                 <span className="ph-organ"><i style={{ background: organColor(o.organ) }} />{label(ORGANS, o.organ)}</span>
                 <span className="ph-mini"><span style={{ width: `${Math.min(100, (o.count / s.target_per_organ) * 100)}%`, background: organColor(o.organ) }} /></span>
-                <span className="ph-n">{o.count}</span>
+                <span className="ph-n" title={t("정상 {a} · 비정상 {b} · 판단 전 {c}", { a: o.normal ?? 0, b: o.abnormal ?? 0, c: o.unknown ?? 0 })}>
+                  {o.count} <small className="muted-c">({t("정상")} {o.normal ?? 0} · {t("비정상")} {o.abnormal ?? 0})</small>
+                </span>
               </li>
             ))}
           </ul>

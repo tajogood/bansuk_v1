@@ -129,3 +129,26 @@ def test_import_review_and_export(client, tmp_path):
     assert {x["kind"] for x in img["regions"]} == {"organ", "finding"}
     coco = json.loads(z.read("coco.json"))
     assert len(coco["annotations"]) == 1  # 결절상조직(기타) 장기 하나
+
+
+def test_region_condition_normal_abnormal(client):
+    """장기 영역마다 정상·비정상: 직접 고른 값, 소견을 고르면 비정상, '이상 없음'만이면 정상. 장기별 개수에 반영."""
+    c = client
+    assert c.post("/api/labeling/upload", headers=c.h, files=[("files", ("a.jpg", jpg(), "image/jpeg"))]).status_code == 200
+    pid = c.get("/api/labeling/photos", headers=c.h).json()["items"][0]["id"]
+    sq = [[0.1, 0.1], [0.4, 0.1], [0.4, 0.4], [0.1, 0.4]]
+    body = {"regions": [
+        {"organ": "liver", "points": sq, "condition": "normal"},
+        {"organ": "liver", "points": sq, "lesions": ["hemorrhage"], "condition": "normal"},  # 소견이 있으면 비정상
+        {"organ": "ovary", "points": sq, "lesions": ["normal"]},  # 이상 없음 → 정상
+        {"organ": "ovary", "points": sq},  # 판단 전
+    ], "diseases": [], "normal": False, "status": "done", "observation": "고친 관찰", "limitations": "고친 한계"}
+    assert c.put(f"/api/labeling/photos/{pid}", headers=c.h, json=body).status_code == 200
+    got = c.get(f"/api/labeling/photos/{pid}", headers=c.h).json()
+    assert [r["condition"] for r in got["regions"]] == ["normal", "abnormal", "normal", None]
+    assert got["observation"] == "고친 관찰" and got["limitations"] == "고친 한계"
+    org = {o["organ"]: o for o in c.get("/api/labeling/summary", headers=c.h).json()["organs"]}
+    assert (org["liver"]["normal"], org["liver"]["abnormal"]) == (1, 1)
+    assert (org["ovary"]["normal"], org["ovary"]["unknown"]) == (1, 1)
+    bad = {**body, "regions": [{"organ": "liver", "points": sq, "condition": "maybe"}]}
+    assert c.put(f"/api/labeling/photos/{pid}", headers=c.h, json=bad).status_code == 400

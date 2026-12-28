@@ -8,7 +8,7 @@ import { withBase } from "@/lib/base";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { labApi, loadSession } from "@/lib/api";
 import { useLang, useT } from "@/lib/i18n";
-import { antigenName } from "@/lib/lab";
+import { MAX_GROUP, antigenName } from "@/lib/lab";
 import { Tip } from "@/components/help/Help";
 import { GradePill, bandName, gradeName } from "@/components/lab/SeroDist";
 import type { SeroBaselineRow, SeroTest, Session } from "@/lib/types";
@@ -272,7 +272,7 @@ export default function SeroPatternsPage() {
     labApi.seroBaselines(session.token, ag).then(setBase).catch(() => setBase(null));
   }, [session, ag, lang]);
   const tests = useMemo(() => (data?.tests ?? []).filter((x) => x.antigen === ag && (!origin || x.origin === origin)), [data, ag, origin]);
-  const top = useMemo(() => Math.min(18, Math.max(8, ...tests.map((x) => (x.counts.length ? x.counts.length - 1 : 0)), ...tests.map((x) => Math.ceil((x.mean ?? 0) + 1)))), [tests]);
+  const top = MAX_GROUP; // 역가군 축은 항상 0~18
   const bins = useMemo<Bin[]>(() => {
     const m = new Map<number, SeroTest[]>();
     tests.forEach((x) => { const w = wk(x); if (w != null) { const k = Math.floor(w / BIN) * BIN; m.set(k, [...(m.get(k) ?? []), x]); } });

@@ -100,9 +100,20 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<{ start: Pt; moved: boolean; pts: Pt[]; vertex?: { key: string; i: number } } | null>(null);
   const [lastOrgan, setLastOrgan] = useState<string | null>(null);
+  const [pendCond, setPendCond] = useState<"normal" | "abnormal" | null>(null); // 새 장기 영역의 정상·비정상
+  // 윤곽 수정: 고른 영역의 점을 끌기·추가·지우기, 다시 그리기. 적용하거나 취소(수정 전 모양으로)한다
+  const [editKey, setEditKey] = useState<string | null>(null);
+  const editBackup = useRef<Pt[] | null>(null);
+  const [redraw, setRedraw] = useState(false); // 수정 중인 영역을 새로 그려 바꾸는 중
+  const lastTap = useRef<{ i: number; at: number } | null>(null);
+  // 저장한 상태 (변경 여부·모두 되돌리기)
+  const base = useRef("");
+  const snap = (rs: PhotoRegionItem[], ds: string[], nm: boolean, nt: string, ob: string, li: string) =>
+    JSON.stringify({ r: rs.map(({ key: _k, ...r }) => r), ds, nm, nt, ob, li });
 
-  useEffect(() => {
-    setRegions(photo.regions.map((r) => ({ ...r, key: r.id ? `r${r.id}` : newKey() })));
+  const load = useCallback(() => {
+    const rs = photo.regions.map((r) => ({ ...r, key: r.id ? `r${r.id}` : newKey() }));
+    setRegions(rs);
     setDiseases(photo.diseases);
     setNormal(photo.normal);
     setNote(photo.note ?? "");
@@ -111,8 +122,13 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
     setSel(null);
     setDraft([]);
     setPending(null);
+    setEditKey(null);
+    setRedraw(false);
+    editBackup.current = null;
     setDrawing(photo.regions.length === 0);
+    base.current = snap(rs, photo.diseases, photo.normal, photo.note ?? "", photo.observation ?? "", photo.limitations ?? "");
   }, [photo]);
+  useEffect(load, [load]);
 
   const aspect = photo.width && photo.height ? photo.width / photo.height : 4 / 3;
   const selected = regions.find((r) => r.key === sel) ?? null;
@@ -129,14 +145,48 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
       return;
     }
     setDraft([]);
+    if (redraw && editKey) {
+      // 수정 중인 영역을 새로 그린 모양으로 바꾼다 (적용 전까지는 취소로 되돌릴 수 있음)
+      setRegions((rs) => rs.map((r) => (r.key === editKey ? { ...r, points: pts, status: "confirmed" } : r)));
+      setRedraw(false);
+      setDrawing(false);
+      setSel(editKey);
+      return;
+    }
     setPending(pts);
     setSel(null);
-  }, []);
+  }, [redraw, editKey]);
+  const startEdit = () => {
+    if (!selected) return;
+    editBackup.current = selected.points.map((p) => [...p] as Pt);
+    setEditKey(selected.key!);
+    setDrawing(false);
+    setDraft([]);
+  };
+  const applyEdit = () => { setEditKey(null); setRedraw(false); editBackup.current = null; };
+  const cancelEdit = () => {
+    const bk = editBackup.current;
+    if (editKey && bk) setRegions((rs) => rs.map((r) => (r.key === editKey ? { ...r, points: bk } : r)));
+    setEditKey(null);
+    setRedraw(false);
+    setDrawing(false);
+    setDraft([]);
+    editBackup.current = null;
+  };
+  const insertPoint = (key: string, i: number) => setRegions((rs) => rs.map((r) => {
+    if (r.key !== key) return r;
+    const a = r.points[i], b = r.points[(i + 1) % r.points.length];
+    const pts = [...r.points];
+    pts.splice(i + 1, 0, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+    return { ...r, points: pts, status: "confirmed" };
+  }));
+  const deletePoint = (key: string, i: number) => setRegions((rs) => rs.map((r) =>
+    r.key === key && r.points.length > 3 ? { ...r, points: r.points.filter((_, j) => j !== i), status: "confirmed" } : r));
 
   const finishPending = (organ: string) => {
     if (!pending) return;
     const key = newKey();
-    setRegions((rs) => [...rs, { key, organ, lesions: [], points: pending, source: "manual", status: "confirmed", kind: "organ", label: null }]);
+    setRegions((rs) => [...rs, { key, organ, lesions: [], points: pending, source: "manual", status: "confirmed", kind: "organ", label: null, condition: pendCond }]);
     setPending(null);
     setSel(key);
     setLastOrgan(organ);
@@ -158,6 +208,7 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
     setSel(key);
   };
   const removeRegion = (key: string) => {
+    if (editKey === key) { setEditKey(null); editBackup.current = null; }
     setRegions((rs) => rs.filter((r) => r.key !== key).map((r) => (r.parent_key === key ? { ...r, parent_key: null } : r)));
     setSel(null);
   };
@@ -167,8 +218,20 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
     const p = toPt(e);
     (e.target as Element).setPointerCapture?.(e.pointerId);
     const vtx = (e.target as Element).getAttribute?.("data-vertex");
-    if (vtx && selected) {
-      drag.current = { start: p, moved: false, pts: [], vertex: { key: selected.key!, i: Number(vtx) } };
+    const mid = (e.target as Element).getAttribute?.("data-mid");
+    if (editKey && !redraw && mid != null) {
+      // 변 가운데 손잡이: 점을 넣고 바로 끌 수 있게
+      const i = Number(mid);
+      insertPoint(editKey, i);
+      drag.current = { start: p, moved: false, pts: [], vertex: { key: editKey, i: i + 1 } };
+      return;
+    }
+    if (editKey && !redraw && vtx != null) {
+      // 같은 점을 빠르게 두 번 누르면 점 지우기 (포인터 이벤트는 누른 횟수를 주지 않아 직접 잰다)
+      const now = Date.now(), lt = lastTap.current;
+      lastTap.current = { i: Number(vtx), at: now };
+      if (lt && lt.i === Number(vtx) && now - lt.at < 400) { lastTap.current = null; deletePoint(editKey, Number(vtx)); return; }
+      drag.current = { start: p, moved: false, pts: [], vertex: { key: editKey, i: Number(vtx) } };
       return;
     }
     drag.current = { start: p, moved: false, pts: [p] };
@@ -213,7 +276,7 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
       setDraft((x) => [...x, p]);
       return;
     }
-    if (!d.moved) {
+    if (!d.moved && !editKey) {
       // 영역 고르기: 보이는 것 중 들어 있는 가장 작은 것
       const hits = regions.filter((r) => shown(r) && inside(p, r.points)).sort((a, b) => area(a.points) - area(b.points));
       setSel(hits[0]?.key ?? null);
@@ -225,21 +288,22 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
       const tag = (e.target as HTMLElement).tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       if (e.key === "Escape") {
+        if (editKey) { cancelEdit(); return; }
         setDraft([]);
         setPending(null);
         setSel(null);
       } else if (e.key === "Enter" && draft.length >= 3) {
         e.preventDefault();
         closeDraft(draft);
-      } else if ((e.key === "Delete" || e.key === "Backspace") && sel) {
+      } else if ((e.key === "Delete" || e.key === "Backspace") && sel && !editKey) {
         removeRegion(sel);
-      } else if (e.key === "d") {
+      } else if (e.key === "d" && !editKey) {
         setDrawing((v) => !v);
       }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [draft, sel, closeDraft]);
+  }, [draft, sel, closeDraft, editKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const patchSel = (p: Partial<PhotoRegionItem>) => setRegions((rs) => rs.map((r) => (r.key === sel ? { ...r, ...p } : r)));
   const toggle = (arr: string[], v: string) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
@@ -254,6 +318,8 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
     ].filter(Boolean);
   }, [photo.case]);
 
+  const dirty = snap(regions, diseases, normal, note, obs, lim) !== base.current;
+  const editing = !!editKey;
   const save = (status: "done" | "todo" | "skip") =>
     onSave({ regions, diseases, normal, note: note.trim() || null, status, observation: obs.trim() || null, limitations: lim.trim() || null });
   const shown = (r: PhotoRegionItem) => (isFinding(r) ? showFindings : showOrgans);
@@ -266,8 +332,8 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
     <div className="pl-wrap">
       <div className="pl-stage-col">
         <div className="pl-toolbar" role="toolbar" aria-label={t("그리기 도구")}>
-          <button type="button" aria-pressed={drawing} onClick={() => { setDrawing((v) => !v); setDraft([]); }}>
-            {drawing ? t("그리는 중") : t("윤곽 그리기")}
+          <button type="button" aria-pressed={drawing} disabled={editing && !redraw} onClick={() => { setDrawing((v) => !v); setDraft([]); }}>
+            {redraw ? t("새 윤곽 그리는 중") : drawing ? t("그리는 중") : t("윤곽 그리기")}
           </button>
           {draft.length >= 3 && (
             <button type="button" className="is-primary" onClick={() => closeDraft(draft)}>{t("윤곽 닫기")}</button>
@@ -281,9 +347,12 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
           {modelEnabled && <button type="button" disabled={busy} onClick={onAuto}>{t("자동 표시 다시")}</button>}
         </div>
         <p className="pl-help">
-          {drawing
+          {editing && !redraw
+            ? t("윤곽 수정 중: 흰 점을 끌어 옮기고, 변 가운데 작은 점을 끌면 점이 생깁니다. 흰 점을 두 번 누르면 지웁니다. 끝나면 '적용', 되돌리려면 '취소'.")
+            : redraw ? t("이 영역의 새 윤곽을 둘러 그리세요. 다 그리면 원래 윤곽 대신 들어갑니다.")
+            : drawing
             ? t("장기 둘레를 손가락이나 마우스로 한 번에 둘러 그리거나, 점을 차례로 찍고 첫 점을 다시 누르세요.")
-            : t("영역을 누르면 고를 수 있고, 점을 끌어 모양을 고칠 수 있습니다.")}
+            : t("영역을 누르면 고를 수 있고, '윤곽 수정'을 누르면 점을 끌어 모양을 고칠 수 있습니다.")}
         </p>
         <div className="pl-stage" style={{ aspectRatio: `${aspect}`, ["--ar" as string]: aspect } as React.CSSProperties}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -312,10 +381,16 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
                       strokeDasharray={r.status === "suggested" ? "6 4" : undefined}
                       vectorEffect="non-scaling-stroke"
                     />
-                    {on &&
-                      r.points.map((p, i) => (
-                        <ellipse key={i} data-vertex={i} cx={p[0]} cy={p[1]} rx={0.009} ry={0.009 * aspect} fill="#fff" stroke={c} strokeWidth={2} vectorEffect="non-scaling-stroke" className="pl-vertex" />
+                    {r.key === editKey && !redraw && <>
+                      {r.points.map((p, i) => {
+                        const q = r.points[(i + 1) % r.points.length];
+                        return <ellipse key={`m${i}`} data-mid={i} cx={(p[0] + q[0]) / 2} cy={(p[1] + q[1]) / 2} rx={0.006} ry={0.006 * aspect}
+                          fill={c} fillOpacity={0.55} stroke="#fff" strokeWidth={1} vectorEffect="non-scaling-stroke" className="pl-mid" />;
+                      })}
+                      {r.points.map((p, i) => (
+                        <ellipse key={i} data-vertex={i} cx={p[0]} cy={p[1]} rx={0.011} ry={0.011 * aspect} fill="#fff" stroke={c} strokeWidth={2} vectorEffect="non-scaling-stroke" className="pl-vertex" />
                       ))}
+                    </>}
                   </g>
                 );
               })}
@@ -341,6 +416,7 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
               return (
                 <span key={r.key} className={`pl-tag${r.status === "suggested" ? " is-suggested" : ""}${isFinding(r) ? " is-finding" : ""}`} style={{ left: `${x * 100}%`, top: `${y * 100}%`, background: colorOf(r) }}>
                   {nameOf(r)}
+                  {!isFinding(r) && r.condition ? ` · ${t(r.condition === "normal" ? "정상" : "비정상")}` : ""}
                   {r.status === "suggested" && r.score ? ` ${Math.round(r.score * 100)}%` : ""}
                 </span>
               );
@@ -363,6 +439,11 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
               <button type="button" className="cs-primary" disabled={!pendLabel.trim()} onClick={finishFinding}>{t("소견 부위 추가")}</button>
             </> : <>
             <h3>{t("이 영역은 어떤 장기인가요?")}</h3>
+            <div className="pl-seg is-cond" role="group" aria-label={t("정상·비정상")}>
+              <button type="button" aria-pressed={pendCond === "normal"} onClick={() => setPendCond("normal")}>{t("정상")}</button>
+              <button type="button" aria-pressed={pendCond === "abnormal"} onClick={() => setPendCond("abnormal")}>{t("비정상")}</button>
+              <button type="button" aria-pressed={pendCond === null} onClick={() => setPendCond(null)}>{t("판단 전")}</button>
+            </div>
             <div className="pl-chips">
               {lastOrgan && (
                 <button type="button" className="is-last" onClick={() => finishPending(lastOrgan)}>
@@ -394,6 +475,15 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
                 <button type="button" onClick={() => removeRegion(sel!)}>{t("틀림 (지우기)")}</button>
               </div>
             )}
+            <div className="pl-edit">
+              {editKey === selected.key ? <>
+                <button type="button" className="is-primary" onClick={applyEdit}>{t("적용")}</button>
+                <button type="button" onClick={cancelEdit}>{t("취소")}</button>
+                <button type="button" aria-pressed={redraw} onClick={() => { setRedraw(true); setDrawing(true); setDraft([]); }}>{t("다시 그리기")}</button>
+              </> : (
+                <button type="button" onClick={startEdit}>{t("윤곽 수정")}</button>
+              )}
+            </div>
             <div className="pl-seg" role="group" aria-label={t("영역 종류")}>
               <button type="button" aria-pressed={!isFinding(selected)} onClick={() => patchSel({ kind: "organ", parent_key: null, status: "confirmed" })}>{t("장기·구조")}</button>
               <button type="button" aria-pressed={isFinding(selected)} onClick={() => patchSel({ kind: "finding", status: "confirmed" })}>{t("소견 부위")}</button>
@@ -416,17 +506,27 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
                 <option key={o.code} value={o.code}>{t(o.label)}</option>
               ))}
             </select>
-            <h4>{t("이 장기의 소견")}</h4>
+            <h4>{t("상태 (학습용)")}</h4>
+            <div className="pl-seg is-cond" role="group" aria-label={t("정상·비정상")}>
+              <button type="button" aria-pressed={selected.condition === "normal"} disabled={selected.lesions.some((x) => x !== "normal")} onClick={() => patchSel({ condition: "normal", status: "confirmed" })}>{t("정상")}</button>
+              <button type="button" aria-pressed={selected.condition === "abnormal" || selected.lesions.some((x) => x !== "normal")} onClick={() => patchSel({ condition: "abnormal", lesions: selected.lesions.filter((x) => x !== "normal"), status: "confirmed" })}>{t("비정상")}</button>
+              <button type="button" aria-pressed={!selected.condition && !selected.lesions.some((x) => x !== "normal")} disabled={selected.lesions.some((x) => x !== "normal")} onClick={() => patchSel({ condition: null, lesions: [], status: "confirmed" })}>{t("판단 전")}</button>
+            </div>
+            <h4>{t("이 장기의 소견")} <small className="cs-muted">{t("소견을 고르면 비정상, '이상 없음'은 정상으로 저장")}</small></h4>
             <div className="pl-chips is-small">
               {LESIONS.map((l) => (
-                <button key={l.code} type="button" aria-pressed={selected.lesions.includes(l.code)} onClick={() => patchSel({ lesions: toggle(selected.lesions, l.code) })}>
+                <button key={l.code} type="button" aria-pressed={selected.lesions.includes(l.code)} onClick={() => {
+                  // '이상 없음'은 다른 소견과 같이 고를 수 없고 정상으로, 다른 소견은 비정상으로
+                  const ls = l.code === "normal" ? (selected.lesions.includes("normal") ? [] : ["normal"]) : toggle(selected.lesions.filter((x) => x !== "normal"), l.code);
+                  patchSel({ lesions: ls, condition: ls.some((x) => x !== "normal") ? "abnormal" : ls.includes("normal") ? "normal" : selected.condition });
+                }}>
                   {t(l.label)}
                 </button>
               ))}
             </div>
             </>}
             <div className="pl-row">
-              <button type="button" className="link-btn" onClick={() => setSel(null)}>{t("고르기 끝")}</button>
+              <button type="button" className="link-btn" disabled={editing} onClick={() => setSel(null)}>{t("고르기 끝")}</button>
               <button type="button" className="link-btn is-danger" onClick={() => removeRegion(sel!)}>
                 {t("영역 지우기")}
               </button>
@@ -450,7 +550,8 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
                       <i style={{ background: colorOf(r) }} />
                       <strong>{nameOf(r)}</strong>
                       <small>
-                        {r.status === "suggested" ? (r.source === "import" ? t("가져온 주석 · 확인 필요") : t("자동 표시 · 확인 필요")) : r.lesions.map((l) => label(LESIONS, l)).join(", ")}
+                        {r.status === "suggested" ? (r.source === "import" ? t("가져온 주석 · 확인 필요") : t("자동 표시 · 확인 필요"))
+                          : [isFinding(r) ? "" : t(r.condition === "abnormal" || r.lesions.some((x) => x !== "normal") ? "비정상" : r.condition === "normal" ? "정상" : "판단 전"), r.lesions.map((l) => label(LESIONS, l)).join(", ")].filter(Boolean).join(" · ")}
                       </small>
                     </button>
                     {regions.filter((f) => isFinding(f) && f.parent_key === r.key).length > 0 && (
@@ -473,7 +574,7 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
         )}
 
         <section className="pl-box">
-          <h3>{t("학습용 설명")}</h3>
+          <h3>{t("학습용 설명")} <small className="cs-muted">{t("고칠 수 있음 · 저장하면 학습 자료에 반영")}</small></h3>
           {(photo.ext_id || ds) && (
             <p className="cs-muted pl-meta">
               {[photo.ext_id, ds?.source_group && t("묶음 {g}", { g: ds.source_group }), ds?.split && SPLIT[ds.split], ds?.scene_link && t("비슷한 장면 {s}", { s: ds.scene_link })].filter(Boolean).join(" · ")}
@@ -483,11 +584,11 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
             <p className="cs-muted pl-meta">{t("파일명 단서 (미검증)")}: {ds.filename_hints.join(", ")}{ds.files?.length ? ` · ${ds.files[0]}` : ""}</p>
           )}
           <label className="pl-note">
-            {t("관찰")}
+            {t("관찰")}{obs !== (photo.observation ?? "") && <em className="pl-changed"> · {t("고침")}</em>}
             <textarea rows={4} value={obs} onChange={(e) => setObs(e.target.value)} maxLength={3000} placeholder={t("사진에 보이는 것을 위치·색·모양으로 적습니다")} />
           </label>
           <label className="pl-note">
-            {t("해석 한계")}
+            {t("해석 한계")}{lim !== (photo.limitations ?? "") && <em className="pl-changed"> · {t("고침")}</em>}
             <textarea rows={3} value={lim} onChange={(e) => setLim(e.target.value)} maxLength={3000} placeholder={t("반사광·절개 흔적처럼 판단을 흐리는 것, 확정하지 못한 것")} />
           </label>
         </section>
@@ -518,17 +619,20 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
         <datalist id="pl-organ-names">{sugg.organ.map((x) => <option key={x} value={x} />)}</datalist>
         <datalist id="pl-finding-names">{sugg.finding.map((x) => <option key={x} value={x} />)}</datalist>
         <div className="pl-actions">
-          <button type="button" className="cs-primary" disabled={busy || !!pending || draft.length > 0} onClick={() => save("done")}>
+          {dirty && <p className="pl-dirty">{t("저장하지 않은 변경이 있습니다")}</p>}
+          {editing && <p className="cs-muted">{t("윤곽 수정을 '적용'하거나 '취소'한 뒤 저장할 수 있습니다.")}</p>}
+          <button type="button" className="cs-primary" disabled={busy || !!pending || draft.length > 0 || editing} onClick={() => save("done")}>
             {busy ? t("저장 중") : t("완료하고 다음 사진")}
           </button>
           <div className="pl-row">
-            <button type="button" disabled={busy} onClick={() => save("todo")}>{t("임시 저장")}</button>
+            <button type="button" disabled={busy || editing || !!pending} onClick={() => save("todo")}>{t("저장 (계속 작업)")}</button>
+            <button type="button" disabled={busy || !dirty} onClick={() => { if (window.confirm(t("이 사진에서 고친 것을 모두 저장 전 상태로 되돌릴까요?"))) load(); }}>{t("변경 모두 취소")}</button>
             <button type="button" disabled={busy} onClick={() => save("skip")} title={t("흐리거나 장기가 안 보이는 사진은 학습에서 뺍니다")}>
               {t("건너뛰기 (학습 제외)")}
             </button>
           </div>
           {suggested > 0 && <p className="cs-muted">{t("확인 전 표시 {n}개를 확인하거나 지워야 완료할 수 있습니다.", { n: suggested })}</p>}
-          <p className="cs-muted pl-keys">{t("단축키: D 그리기 켜기·끄기, Enter 윤곽 닫기, Esc 취소, Delete 영역 지우기")}</p>
+          <p className="cs-muted pl-keys">{t("단축키: D 그리기 켜기·끄기, Enter 윤곽 닫기, Esc 취소(윤곽 수정 중이면 수정 취소), Delete 영역 지우기")}</p>
         </div>
       </aside>
     </div>

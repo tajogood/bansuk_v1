@@ -75,13 +75,14 @@ def summary(user: User = Depends(bansuk), db: Session = Depends(get_db)):
         db.query(func.count(func.distinct(PhotoRegion.photo_id))).join(CasePhoto, CasePhoto.id == PhotoRegion.photo_id)
         .filter(PhotoRegion.status == "suggested", _mine()).scalar() or 0
     )
-    organs = dict(
-        db.query(PhotoRegion.organ, func.count())
-        .join(CasePhoto, CasePhoto.id == PhotoRegion.photo_id)
-        .filter(PhotoRegion.status == "confirmed", PhotoRegion.kind == "organ", CasePhoto.label_status == "done", _mine())
-        .group_by(PhotoRegion.organ)
-        .all()
-    )
+    # 장기별 학습 자료 수: 정상·비정상·판단 전 (장기 영역 하나가 학습 표본 하나)
+    by_cond: dict[str, Counter] = {}
+    for o, cond, n in (db.query(PhotoRegion.organ, PhotoRegion.condition, func.count())
+                       .join(CasePhoto, CasePhoto.id == PhotoRegion.photo_id)
+                       .filter(PhotoRegion.status == "confirmed", PhotoRegion.kind == "organ", CasePhoto.label_status == "done", _mine())
+                       .group_by(PhotoRegion.organ, PhotoRegion.condition)):
+        by_cond.setdefault(o, Counter())[cond or "unknown"] += n
+    organs = {o: sum(c.values()) for o, c in by_cond.items()}
     diseases: Counter = Counter()
     normal = 0
     for ds, nm in db.query(CasePhoto.diseases, CasePhoto.normal).filter(CasePhoto.label_status == "done", _mine()):
@@ -93,7 +94,8 @@ def summary(user: User = Depends(bansuk), db: Session = Depends(get_db)):
         "done": by_status.get("done", 0),
         "skip": by_status.get("skip", 0),
         "suggested": suggested_photos,
-        "organs": [{"organ": o, "count": organs.get(o, 0)} for o in ORGANS],
+        "organs": [{"organ": o, "count": organs.get(o, 0), "normal": by_cond.get(o, Counter())["normal"],
+                    "abnormal": by_cond.get(o, Counter())["abnormal"], "unknown": by_cond.get(o, Counter())["unknown"]} for o in ORGANS],
         "target_per_organ": TARGET_PER_ORGAN,
         "diseases": [{"disease": d, "count": n} for d, n in diseases.most_common()],
         "normal": normal,
@@ -176,7 +178,7 @@ def _neighbors(db: Session, p: CasePhoto, status: str) -> tuple[int | None, int 
 
 def _region(r: PhotoRegion) -> dict:
     return {"id": r.id, "organ": r.organ, "lesions": r.lesions or [], "points": r.points or [], "source": r.source,
-            "status": r.status, "score": r.score, "kind": r.kind or "organ", "label": r.label,
+            "status": r.status, "score": r.score, "kind": r.kind or "organ", "label": r.label, "condition": r.condition,
             "parent_key": f"r{r.parent_id}" if r.parent_id else None}
 
 
@@ -229,6 +231,7 @@ class RegionIn(BaseModel):
     kind: str = "organ"  # organ | finding
     label: str | None = Field(default=None, max_length=60)
     parent_key: str | None = Field(default=None, max_length=20)
+    condition: str | None = None  # normal | abnormal | None
 
 
 class LabelIn(BaseModel):
@@ -253,6 +256,8 @@ def save_label(pid: int, body: LabelIn, user: User = Depends(bansuk), db: Sessio
             raise HTTPException(400, "영역 종류가 올바르지 않습니다")
         if any(x not in LESIONS for x in r.lesions):
             raise HTTPException(400, "모르는 소견입니다")
+        if r.condition not in (None, "normal", "abnormal"):
+            raise HTTPException(400, "정상·비정상 값이 올바르지 않습니다")
         if any(len(pt) != 2 or not (-0.01 <= pt[0] <= 1.01 and -0.01 <= pt[1] <= 1.01) for pt in r.points):
             raise HTTPException(400, "영역 좌표가 올바르지 않습니다")
     if any(d not in DISEASE_LABELS for d in body.diseases):
@@ -269,14 +274,17 @@ def save_label(pid: int, body: LabelIn, user: User = Depends(bansuk), db: Sessio
         pts = [[round(min(1.0, max(0.0, x)), 4), round(min(1.0, max(0.0, y)), 4)] for x, y in r.points]
         st = "suggested" if r.status == "suggested" else "confirmed"
         lab = (r.label or "").strip() or None
+        # 소견 부위는 그 자체가 비정상, 장기에 소견을 골랐으면 비정상, '이상 없음'만 골랐으면 정상
+        real = [x for x in r.lesions if x != "normal"]
+        cond = "abnormal" if r.kind == "finding" or real else ("normal" if "normal" in r.lesions else r.condition)
         if r.id and r.id in old:
             o = old[r.id]
             o.organ, o.lesions, o.points, o.status, o.updated_by = r.organ, r.lesions, pts, st, user.id
-            o.kind, o.label = r.kind, lab
+            o.kind, o.label, o.condition = r.kind, lab, cond
             keep.add(o.id)
         else:
             o = PhotoRegion(photo_id=p.id, organ=r.organ, lesions=r.lesions, points=pts, source="manual", kind=r.kind,
-                            label=lab, status="confirmed", created_by=user.id, updated_by=user.id)
+                            label=lab, condition=cond, status="confirmed", created_by=user.id, updated_by=user.id)
             db.add(o)
         by_key[r.key or (f"r{r.id}" if r.id else "")] = o
     for rid, o in old.items():
@@ -394,7 +402,7 @@ def build_dataset(db: Session, out: zipfile.ZipFile) -> dict:
             "group": (p.dataset or {}).get("source_group"), "scene_link": (p.dataset or {}).get("scene_link"),
             "split": (p.dataset or {}).get("split"),
             "regions": [{"id": r.id, "kind": r.kind or "organ", "organ": r.organ, "label": r.label, "parent": r.parent_id,
-                         "lesions": r.lesions or [], "points": r.points} for r in rs],
+                         "condition": r.condition, "lesions": r.lesions or [], "points": r.points} for r in rs],
         })
         coco["images"].append({"id": p.id, "file_name": name, "width": w, "height": h})
         for r in rs:
@@ -408,6 +416,7 @@ def build_dataset(db: Session, out: zipfile.ZipFile) -> dict:
                 "segmentation": [[round(v, 1) for v in poly]],
                 "bbox": [round(min(xs), 1), round(min(ys), 1), round(max(xs) - min(xs), 1), round(max(ys) - min(ys), 1)],
                 "area": round(_area(xs, ys), 1),
+                "attributes": {"condition": r.condition, "lesions": r.lesions or []},  # 장기별 정상/비정상 학습용
             })
     out.writestr("dataset.json", json.dumps(ds, ensure_ascii=False, indent=1))
     out.writestr("coco.json", json.dumps(coco, ensure_ascii=False))

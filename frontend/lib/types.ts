@@ -750,6 +750,7 @@ export type PhotoRegionItem = {
   kind?: "organ" | "finding"; // finding: 장기 위에서 눈에 띄는 색·형태 부위
   label?: string | null; // 자유 이름 (예: 구강점막, 적색분지선군)
   parent_key?: string | null; // finding 이 놓인 장기 영역의 key
+  condition?: "normal" | "abnormal" | null; // 장기 영역의 정상·비정상 (판단 전이면 null)
 };
 export type PhotoDataset = {
   name?: string; source_group?: string | null; scene_link?: string | null; split?: string | null; coverage?: string | null;
@@ -799,7 +800,7 @@ export type LabelSummary = {
   done: number;
   skip: number;
   suggested: number;
-  organs: { organ: string; count: number }[];
+  organs: { organ: string; count: number; normal?: number; abnormal?: number; unknown?: number }[];
   target_per_organ: number;
   diseases: { disease: string; count: number }[];
   normal: number;
