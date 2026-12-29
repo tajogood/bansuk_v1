@@ -1,0 +1,134 @@
+"""한 계군의 누적 검사: 같은 계군의 같은 검사를 채취일 순으로 이어 본다.
+
+- 혈청: 항원별 역가군 분포 추이 + 계사 단면(앞·뒤 × 층). 1층 앞(입구 쪽 가장 낮은 곳)과 맨 위층 뒤(대각선으로 가장 먼 곳)를
+  비교하면 질병이 앞에서 뒤로, 또 대각선 끝까지 얼마나 퍼졌는지 보인다 (sero_spread).
+- PCR·세균: 같은 검사(집계 질병 또는 검사 이름)끼리 양성 수 / 시료 수.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import re
+
+from sqlalchemy.orm import Session
+
+from ..lab_catalog import ANTIGENS
+from ..models import Farm, FlockLocation, LabSample, LabSubmission, SeroResult
+from . import flockcode
+from .sero_spread import spread
+
+
+def _subs(db: Session, farm_id: int, staff: bool):
+    q = db.query(LabSubmission).filter(LabSubmission.farm_id == farm_id, LabSubmission.status != "requested")
+    return q if staff else q.filter(LabSubmission.status == "issued")
+
+
+def flocks(db: Session, farm_id: int, staff: bool) -> list[dict]:
+    """검사한 적 있는 계군. 등록된 계군은 육성·산란 번호를 한 줄로 (지금 번호)."""
+    now = {}
+    for fid, code in (db.query(FlockLocation.flock_id, FlockLocation.code).join(LabSubmission, LabSubmission.flock_id == FlockLocation.flock_id)
+                      .filter(LabSubmission.farm_id == farm_id).order_by(FlockLocation.from_date, FlockLocation.id)):
+        now[fid] = code
+    out: dict[str, dict] = {}
+    for s in _subs(db, farm_id, staff):
+        for c in ([now[s.flock_id]] if s.flock_id in now else flockcode.split(s.flock_code)):
+            if not c:
+                continue
+            day = s.sampled_on or s.requested_on
+            x = out.setdefault(c, {"code": c, "n": 0, "sero": 0, "last": None})
+            x["n"] += 1
+            x["sero"] += s.kind == "serology"
+            if day and (x["last"] is None or day.isoformat() > x["last"]):
+                x["last"] = day.isoformat()
+    return sorted(out.values(), key=lambda x: (x["last"] or "", x["code"]), reverse=True)
+
+
+def _norm(v: str | None) -> str:
+    return re.sub(r"\s+", "", v or "").casefold()
+
+
+def test_key(s: LabSubmission) -> str:
+    """같은 검사인지: 분야 + 검사 이름 (괄호 안 bp 등은 뺀다)."""
+    t = re.sub(r"\(.*?\)", "", s.target or s.title or "").strip()
+    return f"{s.kind}|{_norm(t) or s.disease or ''}"
+
+
+def _placed_of(code: str) -> dt.date | None:
+    m = re.search(r"-(\d{2})(\d{2})(\d{2})(?:-|$)", code)
+    try:
+        return dt.date(2000 + int(m[1]), int(m[2]), int(m[3])) if m else None
+    except ValueError:
+        return None
+
+
+def history(db: Session, farm_id: int, code: str, staff: bool, kind: str | None = None, target: str | None = None, en: bool = False) -> dict:
+    # 농장은 farm_id로 정해지므로 앞 약칭은 실제 것으로 바꿔 찾는다 (이름을 가린 시연 계정은 가린 약칭을 보낸다)
+    farm = db.get(Farm, farm_id)
+    want = {f"{farm.code}-{c.split('-', 1)[1]}" if "-" in c else c for c in flockcode.split(code)}
+    # 등록된 계군이면 그 계군이 써 온 모든 번호 (육성 → 산란)
+    fids = {i for (i,) in db.query(FlockLocation.flock_id).filter(FlockLocation.code.in_(want))}
+    chain: list[str] = []
+    for fid in fids:
+        chain += [c for c in flockcode.codes_of(db, fid) if c not in chain]
+    codes = want | set(chain)
+    placed = min((p for p in map(_placed_of, codes) if p), default=None)
+    rows, wrong_date = [], 0
+    for s in _subs(db, farm_id, staff):
+        mine = set(flockcode.split(s.flock_code)) & codes
+        if not mine and s.flock_id not in fids:
+            continue
+        if placed and s.sampled_on and s.sampled_on < placed - dt.timedelta(days=1):
+            wrong_date += 1  # 입추 전 날짜: 채취일을 잘못 적은 성적서 (추이에 넣으면 흐름이 틀어진다)
+            continue
+        rows.append((s, mine))
+    rows.sort(key=lambda x: ((x[0].sampled_on or x[0].requested_on or dt.date.min), x[0].id))
+
+    ids = [s.id for s, _ in rows]
+    sero: dict[int, list[SeroResult]] = {}
+    samples: dict[int, list[LabSample]] = {}
+    if ids:
+        for r in db.query(SeroResult).filter(SeroResult.submission_id.in_(ids)).order_by(SeroResult.sort_order, SeroResult.id):
+            sero.setdefault(r.submission_id, []).append(r)
+        for x in db.query(LabSample).filter(LabSample.submission_id.in_(ids), LabSample.control.is_(False)):
+            samples.setdefault(x.submission_id, []).append(x)
+
+    def only_mine(s: LabSubmission, mine: set[str], items: list, label) -> list:
+        """계사가 여럿인 성적서면 이 계군 계사의 줄만 (줄에 계사 이름이 있을 때)."""
+        all_codes = flockcode.split(s.flock_code)
+        if len(all_codes) < 2 or not mine or mine >= set(all_codes):
+            return items
+        tags = {c.rsplit("-", 1)[-1] for c in mine}
+        named = [x for x in items if re.search(r"동|사", label(x) or "")]
+        hit = [x for x in named if flockcode.house_part(label(x)) in tags]
+        return hit or items
+
+    series: dict[str, list[dict]] = {}
+    seen: set[tuple] = set()
+    tests: dict[str, dict] = {}
+    for s, mine in rows:
+        day = s.sampled_on or s.requested_on
+        got = only_mine(s, mine, sero.get(s.id, []), lambda r: r.group_label)
+        for r in got:
+            k = (r.antigen, day, r.layer, r.position, r.group_label if not (r.layer or r.position) else None, tuple(r.counts or []))
+            if k in seen:  # 같은 결과가 ELISA 성적서와 종합 분포표에 두 번 있는 경우
+                continue
+            seen.add(k)
+            series.setdefault(r.antigen, []).append(
+                {"submission_id": s.id, "sampled_on": day.isoformat() if day else None, "age_days": s.age_days, "group_label": r.group_label,
+                 "layer": r.layer, "position": r.position, "mean": r.mean, "n": r.n, "counts": r.counts or []})
+        if got:
+            continue
+        xs = only_mine(s, mine, samples.get(s.id, []), lambda x: x.house or x.sample)
+        t = tests.setdefault(test_key(s), {"key": test_key(s), "kind": s.kind, "target": re.sub(r"\s*\(.*?\)\s*$", "", s.target or s.title or "").strip(),
+                                           "points": []})
+        cts = [float(m[0]) for x in xs if x.result == "positive" and (m := re.match(r"\d+(?:\.\d+)?", x.value or ""))]
+        t["points"].append({"submission_id": s.id, "report_no": s.report_no, "sampled_on": day.isoformat() if day else None, "age_days": s.age_days,
+                            "n": len(xs), "positive": sum(x.result == "positive" for x in xs), "suspect": sum(x.result == "suspect" for x in xs),
+                            "ct": min(cts) if cts and s.form == "qpcr" else None})
+    order = list(ANTIGENS)
+    sout = [{"antigen": a, "points": series[a]} for a in sorted(series, key=lambda a: order.index(a) if a in order else 99)]
+    tout = sorted(tests.values(), key=lambda t: (-len(t["points"]), t["kind"], t["target"]))
+    if kind and kind != "serology":  # 성적서에서 볼 때는 같은 검사만
+        probe = LabSubmission(kind=kind, target=target)
+        tout = [t for t in tout if t["key"] == test_key(probe)]
+    return {"codes": chain or sorted(want), "placed_on": placed.isoformat() if placed else None, "n": len(rows), "wrong_date": wrong_date,
+            "series": sout, "spread": spread(sout, en, every=True), "tests": tout}

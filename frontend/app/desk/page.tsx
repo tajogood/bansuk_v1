@@ -3,6 +3,7 @@
 /* 검사 접수함: 대표·운영팀장이 접수하고, 연구원이 결과를 넣고, 대표·운영팀장이 발행을 정한다.
    급한 순(지연 → 오늘 → 가까운 예정일 → 예정일 없음)으로 보여 준다. 예정일이 없을 때만 '검사 대기'. */
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ageOf } from "@/lib/format";
 import OrderDialog from "@/components/desk/OrderDialog";
 import { labDeskApi, loadSession } from "@/lib/api";
 import { useLang, useT } from "@/lib/i18n";
@@ -37,13 +38,13 @@ function FarmCard({ f, t }: { f: LabFarmInfo; t: ReturnType<typeof useT> }) {
     <div className="dk-farm">
       {f.note && <p className="dk-note"><b>{t("특이사항")}</b> {f.note}</p>}
       <table className="dk-houses">
-        <thead><tr><th>{t("계사")}</th><th>{t("현재 일령")}</th><th>{t("입추일")}</th><th>{t("품종·수수")}</th><th>{t("최근 접종")}</th></tr></thead>
+        <thead><tr><th>{t("계사")}</th><th>{t("계군번호")}</th><th>{t("현재 일령")}</th><th>{t("품종·수수")}</th><th>{t("최근 접종")}</th></tr></thead>
         <tbody>
           {f.houses.map((h) => (
             <tr key={h.id} className={h.focus ? "is-focus" : ""}>
               <td>{h.name}</td>
-              <td>{h.flock ? t("{d}일", { d: h.flock.age_days }) : <span className="muted-c">{t("비어 있음")}</span>}</td>
-              <td>{h.flock?.placed_on ?? ""}</td>
+<td className="fk-no">{h.flock?.code ?? ""}</td>
+              <td>{h.flock ? ageOf(h.flock.age_days) : <span className="muted-c">{t("비어 있음")}</span>}</td>
               <td>{h.flock ? [h.flock.breed, h.flock.placed_count ? h.flock.placed_count.toLocaleString() : ""].filter(Boolean).join(" · ") : ""}</td>
               <td>{h.flock?.last_vaccination ? `${h.flock.last_vaccination.name} (${t("{d}일령", { d: h.flock.last_vaccination.age_days })})` : ""}</td>
             </tr>
@@ -127,7 +128,7 @@ function Detail({ token, id, onChanged, onEdit }: { token: string; id: number; o
             </span>
             <span className={`dk-st s-${x.status}`}>{t(STATUS[x.status])}</span>
             {x.status === "issued" || x.status === "ready" ? (
-              <a className="btn-ghost" href={`/lab/?id=${x.id}&o=${o.id}`}>{x.status === "ready" && o.can_order ? t("검토·발행") : t("보기")}</a>
+              <a className="btn-ghost" href={`/lab/?id=${x.id}&o=${o.id}`}>{x.status === "ready" ? t("검토·발행") : t("보기")}</a>
             ) : (
               <a className="btn-primary" href={`/lab/?edit=${x.id}&o=${o.id}`}>{x.status === "requested" ? t("결과 입력") : t("이어서 입력")}</a>
             )}
@@ -142,7 +143,8 @@ function Detail({ token, id, onChanged, onEdit }: { token: string; id: number; o
 
       <dl className="dk-facts">
         <dt>{t("접수")}</dt><dd>{[o.received_on, o.requested_by].filter(Boolean).join(" · ")}</dd>
-        <dt>{t("채취일")}</dt><dd>{o.sampled_on ?? "—"}{o.age_days !== null ? ` · ${t("{d}일령", { d: o.age_days })}` : ""}</dd>
+        {o.farm_id && <><dt>{t("계군번호")}</dt><dd className="fk-no">{o.flock_code ?? t("없음 (계군 없는 시료)")}</dd></>}
+        <dt>{t("채취일")}</dt><dd>{o.sampled_on ?? "—"}{o.age_days !== null ? ` · ${ageOf(o.age_days)}` : ""}</dd>
         {o.placed_on && <><dt>{t("입추일")}</dt><dd>{o.placed_on}</dd></>}
         {o.species && <><dt>{t("축종")}</dt><dd>{o.species}</dd></>}
         <dt>{t("시료")}</dt><dd>{o.samples_text || "—"}</dd>
@@ -276,7 +278,8 @@ export default function DeskPage() {
                         {[
                           o.project ? `${t("과제")}: ${o.project}` : "",
                           o.samples_text,
-                          o.age_days !== null ? t("{d}일령", { d: o.age_days }) : "",
+                          o.flock_code ?? "",
+                          o.age_days !== null ? ageOf(o.age_days) : "",
                           `${t("접수")} ${md(o.received_on)}${o.requested_by ? ` ${o.requested_by}` : ""}`,
                         ].filter(Boolean).join(" · ")}
                       </small>

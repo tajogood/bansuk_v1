@@ -4,7 +4,7 @@
    농장주 PC·모바일, 반석 모두 쓴다. 반석은 ?farm=ID 로 농장을 고른다. */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { loadSession, opsApi, setupApi, type SetupPartner, type Shipments } from "@/lib/api";
-import { todayISO } from "@/lib/format";
+import { todayISO, ageText } from "@/lib/format";
 import { pickFarm, opsFarms } from "@/lib/currentFarm";
 import { useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
@@ -307,7 +307,8 @@ function BirdTab({ token, farmId, data, partners, onSaved }: { token: string; fa
               {laying.map((x) => (
                 <button key={x.flock_id} type="button" role="radio" aria-checked={flockId === x.flock_id} onClick={() => setFlockId(x.flock_id)}>
                   <strong>{x.house}</strong>
-                  <small>{t("{n}주령", { n: x.age_weeks })} · {n0(x.birds)}{t("수")}</small>
+                  <small className="fk-no">{x.flock_code}</small>
+                  <small>{ageText(x.age_weeks, x.age_days)} · {n0(x.birds)}{t("수")}</small>
                 </button>
               ))}
             </div>

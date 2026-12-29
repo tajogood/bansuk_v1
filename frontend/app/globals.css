@@ -1398,3 +1398,6 @@ body.bs-on .bell-panel.is-float .bell-all { color: var(--bs-barn); border-color:
     display: none;
   }
 }
+
+/* 계군 고유번호 */
+.fk-no { font-variant-numeric: tabular-nums; white-space: nowrap; }

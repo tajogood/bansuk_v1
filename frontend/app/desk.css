@@ -186,3 +186,12 @@ html[data-theme="dark"] .dk-kind.k-serology { color: #f29bc0; }
   outline: 2px solid color-mix(in srgb, var(--bs-barn) 40%, transparent); outline-offset: 0; border-color: var(--bs-barn);
 }
 .dk input[readonly] { background: var(--bs-hover); }
+.dk-flock { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--bs-line); border-radius: 10px; font-size: 14px; }
+.dk-flock > span { color: var(--bs-ink-3); font-size: 13px; }
+.dk-flock b { font-size: 15px; }
+.dk-flock em { font-style: normal; color: var(--bs-ink-3); }
+.dk-flock label { margin-left: auto; font-size: 13px; }
+.nb-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.nb-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--bs-ink-2); }
+.dk-flock input[type="checkbox"] { width: auto; min-height: 0; margin: 0; }
+.dk-houses td:nth-child(1), .dk-houses td:nth-child(3) { white-space: nowrap; }

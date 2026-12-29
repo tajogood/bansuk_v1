@@ -35,7 +35,7 @@ export type Warning = { level: "error" | "warning"; code: string; message: strin
 
 export type HouseView = {
   house: { id: number; name: string; kind: string };
-  flock: { id: number; name: string | null; age_days: number; age_weeks: number } | null;
+  flock: { id: number; name: string | null; code?: string | null; age_days: number; age_weeks: number } | null;
   record: DailyRecord | null;
   previous: DailyRecord | null;
   expected_start_count: number | null;
@@ -82,6 +82,7 @@ export type FlockReport = {
   flock: {
     id: number;
     name: string | null;
+    code?: string | null;
     placed_on: string;
     placed_count: number;
     breed: string | null;
@@ -128,7 +129,7 @@ export type Dashboard = {
   date: string;
   houses: {
     house: { id: number; name: string; kind: string };
-    flock: { id: number; name: string | null; age_weeks: number; program: string | null } | null;
+    flock: { id: number; name: string | null; code?: string | null; age_weeks: number; age_days?: number; program: string | null } | null;
     daily: { date: string; lay_rate: number | null; mortality: number | null; feed_per_bird_g: number | null; water_l: number | null; bird_count: number | null }[];
     position: { age_days: number; lay_7d: number; past_median: number | null; past_n: number; better_than_pct: number | null } | null;
   }[];
@@ -195,6 +196,8 @@ export type FarmConfigIn = {
 };
 
 export type AdminFarm = {
+  /** 약칭: 계군번호 앞에 붙는다 */
+  code?: string | null;
   id: number;
   name: string;
   region: string | null;
@@ -315,7 +318,7 @@ export type NecropsyCase = {
   needs_diagnosis?: boolean;
   farm: { id: number; name: string; region: string | null } | null;
   house: { id: number; name: string } | null;
-  flock: { id: number; placed_on: string; age_days: number } | null;
+  flock: { id: number; code?: string | null; placed_on: string; age_days: number } | null;
   reported_at: string | null;
   dead_count: number | null;
   onset: string | null;
@@ -343,9 +346,11 @@ export type NotificationItem = {
 };
 
 // ---------- 계군 관리 ----------
-export type FlockLoc = { id: number; house_id: number; house: string; kind: string; from: string; to: string | null; start_count: number | null };
+export type FlockLoc = { id: number; house_id: number; house: string; kind: string; from: string; to: string | null; start_count: number | null; code?: string | null };
 export type ManagedFlock = {
   id: number;
+  /** 계군 고유번호 (농장-입추일-동+B/L) */
+  code?: string | null;
   name: string | null;
   placed_on: string;
   placed_count: number;
@@ -443,7 +448,7 @@ export type DiffRow = {
   type: "added" | "removed" | "moved" | "replaced" | "route" | "changed"; age_days: number; vaccine: string; from_age?: number; from?: string | null; to?: string | null;
   fields?: string[]; before?: Record<string, unknown>; after?: Record<string, unknown>;
 };
-export type AdviceFlock = { id: number; name: string | null; placed_on: string; placed_count: number; status: string; hatchery: string | null; age_days: number; house: string | null; house_kind: string | null };
+export type AdviceFlock = { id: number; name: string | null; code?: string | null; placed_on: string; placed_count: number; status: string; hatchery: string | null; age_days: number; house: string | null; house_kind: string | null };
 export type Advice = {
   context: { as_of: string; today: string; current_age: number | null; farm: { id: number; name: string; region: string | null } | null; flock: AdviceFlock | null; program: { id: number; name: string; version: number; label: string; farm_id: number | null } | null };
   items: AdviceItem[];
@@ -495,7 +500,7 @@ export type ScheduleRow = {
 };
 export type VaccinationRow = { id: number; date: string; vaccine: { id: number; name: string; kind: string } | null; route: string | null; birds: number | null; lot: string | null; program_item_id: number | null; performed_by: string | null; house: string | null; note: string | null };
 export type FlockVaccination = {
-  flock: { id: number; name: string | null; placed_on: string; placed_count: number; status: string; age_days: number; farm: { id: number; name: string } | null; closed_on: string | null };
+  flock: { id: number; name: string | null; code?: string | null; placed_on: string; placed_count: number; status: string; age_days: number; farm: { id: number; name: string } | null; closed_on: string | null };
   current: { program_id: number | null; label: string | null; from: string } | null;
   history: { id: number; program_id: number | null; label: string | null; from: string; to: string | null; reason: string | null; set_by: string | null }[];
   schedule: ScheduleRow[];
@@ -505,7 +510,7 @@ export type FlockVaccination = {
 export type DueRow = ScheduleRow & { flock_id: number; farm: { id: number; name: string }; house: string | null; placed_on: string };
 export type PlanTarget = {
   farm: { id: number; name: string };
-  flocks: { id: number; name: string | null; house: string | null; house_kind?: string | null; status?: string; placed_on: string; age_days: number; program: string | null }[];
+  flocks: { id: number; name: string | null; code?: string | null; house: string | null; house_kind?: string | null; status?: string; placed_on: string; age_days: number; program: string | null }[];
 };
 
 // ---------- 질병 검사 결과 ----------
@@ -517,7 +522,7 @@ export type LabSampleRow = {
   house?: string | null;
 };
 export type LabHouseRow = { label: string; house_id?: number | null; placed_on: string | null; age_days: number | null };
-export type LabForm = "elisa" | "gel" | "qpcr" | "sero_table" | "other";
+export type LabForm = "elisa" | "gel" | "qpcr" | "sero_table" | "other" | "culture";
 export type ElisaSpec = { cutoff_sp: number | null; cutoff_titer: number | null; op: ">" | ">="; ranges: (number | null)[][] };
 /** 겔 사진 위 레인 이름·밴드 크기 표시 (사진 크기에 대한 비율 0~1) */
 export type LabImageMarks = { lanes: { label: string; x: number }[]; bands: { label: string; y: number }[] };
@@ -575,6 +580,8 @@ export type LabBrief = {
   house_id: number | null;
   house: string;
   flock_id: number | null;
+  /** 계군 고유번호 (계사가 여럿이면 ', '로 이음) */
+  flock_code?: string | null;
   case_id: number | null;
   sampled_on: string | null;
   requested_on?: string | null;
@@ -601,6 +608,8 @@ export type LabDetail = LabBrief & {
   source: string;
   can_edit: boolean;
   can_issue?: boolean;
+  /** 소견 쓰기·발행본 바로 고치기 (대표·운영팀장·수의사) */
+  can_opinion?: boolean;
   is_staff?: boolean;
   client_info?: LabClientRow | null;
   order?: { id: number; order_no: string | null; received_on: string | null; species: string | null; samples: { kind: string; count: number | null }[]; note: string | null } | null;
@@ -663,9 +672,16 @@ export type LabPreviewItem = {
 };
 export type LabPreview = { token: string; items: LabPreviewItem[]; errors: { file: string; error: string }[]; farms: { id: number; name: string; houses: { id: number; name: string }[] }[] };
 export type TiterPoint = { submission_id: number; sampled_on: string | null; age_days: number | null; group_label: string | null; layer?: string | null; position?: "front" | "back" | null; mean: number | null; n: number; counts: number[] };
+/** 계사 단면의 칸: 층(null 층 구분 없음) × 앞·뒤 */
+export type SpreadCell = { level: number | null; position: "front" | "back" | null; mean: number; n: number };
 export type SpreadDate = { sampled_on: string; age_days: number | null; all: number | null; front: number | null; back: number | null; n_front: number; n_back: number; gap: number | null;
+  cells: SpreadCell[]; diag: { from_level: number; to_level: number; near: number; far: number; gap: number } | null; counts: number[]; n: number; submission_id: number | null;
   layers: { layer: string; front: number | null; back: number | null; all: number | null }[] };
-export type SpreadAntigen = { antigen: string; dates: SpreadDate[]; notes: { level: "warn" | "info"; sampled_on: string; kind: string; text: string }[] };
+export type SpreadAntigen = { antigen: string; dates: SpreadDate[]; notes: { level: "warn" | "info"; sampled_on: string; kind: string; text: string }[];
+  reach?: { diag: boolean; near_on: string; near_age: number | null; far_on: string | null; far_age: number | null; days: number | null } | null };
+export type LabTestLine = { key: string; kind: LabKind; target: string; points: { submission_id: number; report_no: string | null; sampled_on: string | null; age_days: number | null; n: number; positive: number; suspect: number; ct: number | null }[] };
+/** 한 계군의 누적 검사 */
+export type FlockHistoryData = { codes: string[]; placed_on: string | null; n: number; wrong_date: number; series: TiterSeries[]; spread: SpreadAntigen[]; tests: LabTestLine[] };
 export type TiterSeries = { antigen: string; points: TiterPoint[] };
 /** 혈청 패턴의 검사 하나 (성적서 × 항원, 층·앞뒤 줄을 합친 분포) */
 export type SeroTest = {
@@ -812,7 +828,7 @@ export type DueState = "late" | "today" | "upcoming" | "none" | "ready" | "done"
 export type LabOrderTest = { id: number; kind: LabKind; target: string | null; report_no: string | null; status: LabStatus; due_on: string | null; has_rows: boolean };
 export type LabFarmHouse = {
   id: number; name: string; kind: string; focus: boolean;
-  flock: { id: number; name: string | null; placed_on: string; age_days: number; breed: string | null; placed_count: number; status: string;
+  flock: { id: number; name: string | null; code?: string | null; placed_on: string; age_days: number; breed: string | null; placed_count: number; status: string;
     last_vaccination: { name: string; date: string; age_days: number } | null } | null;
 };
 export type LabFarmInfo = {
@@ -822,7 +838,7 @@ export type LabFarmInfo = {
   last_tested?: string | null; open_tests?: number;
 };
 export type LabOrderRow = {
-  id: number; order_no: string | null; origin: LabOrigin; farm_id: number | null; farm: string | null; house_id: number | null; house: string | null;
+  id: number; order_no: string | null; origin: LabOrigin; farm_id: number | null; farm: string | null; house_id: number | null; house: string | null; flock_code?: string | null;
   client_id: number | null; client: string | null; project_id: number | null; project: string | null; species: string | null;
   received_on: string; sampled_on: string | null; age_days: number | null; samples: { kind: string; count: number | null }[]; samples_text: string;
   note: string | null; requested_by: string | null; due_on: string | null; due_manual: boolean;
@@ -852,7 +868,9 @@ export type LabOrderIn = {
   species: string | null; received_on: string | null; sampled_on: string | null; age_days: number | null; placed_on: string | null;
   samples: { kind: string; count: number | null }[]; note: string | null; due_on: string | null;
   tests: { kind: LabKind; target: string; method?: string | null; disease?: string | null }[];
+  no_flock?: boolean;
 };
+export type LabNumbering = { prefix: string; pcr: string; serology: string; culture: string; other: string };
 
 // ---------- 소견 엔진 ----------
 export type OeKind = { cases: number; report: number; file: number; with_features: number; years: Record<string, number>; antigens: Record<string, number> };

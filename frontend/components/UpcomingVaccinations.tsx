@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ageOf } from "@/lib/format";
 import { farmVaccinationApi, type UpcomingVaccination } from "@/lib/api";
 import { locale, useLang, useT } from "@/lib/i18n";
 
@@ -39,7 +40,7 @@ export default function UpcomingVaccinations({ token, farmId }: { token: string;
               <span className="vx-when">{when(x)}</span>
               <span className="vx-what">
                 <strong>{x.house ?? ""} · {x.vaccine?.name ?? ""}</strong>
-                <small>{fmt.format(new Date(`${x.planned}T00:00:00`))} · {t("{n}일령", { n: x.age_days })}</small>
+                <small>{fmt.format(new Date(`${x.planned}T00:00:00`))} · {ageOf(x.age_days)}</small>
               </span>
             </a>
           </li>

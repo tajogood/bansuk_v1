@@ -12,6 +12,8 @@ function save(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
+const SVG_PROPS = ["fill", "fill-opacity", "stroke", "stroke-width", "stroke-opacity", "stroke-dasharray", "stroke-linecap", "stroke-linejoin", "font-size", "font-weight", "opacity"];
+
 export async function downloadReport(el: HTMLElement, base: string, fmt: "pdf" | "jpg"): Promise<void> {
   const { toCanvas } = await import("html-to-image");
   // 화면 테마와 상관없이 흰 바탕 인쇄용 모양으로 (어두운 테마면 잠깐 밝게 바꿔 뜬다)
@@ -21,6 +23,13 @@ export async function downloadReport(el: HTMLElement, base: string, fmt: "pdf" |
   delete html.dataset.theme;
   delete html.dataset.palette;
   el.classList.add("lr-capturing");
+  // 그림(svg) 안쪽 색은 CSS로 칠해서 그대로 뜨면 검게 나온다: 계산된 색을 잠깐 직접 적어 둔다
+  const svgKeep: [SVGElement, string | null][] = [];
+  el.querySelectorAll<SVGElement>("svg *").forEach((n) => {
+    const cs = getComputedStyle(n);
+    svgKeep.push([n, n.getAttribute("style")]);
+    for (const p of SVG_PROPS) n.style.setProperty(p, cs.getPropertyValue(p));
+  });
   let canvas: HTMLCanvasElement;
   try {
     canvas = await toCanvas(el, {
@@ -30,6 +39,7 @@ export async function downloadReport(el: HTMLElement, base: string, fmt: "pdf" |
       filter: (n) => !(n instanceof HTMLElement && n.classList.contains("lr-noprint")),
     });
   } finally {
+    svgKeep.forEach(([n, v]) => (v === null ? n.removeAttribute("style") : n.setAttribute("style", v)));
     el.classList.remove("lr-capturing");
     if (theme) html.dataset.theme = theme;
     if (palette) html.dataset.palette = palette;

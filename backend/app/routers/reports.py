@@ -51,6 +51,7 @@ def list_flocks(farm_id: int, user: User = Depends(current_user), db: Session = 
             {
                 "id": f.id,
                 "name": f.name,
+                "code": f.code,
                 "placed_on": f.placed_on.isoformat(),
                 "status": f.status,
                 "program": f.program_name,

@@ -21,6 +21,7 @@ import re
 from typing import Any
 
 from ..lab_catalog import ANTIGEN_ALIASES, RESULTS
+from ..lab_kind import guess as guess_kind
 from .houses import sample_house, split_houses
 
 LABELS = {
@@ -372,7 +373,9 @@ def parse_sheet(g: Grid, sheet: str, images: list[dict]) -> dict | None:
             warnings.append("no_table")
         if form == "gel" and re.search(r"real\s*-?\s*time|q\s*-?\s*pcr", f"{out.get('method') or ''} {title or ''}", re.I):
             form = "qpcr"  # 실시간 PCR (결과 칸에 Ct 값)
-        out["kind"] = "pcr" if form in ("gel", "qpcr") else "other"
+        out["kind"] = "pcr" if form in ("gel", "qpcr") else guess_kind(title, out.get("target"), out.get("method"), out.get("report_no")) or "other"
+        if out["kind"] == "culture":
+            form = "culture"
         out["elisa"] = None
 
     out["form"] = form

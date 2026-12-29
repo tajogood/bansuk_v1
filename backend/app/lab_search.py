@@ -14,7 +14,7 @@ from sqlalchemy import exists, or_, select
 from sqlalchemy.orm import Session
 
 from .lab_catalog import ANTIGENS, DISEASE_LABELS
-from .models import Farm, House, LabClient, LabOrder, LabProject, LabSample, LabSubmission, SeroResult
+from .models import Farm, FlockLocation, House, LabClient, LabOrder, LabProject, LabSample, LabSubmission, SeroResult
 
 
 def _like(w: str) -> str:
@@ -52,6 +52,8 @@ def word_filter(db: Session, w: str, field: str):
                   S.client_id.in_(select(LabClient.id).where(_ilike(LabClient.name, pat))),
                   S.project_id.in_(select(LabProject.id).where(_ilike(LabProject.name, pat)))]
     if field in ("all", "no"):
+        # 계군번호: 산란동 번호로 찾아도 육성 때 검사까지 (같은 계군)
+        conds += [_ilike(S.flock_code, pat), S.flock_id.in_(select(FlockLocation.flock_id).where(_ilike(FlockLocation.code, pat)))]
         conds += [_ilike(S.report_no, pat), S.order_id.in_(select(LabOrder.id).where(_ilike(LabOrder.order_no, pat)))]
     return or_(*conds)
 

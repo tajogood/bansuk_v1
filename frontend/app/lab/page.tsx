@@ -1,22 +1,22 @@
 "use client";
 import dynamic from "next/dynamic";
+import { ageOf } from "@/lib/format";
 import { go } from "@/lib/base";
 
 import { Tip } from "@/components/help/Help";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LangToggle from "@/components/LangToggle";
 import NotificationBell from "@/components/NotificationBell";
-import TiterChart from "@/components/TiterChart";
 import type { Pending } from "@/components/lab/ImageManager";
 import ReportSheet from "@/components/lab/ReportSheet";
-import SpreadPanel from "@/components/lab/SpreadPanel";
+import FlockHistory from "@/components/lab/FlockHistory";
 import { downloadReport } from "@/components/lab/download";
-import { casesApi, flocksApi, labApi, labDeskApi, loadSession } from "@/lib/api";
+import { casesApi, labApi, labDeskApi, loadSession } from "@/lib/api";
 import { DISEASES, label } from "@/lib/cases";
 import { k, tr, useLang, useT } from "@/lib/i18n";
 import { ANTIGENS, DEFAULT_ELISA, FORMS, LAB_KINDS, MAX_GROUP, antigenName, autoTitle, countsOf, formName, isGenericTitle, kindName, meanOf, opinionFor } from "@/lib/lab";
 import { ORIGIN_SHORT, STATUS, md } from "@/lib/labdesk";
-import type { LabBrief, LabDetail, LabForm, LabImageItem, LabIn, LabSampleRow, SeroRow, Session, TiterSeries } from "@/lib/types";
+import type { LabBrief, LabDetail, LabForm, LabImageItem, LabIn, LabSampleRow, SeroRow, Session } from "@/lib/types";
 import "../cases.css";
 import "../lab.css";
 import NeedLogin from "@/components/NeedLogin";
@@ -160,9 +160,8 @@ function LabList({ session, isBansuk, isStaff }: { session: Session; isBansuk: b
     return { client_id: Number(q.get("client")) || undefined, project_id: Number(q.get("project")) || undefined };
   });
   const [items, setItems] = useState<LabBrief[] | null>(null);
-  const [houses, setHouses] = useState<{ id: number; name: string }[]>([]);
-  const [houseId, setHouseId] = useState<number | "">("");
-  const [titers, setTiters] = useState<TiterSeries[] | null>(null);
+  const [flocks, setFlocks] = useState<{ code: string; n: number; sero: number; last: string | null }[]>([]);
+  const [flock, setFlock] = useState<string>(() => new URLSearchParams(window.location.search).get("flock") ?? "");
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
@@ -187,20 +186,13 @@ function LabList({ session, isBansuk, isStaff }: { session: Session; isBansuk: b
   useEffect(() => load(), [load, lang]);
 
   useEffect(() => {
-    setHouses([]);
-    setHouseId("");
-    setTiters(null);
+    setFlocks([]);
     if (!farmId) return;
-    (isStaff ? labDeskApi.farm(session.token, farmId) : flocksApi.board(session.token, farmId))
-      .then((b) => {
-        setHouses(b.houses.map((h) => ({ id: h.id, name: h.name })));
-      })
-      .catch(() => {});
-  }, [session, farmId, isStaff]);
-  useEffect(() => {
-    if (!farmId || !houseId) return setTiters(null);
-    labApi.titers(session.token, farmId, houseId).then((r) => setTiters(r.series)).catch((e) => setError(e.message));
-  }, [session, farmId, houseId, lang]);
+    labApi.flocks(session.token, farmId).then((r) => {
+      setFlocks(r.items);
+      setFlock((f) => (r.items.some((x) => x.code === f) ? f : ""));
+    }).catch(() => {});
+  }, [session, farmId]);
 
   const drafts = items?.filter((i) => i.status !== "issued").length ?? 0;
 
@@ -268,26 +260,21 @@ function LabList({ session, isBansuk, isStaff }: { session: Session; isBansuk: b
         )}
       </div>
 
-      {farmId !== "" && houses.length > 0 && (
+      {farmId !== "" && flocks.length > 0 && (
         <section className="cs-sec lb-trend">
           <div className="cs-sec-head">
-            <h2>{t("항체가 추이")}<Tip term="titre_group" /></h2>
-            <select value={houseId} onChange={(e) => setHouseId(Number(e.target.value) || "")} aria-label={t("계사")}>
-              <option value="">{t("계사 고르기")}</option>
-              {houses.map((h) => (
-                <option key={h.id} value={h.id}>{h.name}</option>
+            <h2>{t("계군별 누적 추이")}<Tip term="titre_group" /></h2>
+            <select value={flock} onChange={(e) => setFlock(e.target.value)} aria-label={t("계군번호")}>
+              <option value="">{t("계군 고르기")}</option>
+              {flocks.map((f) => (
+                <option key={f.code} value={f.code}>{f.code} · {t("검사 {n}건", { n: f.n })}{f.last ? ` · ${t("최근 {d}", { d: f.last.slice(2).replaceAll("-", ".") })}` : ""}</option>
               ))}
             </select>
           </div>
-          {houseId === "" ? (
-            <p className="cs-muted">{t("계사를 고르면 항원별 평균 역가군 변화를 보여 줍니다.")}</p>
-          ) : titers === null ? (
-            <p className="cs-muted">{t("불러오는 중")}</p>
+          {flock === "" ? (
+            <p className="cs-muted">{t("계군을 고르면 같은 검사를 날짜 순으로 이어서 보여 줍니다. 역가군 흐름과 계사 앞·뒤, 층별 차이가 함께 나옵니다.")}</p>
           ) : (
-            <>
-              <TiterChart series={titers} />
-              {farmId && houseId ? <SpreadPanel token={session.token} farmId={farmId} houseId={houseId} /> : null}
-            </>
+            <FlockHistory token={session.token} farmId={farmId} code={flock} />
           )}
         </section>
       )}
@@ -320,7 +307,7 @@ function LabList({ session, isBansuk, isStaff }: { session: Session; isBansuk: b
                       <Hl words={words} text={[
                         // 자동 제목에 이미 농장·계사·일령이 있으면 아래 줄에서는 빼고, 혈청은 항원을 보여 준다
                         w.auto ? "" : session.farms.length > 1 || r.client || words.length ? r.farm || r.farm_label || r.client : "",
-                        w.auto ? "" : r.house_label || r.house, w.auto || r.age_days === null ? "" : t("{d}일령", { d: r.age_days }),
+                        w.auto ? "" : r.house_label || r.house, w.auto || r.age_days === null ? "" : ageOf(r.age_days), r.flock_code ?? "",
                         r.kind === "serology" && r.antigens.length ? r.antigens.map(antigenName).join(", ") : "",
                         r.form ? formName(r.form) : kindName(r.kind), r.report_no,
                         r.project ? `${t("과제")}: ${r.project}` : "", isStaff && r.origin && r.origin !== "managed" ? t(ORIGIN_SHORT[r.origin]) : "",
@@ -350,12 +337,12 @@ function Flow({ d }: { d: LabDetail }) {
     { k: t("결과 입력"), who: t("연구원") },
     { k: t("입력 완료"), who: t("연구원") },
     { k: t("소견 작성"), who: t("운영부장·수의사") },
-    { k: t("발행"), who: t("대표·운영부장") },
+    { k: t("발행"), who: t("연구원·운영부장·대표") },
   ];
   const next = d.status === "issued" ? null
-    : at <= 1 ? (d.can_issue ? t("연구원이 결과를 넣고 '입력 완료'를 누르면 소견을 씁니다. 지금 써도 됩니다.") : t("결과를 넣고 '입력 완료'를 누르면 운영부장·수의사가 소견을 쓰고 발행합니다."))
-    : at === 2 ? (d.can_issue ? t("결과가 들어왔습니다. 아래 '검사소견'에서 가이드를 보고 소견을 쓰세요.") : t("입력을 마쳤습니다. 운영부장·수의사가 소견을 쓰고 발행합니다."))
-    : (d.can_issue ? t("소견이 있습니다. 확인하고 발행하세요.") : t("소견까지 쓰였습니다. 발행을 기다립니다."));
+    : at <= 1 ? (d.can_opinion ? t("연구원이 결과를 넣고 '입력 완료'를 누르면 소견을 씁니다. 지금 써도 됩니다.") : t("결과를 넣고 '입력 완료'를 누르면 운영부장·수의사가 소견을 씁니다. 급하면 바로 발행해도 됩니다."))
+    : at === 2 ? (d.can_opinion ? t("결과가 들어왔습니다. 아래 '검사소견'에서 가이드를 보고 소견을 쓰세요.") : t("입력을 마쳤습니다. 운영부장·수의사의 소견을 기다리거나 바로 발행할 수 있습니다."))
+    : t("소견이 있습니다. 확인하고 발행하세요.");
   return (
     <div className="lf lr-noprint">
       <ol className="lf-steps">
@@ -369,7 +356,7 @@ function Flow({ d }: { d: LabDetail }) {
       {next && (
         <p className="lf-next">
           {next}
-          {d.can_issue && at >= 1 && d.status !== "issued" && <a href="#opinion">{t("소견 쓰러 가기")}</a>}
+          {d.can_opinion && at >= 1 && d.status !== "issued" && <a href="#opinion">{t("소견 쓰러 가기")}</a>}
         </p>
       )}
     </div>
@@ -414,7 +401,7 @@ function LabView({ session, id }: { session: Session; id: number }) {
   };
   if (error && !d) return <div className="cs-body"><p className="warn warn-error">{error}</p></div>;
   if (!d) return <div className="cs-body"><p className="cs-muted">{t("불러오는 중")}</p></div>;
-  const writer = d.can_issue && d.status !== "requested"; // 소견은 발행하는 사람이 성적서 화면에서 바로 쓴다
+  const writer = d.can_opinion && d.status !== "requested"; // 소견은 발행하는 사람이 성적서 화면에서 바로 쓴다
   return (
     <div className="cs-body lb-body lr-body">
       <div className="lr-topbar">
@@ -441,11 +428,11 @@ function LabView({ session, id }: { session: Session; id: number }) {
 
       {d.epi && <EpiPanel token={session.token} d={d} onSaved={setD} />}
 
-      {d.kind === "serology" && d.house_id && d.farm_id && (
-        <section className="cs-sec lr-spread">
-          <h2>{t("이 계사의 항체가 흐름 (앞·뒤)")}</h2>
-          <SpreadPanel token={session.token} farmId={d.farm_id} houseId={d.house_id} highlight={d.sampled_on} />
-          <p className="cs-muted lb-note">{t("같은 계사의 다른 채혈 결과와 이어서 봅니다. 앞·뒤를 나눠 채혈한 결과가 있어야 앞·뒤 선이 나옵니다.")}</p>
+      {d.farm_id && d.flock_code && d.status !== "requested" && (
+        <section className="cs-sec lr-noprint">
+          <h2>{t("이 계군의 누적 검사")}</h2>
+          <FlockHistory token={session.token} farmId={d.farm_id} code={d.flock_code} kind={d.kind === "serology" && !d.sero.length ? undefined : d.kind} target={d.target}
+            highlight={d.sampled_on} antigens={d.antigens} />
         </section>
       )}
 
@@ -469,7 +456,7 @@ function LabView({ session, id }: { session: Session; id: number }) {
         <div className="cs-actions lb-actions lr-noprint">
           {d.status !== "issued" ? (
             <>
-              {d.can_issue && !d.order_id && (
+              {d.can_opinion && !d.order_id && (
                 <button type="button" className="cs-danger" disabled={busy} onClick={async () => {
                   if (!window.confirm(tr("이 검사 결과를 지울까요?"))) return;
                   await labApi.remove(session.token, d.id).then(() => go("/lab/")).catch((e) => setError(e.message));
@@ -479,7 +466,7 @@ function LabView({ session, id }: { session: Session; id: number }) {
               )}
               {d.can_edit && d.status !== "ready" && <a className="lb-btn" href={withO(`/lab/?edit=${d.id}`)}>{d.status === "requested" ? t("결과 입력") : t("고치기")}</a>}
               {d.status === "draft" && (
-                <button type="button" className={d.can_issue ? "lb-btn" : "cs-primary"} disabled={busy} onClick={() => act(() => labApi.complete(session.token, d.id))}>
+                <button type="button" className="lb-btn" disabled={busy} onClick={() => act(() => labApi.complete(session.token, d.id))}>
                   {t("입력 완료")}
                 </button>
               )}
@@ -489,10 +476,15 @@ function LabView({ session, id }: { session: Session; id: number }) {
                 </button>
               )}
               {d.can_issue && (d.status === "draft" || d.status === "ready") && (
-                <button type="button" className="cs-primary" disabled={busy} onClick={() => act(async () => {
+                <button type="button" className="cs-primary" disabled={busy} onClick={() => {
+                  // 빠진 것이 있으면 한 번 묻는다 (연구원이 소견 없이 바로 발행하는 경우도 있다)
+                  const miss = [d.farm_id && !d.flock_code ? tr("계군번호") : "", !d.can_opinion && !(d.opinion || "").trim() ? tr("검사소견") : ""].filter(Boolean);
+                  if (miss.length && !window.confirm(tr("{m} 없이 발행할까요?", { m: miss.join(", ") }))) return;
+                  act(async () => {
                   if (saveOpinion.current) await saveOpinion.current(); // 쓰던 소견을 먼저 저장
                   return labApi.issue(session.token, d.id);
-                })}>
+                  });
+                }}>
                   {d.farm_id ? t("발행하고 농장에 알리기") : t("발행")}
                 </button>
               )}
@@ -502,12 +494,12 @@ function LabView({ session, id }: { session: Session; id: number }) {
               <button type="button" disabled={busy} onClick={() => act(() => labApi.unissue(session.token, d.id))}>
                 {t("발행 취소")}
               </button>
-              <a className="lb-btn" href={withO(`/lab/?edit=${d.id}`)}>{t("고치기")}</a>
+              {d.can_edit && <a className="lb-btn" href={withO(`/lab/?edit=${d.id}`)}>{t("고치기")}</a>}
             </>
           ) : null}
         </div>
       )}
-      {d.can_issue && d.status === "issued" && d.farm_id && <p className="cs-muted lb-note lr-noprint">{t("발행한 결과를 고치면 농장에 '수정됨' 알림이 갑니다.")}</p>}
+      {d.can_edit && d.status === "issued" && d.farm_id && <p className="cs-muted lb-note lr-noprint">{t("발행한 결과를 고치면 농장에 '수정됨' 알림이 갑니다.")}</p>}
     </div>
   );
 }
@@ -525,6 +517,7 @@ const FORM_DEFAULTS: Record<LabForm, Partial<LabIn>> = {
   qpcr: { kind: "pcr", method: "Real time PCR" },
   elisa: { kind: "serology", method: "ELISA" },
   sero_table: { kind: "serology", method: "HI" },
+  culture: { kind: "culture", method: "배양·동정" },
   other: { kind: "other", method: null },
 };
 
@@ -627,7 +620,7 @@ function LabEdit({ session, id, caseId, farmId }: { session: Session; id: number
           }
           setWho({ client: d.client || null, fromOrder: !!d.order_id, status: d.status });
           // 접수한 검사는 분야에 맞는 양식으로 시작 (혈청 → 항원별 분포, 그 밖 → 시료별 판정)
-          const firstForm = d.form ?? (d.kind === "serology" ? (/elisa/i.test(d.target ?? "") ? "elisa" : "sero_table") : d.kind === "pcr" && /real|q-?pcr|ct/i.test(d.method ?? "") ? "qpcr" : d.kind === "pcr" ? "gel" : "other");
+          const firstForm = d.form ?? (d.kind === "serology" ? (/elisa/i.test(d.target ?? "") ? "elisa" : "sero_table") : d.kind === "pcr" && /real|q-?pcr|ct/i.test(d.method ?? "") ? "qpcr" : d.kind === "pcr" ? "gel" : d.kind === "culture" ? "culture" : "other");
           const fresh = d.status === "requested" && !d.samples.length && !d.sero.length;
           setB({
             kind: d.kind, form: firstForm, farm_id: d.farm_id, client_id: d.client_id ?? null, project_id: d.project_id ?? null, house_id: d.house_id, case_id: d.case_id,
@@ -656,6 +649,22 @@ function LabEdit({ session, id, caseId, farmId }: { session: Session; id: number
     if (!b?.farm_id) return setHouses([]);
     labDeskApi.farm(session.token, b.farm_id).then((r) => setHouses(r.houses.map((h) => ({ id: h.id, name: h.name })))).catch(() => setHouses([]));
   }, [session, b?.farm_id]);
+
+  // 저장하면 붙을 접수번호·계군번호를 미리 보여 준다
+  const [nextNo, setNextNo] = useState<string | null>(null);
+  const [flockCode, setFlockCode] = useState<string | null>(null);
+  useEffect(() => {
+    if (!b || b.report_no) return;
+    labApi.nextNo(session.token, b.kind, b.requested_on).then((r) => setNextNo(r.report_no)).catch(() => {});
+  }, [session, b?.kind, b?.requested_on, b?.report_no]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!b?.farm_id || (b.house_rows?.length ?? 0) > 1) return setFlockCode(null);
+    const h = setTimeout(() => {
+      labDeskApi.flockCode(session.token, { farm_id: b.farm_id!, house_id: b.house_id, label: b.house_label, day: b.sampled_on ?? b.requested_on, placed_on: b.placed_on, age: b.age_days })
+        .then((r) => setFlockCode(r.flock_code)).catch(() => {});
+    }, 250);
+    return () => clearTimeout(h);
+  }, [session, b?.farm_id, b?.house_id, b?.house_label, b?.sampled_on, b?.requested_on, b?.placed_on, b?.age_days]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const set = (p: Partial<LabIn>) => setB((x) => (x ? { ...x, ...p } : x));
   const setForm = (f: LabForm) => {
@@ -740,8 +749,15 @@ function LabEdit({ session, id, caseId, farmId }: { session: Session; id: number
           </label>
           <label>
             {t("접수번호")}
-            <input value={b.report_no ?? ""} placeholder="BS26-PCR-0045" onChange={(e) => set({ report_no: e.target.value || null })} />
+            <input value={b.report_no ?? ""} placeholder={nextNo ?? ""} onChange={(e) => set({ report_no: e.target.value || null })} />
+            {!b.report_no && nextNo && <small className="lb-hint">{t("비워 두면 {n}으로 자동으로 붙습니다", { n: nextNo })}</small>}
           </label>
+          {b.farm_id && (b.house_rows?.length ?? 0) < 2 && (
+            <label>
+              {t("계군번호 (자동)")}
+              <input readOnly value={flockCode ?? ""} placeholder={t("계사와 입추일(또는 일령)을 넣으면 붙습니다")} />
+            </label>
+          )}
           <label>
             {t("발행일자 (비우면 발행할 때)")}
             <input type="date" value={b.issued_on ?? ""} onChange={(e) => set({ issued_on: e.target.value || null })} />
@@ -902,7 +918,7 @@ function LabEdit({ session, id, caseId, farmId }: { session: Session; id: number
           </button>
         )}
       </div>
-      <p className="cs-muted lb-note">{t("'입력 완료'를 누르면 대표·운영팀장에게 발행 결정 알림이 갑니다. 발행하기 전에는 농장·의뢰처에 보이지 않습니다.")}</p>
+      <p className="cs-muted lb-note">{t("'입력 완료'를 누르면 대표·운영팀장에게 알림이 갑니다. 바로 발행하려면 저장한 뒤 성적서 화면에서 '발행'을 누르세요. 발행하기 전에는 농장·의뢰처에 보이지 않습니다.")}</p>
     </form>
   );
 }

@@ -65,6 +65,7 @@ def _stats(recs: list[DailyRecord], flocks: dict[int, Flock], breed: str) -> dic
         "eggw_dev": round(eggw_dev / eggw_w, 1) if eggw_w else None,
         "crack": round(crack / crack_tot * 100, 2) if crack_tot else None,
         "age_weeks": round(age_w / lay_birds) if lay_birds else None,
+        "age_days": round(age_w / lay_birds * 7) if lay_birds else None,
         "birds": round(birds / days),
     }
 

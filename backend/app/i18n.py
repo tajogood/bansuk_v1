@@ -67,6 +67,10 @@ EXACT: dict[str, str] = {
     "영역 좌표가 올바르지 않습니다": "Region coordinates are not valid", "모르는 질병입니다": "Unknown disease",
     "장기 영역을 하나 이상 그리거나, 질병 또는 '이상 없음'을 골라 주세요": "Draw at least one organ region, or choose a disease or 'No abnormal findings'",
     "확인하지 않은 자동 표시가 남아 있습니다. 확인하거나 지워 주세요": "Some automatic suggestions are not checked yet. Confirm or delete them",
+    # 계군번호·접수번호
+    "계군번호를 만들 수 없습니다. 입추일이나 일령을 적어 주세요 (사료·환경 시료면 '계군 없는 시료'를 고르세요)": "Cannot make a flock number. Enter the placement date or age (for feed or environment samples choose 'Sample without a flock')",
+    "계군번호에 들어갈 계사를 고르거나 적어 주세요 (사료·환경 시료면 '계군 없는 시료'를 고르세요)": "Choose or enter the house for the flock number (for feed or environment samples choose 'Sample without a flock')",
+    "분야마다 다른 글자를 써 주세요": "Use a different code for each field", "같은 약칭을 쓰는 농장이 있습니다": "Another farm already uses this short name",
     "아직 장기 인식 모델이 없습니다": "There is no organ recognition model yet",
     "태깅을 마친 사진이 아직 없습니다": "No photos have finished tagging yet",
     "부검 건 사진은 부검 화면에서 지워 주세요": "Delete necropsy case photos from the case screen",

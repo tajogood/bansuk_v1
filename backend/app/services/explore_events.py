@@ -190,8 +190,8 @@ def run_events(db: Session, q: dict, allowed_farm_ids: set[int] | None) -> dict:
                 continue
             h = houses.get(house_id)
             gk = f"f{fl.id}"
-            lab = f"{fl.placed_on:%y.%m.%d} 입추" + (f" ({h.name})" if h else "")
-            if not one_farm and f:
+            lab = fl.code or f"{fl.placed_on:%y.%m.%d} 입추" + (f" ({h.name})" if h else "")
+            if not one_farm and f and not fl.code:
                 lab = f"{f.name} {lab}"
         elif group == "region":
             reg = (f.region or "").split()[0] if f and f.region else "기타"

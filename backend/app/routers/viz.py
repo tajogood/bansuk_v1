@@ -205,7 +205,7 @@ def houses(scope: str = "all", user: User = Depends(current_user), db: Session =
             bs = bw_vs_std(hid, b) if stage != "laying" else None
             out.append({
                 "group_id": f.group_id or -f.id, "group": groups.get(f.group_id) or f.name, "farm_id": f.id, "farm": f.name,
-                "house_id": hid, "house": h["house"], "kind": h["kind"], "age_weeks": h.get("age_weeks"), "birds": birds,
+                "house_id": hid, "house": h["house"], "kind": h["kind"], "age_weeks": h.get("age_weeks"), "age_days": h.get("age_days"), "flock_code": h.get("flock_code"), "birds": birds,
                 "lay7": l7 if h["kind"] == "laying" else None, "lay_prev": lp if h["kind"] == "laying" else None,
                 "lay_change": round(l7 - lp, 1) if l7 is not None and lp is not None and h["kind"] == "laying" else None,
                 "mort7": mort7.get(hid, 0), "mort_rate7": round(mort7.get(hid, 0) / birds * 100, 2) if birds else None,

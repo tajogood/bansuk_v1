@@ -54,6 +54,7 @@ from ..security import (
     require_farm,
     set_scope,
 )
+from ..services import lab_history, labno
 from ..services.flocks import age_days, flock_location_at
 from ..storage import check_lab_sig, save_lab_file, save_lab_image, signed_lab_url, storage
 
@@ -134,6 +135,7 @@ def _brief(db: Session, s: LabSubmission, farms: dict[int, str], houses: dict[in
         "house_id": s.house_id,
         "house": houses.get(s.house_id, "") if s.house_id else "",
         "flock_id": s.flock_id,
+        "flock_code": s.flock_code,
         "case_id": s.case_id,
         "sampled_on": _d(s.sampled_on),
         "requested_on": _d(s.requested_on),
@@ -150,7 +152,8 @@ def _brief(db: Session, s: LabSubmission, farms: dict[int, str], houses: dict[in
     if s.kind == "serology":
         rows = db.query(SeroResult.antigen).filter(SeroResult.submission_id == s.id).distinct().all()
         out["antigens"] = sorted({r[0] for r in rows}, key=lambda a: list(ANTIGENS).index(a) if a in ANTIGENS else 99)
-        out["positive"] = None
+        # 역가군 분포가 없는 혈청 검사(응집·항원 ELISA)는 시료별 양성·음성으로 본다
+        out["positive"] = None if rows or s.form != "other" else _positive(db, s)
     else:
         out["antigens"] = []
         out["positive"] = _positive(db, s)
@@ -200,9 +203,11 @@ def _detail(db: Session, user: User, s: LabSubmission) -> dict:
         requested_on=_d(s.requested_on),
         opinion=s.opinion,
         source=s.source,
-        # 결과 입력: 연구원·직원 (발행한 뒤에는 대표·운영팀장만 고친다). 발행·방역 반영: 대표·운영팀장
+        # 결과 입력·발행: 연구원 포함 컨설팅사 직원. 발행본 바로 고치기·소견·방역 반영은 대표·운영팀장
+        # (연구원은 발행을 취소한 뒤 고친다)
         can_edit=staff and (s.status != "issued" or _is_bansuk(user)),
-        can_issue=_is_bansuk(user),
+        can_issue=staff,
+        can_opinion=_is_bansuk(user),
         is_staff=staff,
         client_info=(
             {"id": client.id, "name": client.name, "kind": client.kind, "contact": client.contact, "phone": client.phone,
@@ -217,7 +222,8 @@ def _detail(db: Session, user: User, s: LabSubmission) -> dict:
              "by": (db.get(User, s.epi_by).name if s.epi_by and db.get(User, s.epi_by) else None)}
             if staff and s.farm_id is None else None
         ),
-        placed_on=_d(s.placed_on),
+        # 성적서에 입추일을 안 적었으면 등록된 계군의 입추일
+        placed_on=_d(s.placed_on or (db.get(Flock, s.flock_id).placed_on if s.flock_id and not s.placed_text else None)),
         house_rows=s.house_rows or [],
         placed_text=s.placed_text,
         age_text=s.age_text,
@@ -420,7 +426,7 @@ class LabIn(BaseModel):
     disease: str | None = Field(default=None, max_length=40)
     opinion: str | None = Field(default=None, max_length=2000)
     title: str | None = Field(default=None, max_length=120)
-    form: Literal["elisa", "gel", "qpcr", "sero_table", "other"] | None = None
+    form: Literal["elisa", "gel", "qpcr", "sero_table", "culture", "other"] | None = None
     issued_on: dt.date | None = None
     placed_on: dt.date | None = None
     head_count: int | None = Field(default=None, ge=0, le=10_000_000)
@@ -520,6 +526,8 @@ def create(body: LabIn, user: User = Depends(current_user), db: Session = Depend
     s = LabSubmission(created_by=user.id, source="manual")
     db.add(s)
     _apply(db, s, body)
+    if not s.report_no:
+        s.report_no = labno.next_no(db, s.consultancy_id, s.kind, s.requested_on or s.sampled_on, lock=True)
     audit(db, user.id, "lab_created", target_farm_id=s.farm_id, detail={"lab_id": s.id, "kind": s.kind})
     db.commit()
     return _detail(db, user, s)
@@ -533,6 +541,31 @@ def template(user: User = Depends(current_user)):
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": "attachment; filename=lab-template.xlsx"},
     )
+
+
+@router.get("/next-no")
+def next_no(kind: Literal["pcr", "serology", "culture", "other"], day: dt.date | None = None,
+            user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """저장하면 붙을 접수번호 미리 보기 (저장할 때 다시 센다)."""
+    _need_staff(user)
+    return {"report_no": labno.next_no(db, user.consultancy_id, kind, day)}
+
+
+@router.get("/flocks")
+def lab_flocks(farm_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """이 농장에서 검사한 적이 있는 계군 (최근 검사 순): 누적 추이에서 고른다."""
+    require_farm(db, user, farm_id)
+    return {"items": lab_history.flocks(db, farm_id, _is_staff(user))}
+
+
+@router.get("/history")
+def history(farm_id: int, code: str = Query(min_length=1, max_length=400), kind: str | None = None, target: str | None = None,
+            user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """한 계군의 누적 검사: 항원별 역가군 추이와 계사 단면(앞·뒤 × 층), 그 밖의 검사는 같은 검사끼리 양성·음성 흐름."""
+    require_farm(db, user, farm_id)
+    from ..i18n import current_lang
+
+    return lab_history.history(db, farm_id, code, _is_staff(user), kind=kind, target=target, en=current_lang() == "en")
 
 
 @router.get("/{sid}")
@@ -588,12 +621,15 @@ def _notify(db: Session, s: LabSubmission, kind: str, actor: User) -> None:
 
 @router.post("/{sid}/issue")
 def issue(sid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    _need_bansuk(user)
+    """발행. 연구원이 결과를 넣고 바로 발행하는 경우도 있어 컨설팅사 직원 모두 할 수 있다 (누가 했는지는 기록에 남는다)."""
+    _need_staff(user)
     s = _get(db, user, sid)
     if s.status == "issued":
         raise HTTPException(409, "이미 발행한 결과입니다")
     if not _has_rows(db, s):
         raise HTTPException(400, "결과를 한 줄 이상 입력해 주세요")
+    if not s.report_no:  # 번호 없이 가져온 성적서는 발행할 때 붙인다
+        s.report_no = labno.next_no(db, s.consultancy_id, s.kind, s.requested_on or s.sampled_on, lock=True)
     s.status = "issued"
     s.issued_on = s.issued_on or dt.date.today()
     sero_grade.freeze(db, s)  # 혈청 분포 등급은 발행 시점 기준으로 고정
@@ -634,7 +670,7 @@ def opinion_guide(sid: int, user: User = Depends(current_user), db: Session = De
 
 @router.post("/{sid}/unissue")
 def unissue(sid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    _need_bansuk(user)
+    _need_staff(user)
     s = _get(db, user, sid)
     s.status = "ready"
     s.sero_snapshot = None

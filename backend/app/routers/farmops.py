@@ -151,7 +151,7 @@ def list_shipments(farm_id: int, days: int = 90, user: User = Depends(current_us
         if f.status == "closed":
             continue
         targets.append({"house_id": h.id, "house": h.name, "flock_id": f.id, "flock": f.name,
-                        "age_weeks": age_days(f, today) // 7, "birds": last_bird_count(db, f.id, today + dt.timedelta(days=1))})
+                        "flock_code": f.code, "age_weeks": age_days(f, today) // 7, "age_days": age_days(f, today), "birds": last_bird_count(db, f.id, today + dt.timedelta(days=1))})
     e = farmops.economics(db, farm_id)
     db.commit()
     show = sees_prices(user)

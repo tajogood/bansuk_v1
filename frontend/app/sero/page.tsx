@@ -1,5 +1,6 @@
 "use client";
 import { withBase } from "@/lib/base";
+import { ageOf } from "@/lib/format";
 
 /* 혈청 패턴: 농장과 상관없이 항원 하나의 항체가가 일령에 따라 어떻게 움직이는지.
    - 일령별 평균 역가군: 검사 하나가 점 하나, 4주 구간의 중앙값 선과 가운데 50% 띠 (보통 이 범위)
@@ -57,7 +58,7 @@ function TestTip({ t }: { t: SeroTest }) {
   return (
     <>
       <b>{t.farm}{t.house ? ` · ${t.house}` : ""}</b>
-      <span>{md(t.sampled_on)} · {t.age_days != null ? tt("{d}일령", { d: t.age_days }) : tt("일령 모름")}</span>
+      <span>{md(t.sampled_on)} · {t.age_days != null ? ageOf(t.age_days) : tt("일령 모름")}</span>
       <span>{tt("평균 {m} · {n}수", { m: f1(t.mean), n: t.n })} · {tt("분포")} <GradePill g={t.grade} small /></span>
       {t.front?.mean != null && t.back?.mean != null && <span>{tt("앞 {a} · 뒤 {b}", { a: f1(t.front.mean), b: f1(t.back.mean) })}</span>}
     </>
@@ -390,7 +391,7 @@ export default function SeroPatternsPage() {
                   <li key={f.t.sid}>
                     <a href={`/lab/?id=${f.t.sid}`}>
                       <span className="sx-f-who"><b>{f.t.farm}</b>{f.t.house ? <small>{f.t.house}</small> : null}</span>
-                      <span className="sx-f-when">{md(f.t.sampled_on)}<small>{f.t.age_days != null ? t("{d}일령", { d: f.t.age_days }) : ""}</small></span>
+                      <span className="sx-f-when">{md(f.t.sampled_on)}<small>{f.t.age_days != null ? ageOf(f.t.age_days) : ""}</small></span>
                       <Mini counts={f.t.counts} top={top} />
                       <span className="sx-f-mean">{f1(f.t.mean)}<small>{t("평균")}</small></span>
                       <GradePill g={f.t.grade} small />

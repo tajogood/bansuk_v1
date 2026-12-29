@@ -197,7 +197,8 @@ def briefing(db: Session, farm: Farm, today: dt.date, ref: int | None = None) ->
             alert("info", h.name, "stopped", "생산·사료 기록이 멈췄습니다",
                   "출하했다면 '출하' 화면에서 노계 출하로 등록해 계군을 종료하세요")
             rows.append({"house_id": h.id, "house": h.name, "kind": h.kind, "empty": False, "stopped": True,
-                         "flock_id": flock.id, "age_weeks": age_days(flock, as_of or today) // 7})
+                         "flock_id": flock.id, "flock_code": flock.code, "age_weeks": age_days(flock, as_of or today) // 7,
+                         "age_days": age_days(flock, as_of or today)})
             continue
         last = next((r for r in reversed(recs) if r.date <= (as_of or today)), None)
         if not last or (as_of and last.date < as_of):
@@ -293,7 +294,7 @@ def briefing(db: Session, farm: Farm, today: dt.date, ref: int | None = None) ->
 
         rows.append({
             "house_id": h.id, "house": h.name, "kind": h.kind, "empty": False,
-            "flock_id": flock.id, "age_weeks": int(week), "age_days": age_days(flock, last.date), "date": last.date.isoformat(),
+            "flock_id": flock.id, "flock_code": flock.code, "age_weeks": int(week), "age_days": age_days(flock, last.date), "date": last.date.isoformat(),
             "birds": birds, "lay": lay, "std_lay": std_lay, "lay_prev": lay_prev,
             "egg_weight": eggw, "std_egg_weight": std_eggw, "feed_g": feed_g, "std_feed_g": std_feed,
             "std_lay_low": lay_lo, "std_feed_low": feed_lo, "std_feed_high": feed_hi,

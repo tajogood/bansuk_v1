@@ -2,6 +2,7 @@
 
 /* 경영 대시보드 (농장주 전용): 이번 달 얼마 남나, 어디서 벌고 어디로 나가나. */
 import SimpleBoard from "@/components/dash/SimpleBoard";
+import { ageShort } from "@/lib/format";
 import { EggQualityPanel } from "@/components/dash/EggQuality";
 import RefInfo from "@/components/RefInfo";
 import RefSource from "@/components/RefSource";
@@ -202,7 +203,7 @@ export default function ExecPage() {
                     {d.flocks.map((f) => (
                       <tr key={f.house}>
                         <td><strong>{f.house}</strong></td>
-                        <td>{f.age_weeks ?? "–"}{t("주")}</td>
+                        <td>{ageShort(f.age_weeks, f.age_days)}</td>
                         <td>{f.birds?.toLocaleString() ?? "–"}</td>
                         <td className={f.lay != null && f.std_lay_low != null && f.lay < f.std_lay_low ? "neg" : ""}>{f.lay ?? "–"}%</td>
                         <td className="fc-std">{f.std_lay != null ? `${f.std_lay.toFixed(1)}%` : "–"}</td>

@@ -236,6 +236,7 @@ class ConfigIn(BaseModel):
 
 class FarmIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
+    code: str | None = Field(default=None, max_length=14, pattern=r"^[A-Za-z0-9가-힣]*$")  # 계군번호 앞 약칭
     region: str | None = Field(default=None, max_length=100)
     contract_type: Literal["program", "test_only"] = "program"
     active: bool = True
@@ -282,6 +283,7 @@ def _farm_dict(db: Session, f: Farm) -> dict:
     return {
         "id": f.id,
         "name": f.name,
+        "code": f.code,
         "region": f.region,
         "contract_type": f.contract_type,
         "active": f.active,
@@ -368,6 +370,16 @@ def list_farms(_: User = Depends(admin_user), db: Session = Depends(get_db)):
     }
 
 
+def _apply_code(db: Session, f: Farm, body: FarmIn) -> None:
+    """계군번호 앞에 붙는 농장 약칭. 비우면 이름에서 다시 만든다. 바꾸면 이 농장의 계군번호가 모두 새 약칭으로 바뀐다."""
+    if "code" not in body.model_fields_set:
+        return
+    c = (body.code or "").strip()
+    if c and db.query(Farm).filter(func.lower(Farm.code) == c.lower(), Farm.id != f.id, cid_eq(Farm.consultancy_id)).first():
+        raise HTTPException(409, "같은 약칭을 쓰는 농장이 있습니다")
+    f.code = c or None
+
+
 @router.post("/farms")
 def create_farm(body: FarmIn, admin: User = Depends(admin_user), db: Session = Depends(get_db)):
     if db.query(Farm).filter(func.lower(Farm.name) == body.name.strip().lower(), cid_eq(Farm.consultancy_id)).first():
@@ -377,6 +389,7 @@ def create_farm(body: FarmIn, admin: User = Depends(admin_user), db: Session = D
              lat=body.lat, lng=body.lng)
     db.add(f)
     db.flush()
+    _apply_code(db, f, body)
     _apply_houses(db, f, body.houses)
     _apply_config(db, f, body.config)
     _apply_group(db, f, body.group)
@@ -396,6 +409,7 @@ def update_farm(farm_id: int, body: FarmIn, admin: User = Depends(admin_user), d
     f.name, f.region, f.contract_type, f.active = body.name.strip(), body.region, body.contract_type, body.active
     f.importer = body.importer or None
     f.lat, f.lng = body.lat, body.lng
+    _apply_code(db, f, body)
     _apply_houses(db, f, body.houses)
     _apply_config(db, f, body.config)
     _apply_group(db, f, body.group)

@@ -78,7 +78,7 @@ def test_order_flow_due_dates_and_publish(client):
     o = r.json()
     assert o["age_days"] == 163 and o["due_on"] is None and o["due"]["state"] == "none"
     assert len(o["tests"]) == 2 and all(t["status"] == "requested" for t in o["tests"])
-    assert o["tests"][0]["report_no"].startswith("SERO") and o["order_no"].startswith("R")
+    assert o["tests"][0]["report_no"] == f"{T:%y}-SERO-0001" and o["order_no"].startswith("R")
     # 연구원에게 접수 알림
     assert c.get("/api/notifications", headers=res).json()["items"][0]["kind"] == "lab_order_new"
     # 소요일 설정(분야 기본 + 구체 항목) → 예정일 = 가장 늦은 검사
@@ -98,21 +98,21 @@ def test_order_flow_due_dates_and_publish(client):
     # 연구원 결과 입력 → 입력 중 → 입력 완료(발행 결정 알림)
     pcr = next(t for t in o["tests"] if t["kind"] == "pcr")
     lab = c.get(f"/api/lab/{pcr['id']}", headers=res).json()
-    assert lab["can_edit"] is True and lab["can_issue"] is False
+    assert lab["can_edit"] is True and lab["can_issue"] is True and lab["can_opinion"] is False
     put = {k: lab[k] for k in ("kind", "farm_id", "client_id", "project_id", "house_id", "report_no", "sampled_on", "age_days",
                                "target", "disease", "requester")}
     put["samples"] = [{"sample": "기관", "result": "positive"}, {"sample": "맹장편도", "result": "negative"}]
     r = c.put(f"/api/lab/{pcr['id']}", headers=res, json=put)
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "draft"
-    assert c.post(f"/api/lab/{pcr['id']}/issue", headers=res).status_code == 403  # 발행은 대표·운영팀장
     assert c.post(f"/api/lab/{pcr['id']}/complete", headers=res).json()["status"] == "ready"
     kinds = {n["kind"] for n in c.get("/api/notifications", headers=boss).json()["items"]}
     assert "lab_ready" in kinds
     # 아직 발행 전: 농장주는 못 본다
     assert c.get(f"/api/lab/{pcr['id']}", headers=owner).status_code == 404
-    # 대표가 발행 → 농장주 조회 가능, 연구원은 발행본을 못 고친다
-    assert c.post(f"/api/lab/{pcr['id']}/issue", headers=boss).json()["status"] == "issued"
+    # 연구원이 바로 발행 → 농장주 조회 가능. 발행본은 연구원이 바로 고치지 못한다 (발행 취소 뒤 고침)
+    assert c.post(f"/api/lab/{pcr['id']}/issue", headers=owner).status_code == 403
+    assert c.post(f"/api/lab/{pcr['id']}/issue", headers=res).json()["status"] == "issued"
     assert c.get(f"/api/lab/{pcr['id']}", headers=owner).status_code == 200
     assert c.put(f"/api/lab/{pcr['id']}", headers=res, json=put).status_code == 403
     # 접수함: 한 검사가 남아 있으니 아직 open, 진행 1/2

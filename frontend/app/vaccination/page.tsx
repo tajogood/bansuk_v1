@@ -6,7 +6,7 @@ import LangToggle from "@/components/LangToggle";
 import NotificationBell from "@/components/NotificationBell";
 import { loadSession, vaccinesApi } from "@/lib/api";
 import { label } from "@/lib/cases";
-import { num } from "@/lib/format";
+import { num, ageOf } from "@/lib/format";
 import { tr, useLang, useT } from "@/lib/i18n";
 import type { FlockVaccination, ProgramSummary, ScheduleRow, Session, VaccineItem } from "@/lib/types";
 import { ROUTES, SCHEDULE_STATUS, ageWeeks, diseasesText } from "@/lib/vaccines";
@@ -237,10 +237,10 @@ export default function VaccinationPage() {
           <>
             <section className="vx-head">
               <p className="cs-muted">
-                {d.flock.farm?.name} · {d.flock.name ?? t("{d} 입추", { d: d.flock.placed_on })} · {num(d.flock.placed_count)}
+                {d.flock.farm?.name} · {d.flock.code ?? d.flock.name ?? t("{d} 입추", { d: d.flock.placed_on })} · {num(d.flock.placed_count)}
                 {t("수")}
               </p>
-              <h2>{t("{w}주령 ({d}일령)", { w: Math.floor(d.flock.age_days / 7), d: d.flock.age_days })}</h2>
+              <h2>{ageOf(d.flock.age_days)}</h2>
               <div className="vx-program">
                 <span>{t("백신 프로그램")}<Tip term="program_version" /></span>
                 <strong>{d.current?.label ?? t("적용 안 함")}</strong>

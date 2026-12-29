@@ -4,6 +4,7 @@
    - 한 번 접종: 계군 하나에 날짜·백신을 정해 개별 일정을 잡는다 (달력 빈 칸을 누르면 계군·날짜가 채워져 열린다)
    - 프로그램 적용: 계군에 반석 프로그램을 적용하면 주령별 일정이 한꺼번에 생긴다 */
 import { useEffect, useMemo, useState } from "react";
+import { ageOf } from "@/lib/format";
 import { vaccinesApi } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import type { PlanTarget, ProgramSummary, VaccineItem } from "@/lib/types";
@@ -134,7 +135,7 @@ export default function PlanDialog({
                       <input type="checkbox" checked={flockIds.includes(fl.id)} onChange={() => toggleFlock(fl.id)} />
                       <strong>{fl.house ?? fl.name}</strong>
                       <span>
-                        {t("{w}주령", { w: Math.floor(fl.age_days / 7) })}
+                        {fl.code ? `${fl.code}, ` : ""}{ageOf(fl.age_days)}
                         {fl.program ? `, ${fl.program}` : `, ${t("프로그램 없음")}`}
                       </span>
                     </label>

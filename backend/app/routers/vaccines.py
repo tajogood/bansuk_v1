@@ -453,6 +453,7 @@ def flock_vaccination(flock_id: int, user: User = Depends(current_user), db: Ses
         "flock": {
             "id": f.id,
             "name": f.name,
+            "code": f.code,
             "placed_on": f.placed_on.isoformat(),
             "placed_count": f.placed_count,
             "status": f.status,
@@ -642,6 +643,7 @@ def plan_targets(user: User = Depends(_bansuk), db: Session = Depends(get_db)):
             {
                 "id": fl.id,
                 "name": fl.name,
+                "code": fl.code,
                 "house": house.name if house else None,
                 "house_kind": house.kind if house else None,
                 "status": fl.status,

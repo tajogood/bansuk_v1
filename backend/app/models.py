@@ -58,6 +58,7 @@ class Farm(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(100))
+    code: Mapped[str | None] = mapped_column(String(20))  # 약칭: 계군 고유번호 앞에 붙는다 (예: 다라 → 다라-260608-1L)
     consultancy_id: Mapped[int | None] = mapped_column(ForeignKey("consultancy.id"), index=True)
     group_id: Mapped[int | None] = mapped_column(ForeignKey("farm_group.id"), index=True)
     region: Mapped[str | None] = mapped_column(String(100))
@@ -165,6 +166,11 @@ class Flock(Base):
         back_populates="flock", order_by="FlockLocation.from_date"
     )
 
+    @property
+    def code(self) -> str | None:
+        """지금(마지막) 계사의 계군 고유번호."""
+        return next((x.code for x in reversed(self.locations) if x.code), None)
+
 
 class FlockLocation(Base):
     """계군이 어느 계사에 언제부터 언제까지 있었는지 (육성사 → 성계사 이동 이력)."""
@@ -177,6 +183,8 @@ class FlockLocation(Base):
     from_date: Mapped[dt.date] = mapped_column(Date)
     to_date: Mapped[dt.date | None] = mapped_column(Date)
     start_count: Mapped[int | None] = mapped_column(Integer)  # 전입 수수
+    # 이 계사에 있는 동안의 계군 고유번호 (농장-입추일-동+B/L). 저장할 때 자동으로 맞춘다 (services/flockcode.py)
+    code: Mapped[str | None] = mapped_column(String(60), index=True)
 
     flock: Mapped[Flock] = relationship(back_populates="locations")
 
@@ -875,6 +883,7 @@ class LabSubmission(Base):
     epi_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
     house_id: Mapped[int | None] = mapped_column(ForeignKey("house.id"))
     flock_id: Mapped[int | None] = mapped_column(ForeignKey("flock.id"), index=True)
+    flock_code: Mapped[str | None] = mapped_column(String(400))  # 계군 고유번호 (계사가 여럿이면 ', '로 이음)
     case_id: Mapped[int | None] = mapped_column(ForeignKey("necropsy_case.id"), index=True)  # 부검 건에서 의뢰한 검사
     requester: Mapped[str | None] = mapped_column(String(60))  # 의뢰자
     requested_on: Mapped[dt.date | None] = mapped_column(Date)  # 의뢰일
@@ -886,7 +895,7 @@ class LabSubmission(Base):
     disease: Mapped[str | None] = mapped_column(String(40))  # 집계용 질병 코드 (예: apv, salmonella)
     opinion: Mapped[str | None] = mapped_column(Text)  # 검사소견
     title: Mapped[str | None] = mapped_column(String(120))  # 성적서 제목 (예: AIV qPCR, MS ELISA 검사 결과서)
-    form: Mapped[str | None] = mapped_column(String(12))  # 화면 양식: elisa | gel | qpcr | sero_table | other
+    form: Mapped[str | None] = mapped_column(String(12))  # 화면 양식: elisa | gel | qpcr | sero_table | culture | other
     placed_on: Mapped[dt.date | None] = mapped_column(Date)  # 입추일 (성적서 표기, 계사가 여럿이면 모두 같을 때만)
     # 계사가 여럿인 성적서: [{"label": "4동", "house_id": 12, "placed_on": "2024-09-09", "age_days": 276}, …]
     house_rows: Mapped[list | None] = mapped_column(JSON)
@@ -958,6 +967,7 @@ class LabOrder(Base):
     farm_id: Mapped[int | None] = mapped_column(ForeignKey("farm.id"), index=True)
     house_id: Mapped[int | None] = mapped_column(ForeignKey("house.id"))
     flock_id: Mapped[int | None] = mapped_column(ForeignKey("flock.id"))
+    flock_code: Mapped[str | None] = mapped_column(String(400))  # 계군 고유번호
     client_id: Mapped[int | None] = mapped_column(ForeignKey("lab_client.id"), index=True)
     project_id: Mapped[int | None] = mapped_column(ForeignKey("lab_project.id"), index=True)
     house_label: Mapped[str | None] = mapped_column(String(120))  # 계사·시료 출처 (등록 안 된 계사, 기관 시료 등)
@@ -1003,6 +1013,8 @@ class LabLetterhead(Base):
     note: Mapped[str | None] = mapped_column(String(300))  # 안내 문구 (* 이 결과서는 …)
     logo_key: Mapped[str | None] = mapped_column(String(200))
     stamp_key: Mapped[str | None] = mapped_column(String(200))
+    # 접수번호 규칙 {"prefix": "BS", "pcr": "PCR", "serology": "SERO", "culture": "Bact", "other": "ETC"} (services/labno.py)
+    numbering: Mapped[dict | None] = mapped_column(JSON)
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
 

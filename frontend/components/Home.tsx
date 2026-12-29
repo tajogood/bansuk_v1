@@ -11,7 +11,7 @@ import { useT } from "@/lib/i18n";
 import { loadSession } from "@/lib/api";
 import { farmMenu } from "@/lib/farmMenu";
 import { Icon } from "./BansukFrame";
-import { dateLabel, num, relDay, shiftISO, todayISO } from "@/lib/format";
+import { dateLabel, num, relDay, shiftISO, todayISO, ageText } from "@/lib/format";
 import type { DayView, Farm } from "@/lib/types";
 
 export type HomeTab = "input" | "status" | "cases" | "menu";
@@ -253,7 +253,7 @@ function InputList(p: Props) {
               >
                 <span className="house-name">{h.house.name}</span>
                 <span className="house-meta">
-                  {h.flock ? t("{n}주령", { n: h.flock.age_weeks }) : t("계군 없음")}
+                  {h.flock ? ageText(h.flock.age_weeks, h.flock.age_days) : t("계군 없음")}
                   {h.expected_start_count !== null && <span className="sep">{t("{n}수", { n: num(h.expected_start_count) })}</span>}
                 </span>
                 <span className="house-status">
@@ -278,7 +278,7 @@ function InputList(p: Props) {
             <div className="house is-off">
               <span className="house-name">{h.house.name}</span>
               <span className="house-meta">
-                {h.empty ? t("비어 있음") : h.flock ? t("{n}주령", { n: h.flock.age_weeks }) : ""}
+                {h.empty ? t("비어 있음") : h.flock ? ageText(h.flock.age_weeks, h.flock.age_days) : ""}
               </span>
               <span className="house-status">
                 {h.empty ? "" : h.record ? (

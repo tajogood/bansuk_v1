@@ -4,11 +4,11 @@
    검사 소요일은 완료 예정일 계산에 쓴다 (정하지 않은 검사는 예정일이 없고 '검사 대기'로 보인다). */
 import { useCallback, useEffect, useState } from "react";
 import { labDeskApi, loadSession } from "@/lib/api";
-import { useLang, useT } from "@/lib/i18n";
+import { k, useLang, useT } from "@/lib/i18n";
 import { LAB_KINDS } from "@/lib/lab";
 import { CLIENT_KINDS, SIDO } from "@/lib/labdesk";
 import { ReportFooter } from "@/components/lab/ReportSheet";
-import type { LabClientRow, LabKind, LabLetterhead, LabProjectRow, LabTurnaroundRow, Session } from "@/lib/types";
+import type { LabClientRow, LabKind, LabLetterhead, LabNumbering, LabProjectRow, LabTurnaroundRow, Session } from "@/lib/types";
 import "../desk.css";
 import "../lab.css";
 import NeedLogin from "@/components/NeedLogin";
@@ -223,6 +223,52 @@ function Turnaround({ token }: { token: string }) {
   );
 }
 
+const NO_FIELDS: { k: keyof LabNumbering; label: string }[] = [
+  { k: "prefix", label: k("기관 약자") }, { k: "pcr", label: k("PCR·실시간 PCR") }, { k: "serology", label: k("ELISA·혈청 분포") }, { k: "culture", label: k("세균") }, { k: "other", label: k("기타") },
+];
+
+/** 접수번호 규칙: 기관 약자 + 연도 + 분야 + 네 자리. 분야별로 해마다 1번부터 */
+function Numbering({ token }: { token: string }) {
+  const t = useT();
+  const [v, setV] = useState<LabNumbering | null>(null);
+  const [next, setNext] = useState<Record<LabKind, string> | null>(null);
+  const [can, setCan] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const take = (r: LabNumbering & { next: Record<LabKind, string>; can_edit: boolean }) => {
+    setV({ prefix: r.prefix, pcr: r.pcr, serology: r.serology, culture: r.culture, other: r.other }); setNext(r.next); setCan(r.can_edit);
+  };
+  useEffect(() => { labDeskApi.numbering(token).then(take).catch((e) => setErr(e.message)); }, [token]);
+  return (
+    <section className="panel" style={{ marginBottom: 14 }}>
+      <div className="panel-head"><div>
+        <h2>{t("접수번호")}</h2>
+        <p className="muted-s">{t("접수할 때 자동으로 붙습니다. 분야별로 해마다 1번부터 세고, 한 번에 접수한 같은 분야 검사는 번호 하나를 같이 씁니다.")}</p>
+      </div></div>
+      {v && next && (
+        <>
+          <div className="nb-grid">
+            {NO_FIELDS.map((f) => (
+              <label key={f.k}>{t(f.label)}
+                <input value={v[f.k]} disabled={!can} maxLength={f.k === "prefix" ? 6 : 8} onChange={(e) => setV({ ...v, [f.k]: e.target.value.trim() })} />
+                {f.k !== "prefix" && <small className="muted-s fk-no">{t("다음 번호 {n}", { n: next[f.k as LabKind] })}</small>}
+              </label>
+            ))}
+          </div>
+          {can && (
+            <div className="cs-actions" style={{ marginTop: 12, display: "flex", gap: 8, alignItems: "center" }}>
+              <span className="cs-spacer" style={{ flex: 1 }} />
+              {msg && <span className="muted-s">{msg}</span>}
+              <button type="button" className="btn-primary" onClick={() => { setErr(null); labDeskApi.saveNumbering(token, v).then((r) => { take(r); setMsg(t("저장했습니다. 다음 접수부터 이 번호로 붙습니다.")); }).catch((e) => setErr(e.message)); }}>{t("저장")}</button>
+            </div>
+          )}
+        </>
+      )}
+      {err && <p className="bh-err">{err}</p>}
+    </section>
+  );
+}
+
 type LhText = Pick<LabLetterhead, "name" | "name_en" | "address" | "contact" | "note">;
 const LH_FIELDS: { k: keyof LhText; label: string; wide?: boolean; ph: string }[] = [
   { k: "name", label: "상호", ph: "㈜○○/○○연구소" },
@@ -348,13 +394,13 @@ export default function ClientsPage() {
           <button type="button" role="tab" aria-pressed={tab === "clients"} aria-selected={tab === "clients"} onClick={() => go("clients")}>{t("의뢰처")}</button>
           <button type="button" role="tab" aria-pressed={tab === "projects"} aria-selected={tab === "projects"} onClick={() => go("projects")}>{t("과제")}</button>
           <button type="button" role="tab" aria-pressed={tab === "turnaround"} aria-selected={tab === "turnaround"} onClick={() => go("turnaround")}>{t("검사 소요일")}</button>
-          <button type="button" role="tab" aria-pressed={tab === "letterhead"} aria-selected={tab === "letterhead"} onClick={() => go("letterhead")}>{t("성적서 발행 기관")}</button>
+          <button type="button" role="tab" aria-pressed={tab === "letterhead"} aria-selected={tab === "letterhead"} onClick={() => go("letterhead")}>{t("접수번호·발행 기관")}</button>
         </div>
       </header>
       {tab === "clients" && <Clients token={session.token} />}
       {tab === "projects" && <Projects token={session.token} />}
       {tab === "turnaround" && <Turnaround token={session.token} />}
-      {tab === "letterhead" && <Letterhead token={session.token} />}
+      {tab === "letterhead" && <><Numbering token={session.token} /><Letterhead token={session.token} /></>}
     </div>
   );
 }

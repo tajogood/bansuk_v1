@@ -159,8 +159,8 @@ def run_query(db: Session, q: dict, allowed_farm_ids: set[int] | None) -> dict:
             if not f:
                 continue
             gk = f"f{f.id}"
-            labels[gk] = f"{f.placed_on:%y.%m.%d} 입추 ({houses[r.house_id].name})" + (" ★" if f.program_name else "")
-            if len(farm_ids) != 1:
+            labels[gk] = (f.code or f"{f.placed_on:%y.%m.%d} 입추 ({houses[r.house_id].name})") + (" ★" if f.program_name else "")
+            if len(farm_ids) != 1 and not f.code:
                 labels[gk] = f"{farms[r.farm_id].name} " + labels[gk]
         elif group == "house":
             gk = f"h{r.house_id}"

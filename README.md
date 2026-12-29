@@ -95,6 +95,16 @@ tools/                   실행 보조 스크립트
 - 화면·응답의 기본 회사 이름은 로그인한 컨설팅사 이름으로 바뀌어 보인다 (`services/aliases.brand_pairs`, `lib/i18n.brand`).
 - 격리 검사: `tests/test_consultancy_isolation.py` 가 다른 컨설팅사 계정으로 모든 GET 경로를 돌려 자료가 보이지 않는지 확인한다.
 
+## 계군 고유번호와 검사 접수번호
+
+- 계군번호 `농장약칭-입추일(yymmdd)-동번호+종류` (예: `다라-260608-1L`, 육성사 B · 산란동 L). `services/flockcode.py`
+  - 계사 이력(`FlockLocation.code`)마다 하나. 육성 → 산란으로 옮기면 새 번호가 생기고, 누적 추이는 같은 계군의 모든 번호를 잇는다.
+  - 약칭(`Farm.code`)은 농장 이름에서 만들고 관리 화면에서 바꾼다. 입추일·계사 이름·약칭이 바뀌면 세션 이벤트가 커밋 직전에 관련 계군·성적서·접수의 번호를 다시 맞춘다.
+  - 등록된 계군이 없는 검사만 농장은 성적서의 계사·입추일(또는 채취일 - 일령)로 같은 규칙의 번호를 만든다.
+- 접수번호 `기관약자+연도-분야-4자리` (예: `AB27-PCR-0001`). `services/labno.py`
+  - 분야(PCR·실시간 PCR / ELISA·혈청 분포 / 세균 / 기타)마다 해마다 따로 센다. 한 접수의 같은 분야 검사는 번호를 같이 쓴다. 다음 번호는 그 해에 쓴 가장 큰 번호 + 1.
+- 누적 추이 `GET /api/lab/history`: 항원별 역가군 분포와 계사 단면(층 × 앞·뒤), 1층 앞 → 맨 위층 뒤 대각선 차이 (`services/lab_history.py`, `services/sero_spread.py`).
+
 ## 비교 기준 (기준 곡선)
 
 - 화면의 '기준 대비'는 모두 DB의 `reference_set`/`reference_point` 에서만 나온다 (`services/references.py`). 코드에 기준 숫자를 두지 않는다 (`tests/test_references.py` 가 앱 코드의 숫자 표를 막는다).

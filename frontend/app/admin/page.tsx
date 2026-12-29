@@ -162,6 +162,7 @@ export default function AdminPage() {
     try {
       const body = {
         name: farmDraft.name,
+        code: farmDraft.code || null,
         region: farmDraft.region || null,
         contract_type: farmDraft.contract_type,
         active: farmDraft.active,
@@ -425,7 +426,7 @@ export default function AdminPage() {
                         className="an-mini"
                         onClick={() => {
                           setFormError(null);
-                          setFarmDraft({ id: f.id, name: f.name, region: f.region ?? "", contract_type: f.contract_type, active: f.active, importer: f.importer, group: f.group ?? "", lat: f.lat, lng: f.lng, houses: f.houses, config: f.config ?? DEFAULT_CONFIG });
+                          setFarmDraft({ id: f.id, name: f.name, code: f.code ?? "", region: f.region ?? "", contract_type: f.contract_type, active: f.active, importer: f.importer, group: f.group ?? "", lat: f.lat, lng: f.lng, houses: f.houses, config: f.config ?? DEFAULT_CONFIG });
                         }}
                       >
                         {t("고치기")}
@@ -550,6 +551,11 @@ export default function AdminPage() {
               <label>
                 {t("농장 이름")}
                 <input value={farmDraft.name} onChange={(e) => setFarmDraft({ ...farmDraft, name: e.target.value })} required autoFocus />
+              </label>
+              <label>
+                {t("약칭 (계군번호 앞)")}
+                <input value={farmDraft.code ?? ""} maxLength={14} onChange={(e) => setFarmDraft({ ...farmDraft, code: e.target.value.replace(/[^A-Za-z0-9가-힣ㄱ-ㅎㅏ-ㅣ]/g, "") })} placeholder={t("비우면 이름에서 자동")} />
+                <small className="cs-muted">{t("예: {c}-260608-1L. 바꾸면 이 농장의 계군번호가 모두 바뀝니다.", { c: farmDraft.code || t("약칭") })}</small>
               </label>
               <label>
                 {t("지역")}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ageOf } from "@/lib/format";
 import CasePhotos from "./CasePhotos";
 import { casesApi, labApi } from "@/lib/api";
 import { DISEASES, LESIONS, ONSET, ORGANS, SAMPLES, STATUS_LABEL, SYMPTOMS, UNDETERMINED, fmtDateTime, label, type Opt } from "@/lib/cases";
@@ -480,7 +481,7 @@ export default function CaseDetail({ c, token, bansuk, onChange }: { c: Necropsy
   const open = ["reported", "scheduling", "scheduled"].includes(c.status);
   const farmRequest = c.proposals.find((p) => p.by === "farm");
   const offered = c.proposals.filter((p) => p.by === "bansuk");
-  const age = c.flock ? t("{w}주령 ({d}일령)", { w: Math.floor(c.flock.age_days / 7), d: c.flock.age_days }) : null;
+  const age = c.flock ? [ageOf(c.flock.age_days), c.flock.code].filter(Boolean).join(" · ") : null;
 
   // ---------- 반석: 일정 제안 / 확정 ----------
   const bansukSchedule = (

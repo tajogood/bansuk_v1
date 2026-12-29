@@ -1,6 +1,7 @@
 """계군 성적표: 주령별 누적 성적(입추수 기준)을 비교 기준(출처 있는 DB 기준 곡선)과 나란히."""
 from __future__ import annotations
 
+import datetime as dt
 from collections import defaultdict
 
 from sqlalchemy.orm import Session
@@ -9,6 +10,11 @@ from ..models import DailyRecord, Flock
 from .farmops import GRADES
 from .references import band, resolver, standard
 from .flocks import age_days
+
+
+def _age_now(f: Flock) -> int:
+    end = min(dt.date.today(), f.closed_on) if f.closed_on else dt.date.today()
+    return age_days(f, end)
 
 
 def _eggs(r: DailyRecord) -> int:
@@ -87,7 +93,7 @@ def flock_card(db: Session, flock: Flock, compare: bool = True) -> dict:
     summary = None
     if last:
         summary = {
-            "age_weeks": last["week"], "from_week": base_week, "placed": placed, "base_birds": base, "birds": last["birds"],
+            "age_weeks": last["week"], "age_days": age_days(flock, recs[-1].date), "from_week": base_week, "placed": placed, "base_birds": base, "birds": last["birds"],
             "hh_eggs": last["hh_eggs"], "std_hh_eggs": last["std_hh_eggs"], "std_hh_eggs_low": last["std_hh_eggs_low"],
             "mort_cum_pct": last["mort_cum_pct"], "std_mort_cum": last["std_mort_cum"], "std_mort_cum_high": last["std_mort_cum_high"],
             "livability": round(100 - last["mort_cum_pct"], 2) if last["mort_cum_pct"] is not None else None,
@@ -105,14 +111,14 @@ def flock_card(db: Session, flock: Flock, compare: bool = True) -> dict:
             if len([x for x in c["weeks"] if x["lay"]]) < 4:
                 continue
             same = next((x for x in c["weeks"] if last and x["week"] == last["week"]), None)
-            peers.append({"id": f.id, "name": f.name or f.placed_on.isoformat(), "placed_on": f.placed_on.isoformat(),
+            peers.append({"id": f.id, "name": f.name or f.placed_on.isoformat(), "code": f.code, "placed_on": f.placed_on.isoformat(),
                           "weeks": {x["week"]: {"lay": x["lay"], "hh_eggs": x["hh_eggs"], "mort_cum_pct": x["mort_cum_pct"]}
                                     for x in c["weeks"]},
                           "at_same_week": same and {"hh_eggs": same["hh_eggs"], "mort_cum_pct": same["mort_cum_pct"], "lay": same["lay"]}})
     # 같은 주령까지 간 계군을 먼저, 그다음 최근 입추 순으로 5개
     peers.sort(key=lambda p: (p["at_same_week"] is None, p["placed_on"] and -int(p["placed_on"].replace("-", ""))))
     peers = peers[:5]
-    return {"peers": peers, "flock": {"id": flock.id, "name": flock.name, "placed_on": flock.placed_on.isoformat(), "status": flock.status,
+    return {"peers": peers, "flock": {"id": flock.id, "name": flock.name, "code": flock.code, "age_days": _age_now(flock), "placed_on": flock.placed_on.isoformat(), "status": flock.status,
                       "closed_on": flock.closed_on.isoformat() if flock.closed_on else None},
             "reference": breed.meta() if breed else None,
             "summary": summary, "weeks": weeks}

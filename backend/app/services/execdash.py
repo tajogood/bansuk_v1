@@ -124,7 +124,7 @@ def exec_dashboard(db: Session, farm: Farm) -> dict:
     capacity = {"birds": birds, "capacity": cap or None, "rate": round(birds / cap * 100, 1) if cap else None,
                 "houses": len(houses), "occupied": occupied}
 
-    flocks = [{"house": h["house"], "age_weeks": h.get("age_weeks"), "birds": h.get("birds"), "lay": h.get("lay"),
+    flocks = [{"house": h["house"], "age_weeks": h.get("age_weeks"), "age_days": h.get("age_days"), "flock_code": h.get("flock_code"), "birds": h.get("birds"), "lay": h.get("lay"),
                "std_lay": h.get("std_lay"), "std_lay_low": h.get("std_lay_low"), "money": h.get("money"), "cull": h.get("cull")}
               for h in br["houses"] if not h.get("empty") and h.get("kind") != "rearing"]
     flocks.sort(key=lambda x: (x["money"] or {}).get("profit", 0))

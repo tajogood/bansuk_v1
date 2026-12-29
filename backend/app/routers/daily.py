@@ -45,7 +45,7 @@ def _house_view(db: Session, house: House, day: dt.date) -> dict:
     return {
         "house": {"id": house.id, "name": house.name, "kind": house.kind},
         "flock": (
-            {"id": flock.id, "name": flock.name, "breed": flock.breed, **age_label(flock, day)}
+            {"id": flock.id, "name": flock.name, "code": flock.code, "breed": flock.breed, **age_label(flock, day)}
             if flock
             else None
         ),

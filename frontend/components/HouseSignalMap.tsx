@@ -4,6 +4,7 @@
    판정은 계사별 평소 범위 기준(services.stats)이라 경보·생산 통계 화면과 같다.
    농장 화면은 동 순서, 반석은 상태가 나쁜 동부터. 오른쪽에 오늘 입력 여부와 바로가기. */
 import { useEffect, useRef, useState } from "react";
+import { ageShort } from "@/lib/format";
 import { createPortal } from "react-dom";
 import { signalsApi, type FarmSignals, type SignalCell, type SignalLevel, type SignalReason } from "@/lib/api";
 import { useT } from "@/lib/i18n";
@@ -139,7 +140,7 @@ export default function HouseSignalMap({ token, farmId, who, canInput }: { token
               <tr key={h.house_id}>
                 <th scope="row">
                   <b>{h.house}</b>
-                  <small>{h.kind === "rearing" ? t("육성") : ""} {h.age_weeks}{t("주")}</small>
+                  <small>{h.kind === "rearing" ? t("육성") : ""} {ageShort(h.age_weeks, h.age_days)}</small>
                 </th>
                 {h.cells.map((c) => {
                   const label = t(c.level === "missing" ? "미입력" : LEVEL_LABEL[c.level]);

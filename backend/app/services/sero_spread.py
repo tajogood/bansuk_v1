@@ -6,9 +6,14 @@
   · 앞 먼저 상승: 앞이 직전보다 RISE 이상 오르고 뒤보다 GAP 이상 높음
   · 뒤 따라 상승: 직전에 앞이 GAP 이상 높았는데 이번에 뒤가 RISE 이상 올라 차이가 줄어듦 → 앞에서 뒤로 퍼진 흔적
   · 앞·뒤 차이 큼: 처음 채혈부터 차이가 BIG 이상
+- 계사 단면(cells): 층 × 앞·뒤 칸마다 평균. 대각선은 '가장 아래층 앞' → '가장 위층 뒤' (입구에서 가장 먼 자리).
+- reach: 앞에서 오른 날 → 대각선 끝에서 오른 날까지 며칠 걸렸는지
 접종(특히 오일백신)은 앞·뒤가 같이 오르므로, 차이가 벌어지는 것이 '고르지 않은 감염·접종'의 신호다.
 """
 from __future__ import annotations
+
+import datetime as dt
+import re
 
 from ..lab_catalog import mean_of
 
@@ -31,8 +36,61 @@ def _f(v: float | None) -> str:
     return "—" if v is None else f"{v:.1f}"
 
 
-def spread(series: list[dict], en: bool = False) -> list[dict]:
-    """series: titers()의 [{antigen, points:[{sampled_on, age_days, layer, position, counts, …}]}]"""
+_LEVEL = {"하": 1, "하단": 1, "중": 2, "중단": 2, "상": 3, "상단": 3}
+
+
+def level_of(layer: str | None) -> int | None:
+    """'1층'·'3단' → 1·3. 차량(1호차)·구획 이름은 층이 아니다."""
+    m = re.fullmatch(r"\s*(\d{1,2})\s*(층|단|F)?\s*", layer or "")
+    return int(m[1]) if m else _LEVEL.get((layer or "").strip())
+
+
+def _cells(pts: list[dict]) -> list[dict]:
+    """계사 단면 칸: 층(없으면 None) × 앞·뒤(없으면 None)."""
+    keys = {(level_of(p.get("layer")), p.get("position")) for p in pts}
+    out = []
+    for lv, pos in sorted(keys, key=lambda k: (k[0] or 0, k[1] != "front")):
+        m, n = _pool([p for p in pts if level_of(p.get("layer")) == lv and p.get("position") == pos])
+        if m is not None and (lv or pos):
+            out.append({"level": lv, "position": pos, "mean": m, "n": n})
+    return out
+
+
+def _diag(cells: list[dict]) -> dict | None:
+    """1층 앞 → 맨 위층 뒤."""
+    fr = [c for c in cells if c["level"] and c["position"] == "front"]
+    bk = [c for c in cells if c["level"] and c["position"] == "back"]
+    if not fr or not bk or max(c["level"] for c in bk) <= min(c["level"] for c in fr):
+        return None
+    a, b = min(fr, key=lambda c: c["level"]), max(bk, key=lambda c: c["level"])
+    return {"from_level": a["level"], "to_level": b["level"], "near": a["mean"], "far": b["mean"], "gap": round(b["mean"] - a["mean"], 1)}
+
+
+def _reach(dates: list[dict]) -> dict | None:
+    """앞쪽 자리와 먼 자리가 각각 처음으로 (직전 채혈보다 RISE 이상) 오른 날과 그 사이 날수."""
+    def first_rise(get):
+        prev = None
+        for x in dates:
+            v = get(x)
+            if v is None:
+                continue
+            if prev is not None and v - prev >= RISE:
+                return x["sampled_on"], x["age_days"]
+            prev = v
+        return None
+
+    use_diag = sum(1 for x in dates if x["diag"]) >= 2
+    near = first_rise((lambda x: x["diag"] and x["diag"]["near"]) if use_diag else (lambda x: x["front"]))
+    far = first_rise((lambda x: x["diag"] and x["diag"]["far"]) if use_diag else (lambda x: x["back"]))
+    if not near or not near[0]:
+        return None
+    days = (dt.date.fromisoformat(far[0]) - dt.date.fromisoformat(near[0])).days if far and far[0] else None
+    return {"diag": use_diag, "near_on": near[0], "near_age": near[1], "far_on": far[0] if far else None, "far_age": far[1] if far else None, "days": days}
+
+
+def spread(series: list[dict], en: bool = False, every: bool = False) -> list[dict]:
+    """series: titers()의 [{antigen, points:[{sampled_on, age_days, layer, position, counts, …}]}]
+    every: 앞·뒤·층 구분이 없는 항원도 전체 평균 흐름으로 넣는다 (계군 누적 추이)"""
     out = []
     for s in series:
         by_date: dict[str, list[dict]] = {}
@@ -51,9 +109,16 @@ def spread(series: list[dict], en: bool = False) -> list[dict]:
                 lb, _ = _pool([p for p in lp if p.get("position") == "back"])
                 la, _ = _pool(lp)
                 layers.append({"layer": lay, "front": lf, "back": lb, "all": la})
-            dates.append({"sampled_on": d, "age_days": pts[0].get("age_days"), "all": allm, "front": front, "back": back, "n_front": nf, "n_back": nb,
+            cells = _cells(pts)
+            total: list[int] = [0] * 19
+            for p in pts:
+                for i, c in enumerate(p.get("counts") or []):
+                    if i < len(total):
+                        total[i] += c or 0
+            dates.append({"cells": cells, "diag": _diag(cells), "counts": total, "n": sum(total), "submission_id": pts[0].get("submission_id"),
+                          "sampled_on": d, "age_days": pts[0].get("age_days"), "all": allm, "front": front, "back": back, "n_front": nf, "n_back": nb,
                           "gap": round(back - front, 1) if front is not None and back is not None else None, "layers": layers})
-        if not any(x["front"] is not None or x["back"] is not None or len(x["layers"]) >= 2 for x in dates):
+        if not every and not any(x["front"] is not None or x["back"] is not None or len(x["layers"]) >= 2 for x in dates):
             continue  # 앞·뒤도 층 구분도 없는 항원은 흐름을 그리지 않는다
         notes = []
         fb = [x for x in dates if x["gap"] is not None]
@@ -88,5 +153,5 @@ def spread(series: list[dict], en: bool = False) -> list[dict]:
                 notes.append({"level": "warn", "sampled_on": x["sampled_on"], "kind": "back_first",
                               "text": (f"{d}: the back rose first (back {_f(p['back'])}→{_f(x['back'])}, front {_f(p['front'])}→{_f(x['front'])})."
                                        if en else f"{d}: 뒤쪽이 먼저 올랐습니다 (뒤 {_f(p['back'])}→{_f(x['back'])}, 앞 {_f(p['front'])}→{_f(x['front'])}).")})
-        out.append({"antigen": s["antigen"], "dates": dates, "notes": notes})
+        out.append({"antigen": s["antigen"], "dates": dates, "notes": notes, "reach": _reach(dates)})
     return out

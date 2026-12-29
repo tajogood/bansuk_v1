@@ -2,6 +2,7 @@
 
 /* 검사 접수 (대표·운영팀장): 의뢰처 → 계사·시료 → 맡길 검사. 관리 농장은 일령이 자동으로 채워진다. */
 import { useEffect, useMemo, useState } from "react";
+import { ageOf } from "@/lib/format";
 import { labDeskApi } from "@/lib/api";
 import { DISEASES } from "@/lib/cases";
 import { useT } from "@/lib/i18n";
@@ -54,6 +55,9 @@ export default function OrderDialog({ token, edit, onClose, onSaved }: {
   const [newFarm, setNewFarm] = useState<{ name: string; region: string; houses: string } | null>(null);
   const [newClient, setNewClient] = useState<{ name: string; kind: LabClientRow["kind"]; sido: string; sigungu: string } | null>(null);
   const [newProject, setNewProject] = useState<string | null>(null);
+  const [noFlock, setNoFlock] = useState(!!edit && !!edit.farm_id && !edit.flock_code);
+  const [code, setCode] = useState<string | null>(edit?.flock_code ?? null);
+  const [next, setNext] = useState<Record<LabKind, string> | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -80,6 +84,17 @@ export default function OrderDialog({ token, edit, onClose, onSaved }: {
       if (!ageTouched) setB((x) => ({ ...x, age_days: r.age_days, placed_on: r.placed_on }));
     }).catch(() => {});
   }, [token, b.house_id, b.sampled_on, b.received_on, ageTouched]);
+
+  // 계군번호·접수번호 미리 보기 (저장할 때 서버가 다시 정한다)
+  useEffect(() => { labDeskApi.numbering(token).then((r) => setNext(r.next)).catch(() => {}); }, [token]);
+  useEffect(() => {
+    if (who !== "farm" || !b.farm_id || newFarm) return setCode(null);
+    const h = setTimeout(() => {
+      labDeskApi.flockCode(token, { farm_id: b.farm_id!, house_id: b.house_id, label: b.house_label, day: b.sampled_on ?? b.received_on, placed_on: b.placed_on, age: b.age_days })
+        .then((r) => setCode(r.flock_code)).catch(() => setCode(null));
+    }, 250);
+    return () => clearTimeout(h);
+  }, [token, who, newFarm, b.farm_id, b.house_id, b.house_label, b.sampled_on, b.received_on, b.placed_on, b.age_days]);
 
   const shownFarms = useMemo(() => {
     const q = farmQ.trim().toLowerCase();
@@ -136,6 +151,7 @@ export default function OrderDialog({ token, edit, onClose, onSaved }: {
         ...b, farm_id: farmId, client_id: clientId, project_id: projectId, house_id: houseId,
         samples: b.samples.filter((s) => s.kind.trim()).map((s) => ({ kind: s.kind.trim(), count: s.count })),
         tests: allTests.map((x) => ({ kind: x.kind, target: x.target, disease: x.disease })),
+        no_flock: who === "farm" && noFlock,
       };
       const o = edit ? await labDeskApi.updateOrder(token, edit.id, body) : await labDeskApi.createOrder(token, body);
       onSaved(o);
@@ -248,7 +264,7 @@ export default function OrderDialog({ token, edit, onClose, onSaved }: {
                   <select value={b.house_id ?? ""} onChange={(e) => { set({ house_id: Number(e.target.value) || null }); setAgeTouched(false); }}>
                     <option value="">{t("고르지 않음")}</option>
                     {farm.houses.map((h) => (
-                      <option key={h.id} value={h.id}>{h.name}{h.flock ? ` · ${t("{d}일령", { d: h.flock.age_days })}` : ""}</option>
+                      <option key={h.id} value={h.id}>{h.name}{h.flock ? ` · ${ageOf(h.flock.age_days)}` : ""}</option>
                     ))}
                   </select>
                 </label>
@@ -267,10 +283,19 @@ export default function OrderDialog({ token, edit, onClose, onSaved }: {
                 <input inputMode="numeric" value={b.age_days ?? ""} onChange={(e) => { setAgeTouched(true); set({ age_days: e.target.value === "" ? null : Number(e.target.value.replace(/\D/g, "")) }); }} />
                 {autoAge !== null && !ageTouched && <small className="dk-hint">{t("계군 입추일로 자동 계산")}</small>}
               </label>
-              {(who === "client" || !managed) && (
-                <label>{t("입추일 (알면)")}<input type="date" value={b.placed_on ?? ""} onChange={(e) => set({ placed_on: e.target.value || null })} /></label>
+              {(who === "client" || !managed || autoAge === null) && (
+                <label>{who === "farm" ? t("입추일 (모르면 일령)") : t("입추일 (알면)")}<input type="date" value={b.placed_on ?? ""} onChange={(e) => set({ placed_on: e.target.value || null })} /></label>
               )}
             </div>
+            {who === "farm" && (
+              <div className="dk-flock">
+                <span>{t("계군번호")}</span>
+                {noFlock ? <em>{t("계군 없는 시료로 접수합니다. 누적 추이에는 들어가지 않습니다.")}</em>
+                  : code ? <b className="fk-no">{code}</b>
+                  : <em>{newFarm ? t("접수하면 계사와 입추일(또는 일령)로 붙습니다") : t("계사와 입추일(또는 일령)을 넣으면 자동으로 붙습니다")}</em>}
+                <label className="dk-inline"><input type="checkbox" checked={noFlock} onChange={(e) => setNoFlock(e.target.checked)} />{t("계군 없는 시료 (사료·물·환경)")}</label>
+              </div>
+            )}
             <datalist id="dk-sample-kinds">{SAMPLE_KINDS.map((s) => <option key={s} value={t(s)} />)}</datalist>
             <div className="dk-samples">
               {b.samples.map((s, i) => (
@@ -306,6 +331,7 @@ export default function OrderDialog({ token, edit, onClose, onSaved }: {
                     <li key={i}>
                       <span className={`dk-kind k-${x.kind}`}>{t(LAB_KINDS.find((l) => l.code === x.kind)?.label ?? x.kind)}</span>
                       {x.target}
+                      {next && <small className="fk-no">{next[x.kind]}</small>}
                       <small>{d ? t("{d} 예정", { d: md(d) }) : t("소요일 없음")}</small>
                       <button type="button" className="dk-x" aria-label={t("빼기")} onClick={() => setTests(tests.filter((_, j) => j !== i))}>×</button>
                     </li>

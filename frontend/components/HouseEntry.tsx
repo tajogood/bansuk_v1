@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "@/lib/i18n";
 import Keypad from "./Keypad";
 import { buildFields, display, toApi, type Field } from "@/lib/fields";
-import { num } from "@/lib/format";
+import { num, ageText } from "@/lib/format";
 import type { HouseView, InputConfig, Warning } from "@/lib/types";
 
 type Props = {
@@ -152,7 +152,8 @@ export default function HouseEntry({ view, config, position, saving, onBack, onS
         <div className="entry-title">
           <h1>{view.house.name}</h1>
           <p>
-            {view.flock ? t("{w}주령 ({d}일령)", { w: view.flock.age_weeks, d: view.flock.age_days }) : t("계군 정보 없음")}
+            {view.flock ? ageText(view.flock.age_weeks, view.flock.age_days) : t("계군 정보 없음")}
+            {view.flock?.code && <span className="sep fk-no">{view.flock.code}</span>}
             {view.expected_start_count !== null && <span className="sep">{t("{n}수", { n: num(view.expected_start_count) })}</span>}
           </p>
         </div>

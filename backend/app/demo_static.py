@@ -108,6 +108,7 @@ def build() -> None:
     # 1) 이름
     for f in db.query(Farm):
         f.name = FARM_RENAME.get(f.name, f.name)
+        f.code = None  # 새 이름으로 약칭을 다시 만든다
     for u in db.query(User):
         u.name = USER_RENAME.get(u.name, u.name)
     for p in db.query(VaccineProgram):
@@ -119,7 +120,7 @@ def build() -> None:
             fl.program_name = fl.program_name.replace("반석 ", "")
     for s in db.query(LabSubmission):
         if s.report_no:
-            s.report_no = s.report_no.replace("DEMO-SERO-", "GF26-S").replace("DEMO-PCR-", "GF26-P")
+            s.report_no = s.report_no.replace("DEMO-SERO-", "GF26-SERO-").replace("DEMO-PCR-", "GF26-PCR-")
     c = db.query(Consultancy).first()
     c.name = CONSULTANCY
     db.commit()
@@ -316,7 +317,7 @@ def _lab(db, vet, today, rnd) -> None:
     from .services.flocks import age_days as _age
 
     c = db.query(Farm).filter_by(name="햇살농장").one().consultancy_id
-    db.merge(LabLetterhead(consultancy_id=c, name=LAB_NAME, name_en="GREENFIELD POULTRY LAB (DEMO)",
+    db.merge(LabLetterhead(consultancy_id=c, numbering={"prefix": "GF"}, name=LAB_NAME, name_en="GREENFIELD POULTRY LAB (DEMO)",
                            address="충청북도 가상시 데모로 123", contact="TEL 000-0000-0000 · FAX 000-0000-0001",
                            note="* 이 결과서는 데모용 가상 자료입니다."))
 
@@ -345,7 +346,7 @@ def _lab(db, vet, today, rnd) -> None:
                 no += 1
                 s = LabSubmission(consultancy_id=c, farm_id=f.id, house_id=h.id, flock_id=fl.id, kind="serology", status="issued",
                                   sampled_on=day, requested_on=day, issued_on=day + dt.timedelta(days=3), method="HI/ELISA",
-                                  age_days=_age(fl, day), report_no=f"GF26-S{no:04d}", requester="김도윤 대표",
+                                  age_days=_age(fl, day), report_no=f"GF26-SERO-{no:04d}", requester="김도윤 대표",
                                   head_count=loc.start_count, created_by=vet.id)
                 db.add(s)
                 db.flush()
@@ -362,13 +363,40 @@ def _lab(db, vet, today, rnd) -> None:
                         k += 1
                     lines.append(OPINIONS[mode].format(ag=ANTIGENS[ag][0].split(" ")[0]))
                 s.opinion = "\n".join(lines)
+    # 한 계군을 다섯 번 이어서: 1층 앞에서 먼저 오르고 3층 뒤(대각선 끝)가 두 달 뒤 따라 오르는 흐름
+    f = db.query(Farm).filter_by(name="햇살농장").one()
+    h = db.query(House).filter_by(farm_id=f.id, name="3동").one()
+    loc = (db.query(FlockLocation).filter(FlockLocation.house_id == h.id).order_by(FlockLocation.from_date.desc()).first())
+    if loc:
+        fl = db.get(Flock, loc.flock_id)
+        cells = [("1층", "front"), ("1층", "back"), ("3층", "front"), ("3층", "back")]
+        story = {"ib_elisa": [(3, 3, 3, 3), (7, 4, 5, 3), (9, 7, 8, 5), (10, 9, 9, 8), (10, 10, 10, 10)],
+                 "nd_hi": [(6, 6, 6, 6), (8, 8, 8, 8), (8, 8, 8, 7), (7, 8, 7, 7), (8, 8, 8, 8)]}
+        for step, ago in enumerate((150, 118, 88, 55, 24)):
+            day = today - dt.timedelta(days=ago)
+            if day < fl.placed_on:
+                continue
+            no += 1
+            s = LabSubmission(consultancy_id=c, farm_id=f.id, house_id=h.id, flock_id=fl.id, kind="serology", form="sero_table", status="issued",
+                              sampled_on=day, requested_on=day, issued_on=day + dt.timedelta(days=3), method="HI/ELISA", age_days=_age(fl, day),
+                              report_no=f"GF26-SERO-{no:04d}", requester="김도윤 대표", head_count=loc.start_count, created_by=vet.id,
+                              opinion="계사 앞쪽과 뒤쪽, 아래층과 위층을 나눠 채혈했습니다. 이전 채혈과 이어서 봐 주세요.")
+            db.add(s)
+            db.flush()
+            k = 0
+            for ag, steps in story.items():
+                for (lay, pos), m in zip(cells, steps[step]):
+                    counts = dist(m, 10)
+                    db.add(SeroResult(submission_id=s.id, antigen=ag, group_label=f"{lay} {'앞' if pos == 'front' else '뒤'}", layer=lay, position=pos,
+                                      counts=counts, n=sum(counts), mean=mean_of(counts), sort_order=k))
+                    k += 1
     # 세균 배양 (대장균 분리 + 약제 감수성은 메모로)
     f = db.query(Farm).filter_by(name="햇살농장").one()
     h = db.query(House).filter_by(farm_id=f.id, name="4동").one()
     day = today - dt.timedelta(days=9)
-    s = LabSubmission(consultancy_id=c, farm_id=f.id, house_id=h.id, kind="culture", status="issued", sampled_on=day, requested_on=day,
+    s = LabSubmission(consultancy_id=c, farm_id=f.id, house_id=h.id, kind="culture", form="culture", status="issued", sampled_on=day, requested_on=day,
                       issued_on=day + dt.timedelta(days=4), method="세균 배양·동정", target="E. coli", disease="colibacillosis",
-                      report_no="GF26-B0012", created_by=vet.id,
+                      report_no="GF26-Bact-0012", created_by=vet.id,
                       opinion="간·심장에서 대장균(E. coli)이 분리되었습니다. 약제 감수성: 아목시실린 감수성, 엔로플록사신 중간, "
                               "테트라사이클린 내성. 처방 약제로 5일 투약 뒤 경과를 봐 주세요.")
     db.add(s)
@@ -416,10 +444,10 @@ def _lab_more(db, vet, today) -> None:
         for i, (smp, res, ctl) in enumerate(samples):
             db.add(LabSample(submission_id=s.id, sample=smp, result=res, control=ctl, sort_order=i))
 
-    pcr("2동", 34, "GF26-P0007", "AI (M gene, H5·H9)", "ai",
+    pcr("2동", 34, "GF26-PCR-0007", "AI (M gene, H5·H9)", "ai",
         [("AI 양성 대조", "positive", True), ("AI 음성 대조", "negative", True), ("구강·총배설강 스왑 (10수 합침)", "negative", False)],
         "정기 예찰 시료에서 AI 유전자가 검출되지 않았습니다 (음성). 겨울철 철새 도래기에는 차단방역을 계속 강화해 주세요.")
-    pcr("5동", 52, "GF26-P0011", "MG·MS (PCR)", "mg",
+    pcr("5동", 52, "GF26-PCR-0011", "MG·MS (PCR)", "mg",
         [("MG 양성 대조", "positive", True), ("MS 양성 대조", "positive", True), ("음성 대조", "negative", True),
          ("기관 스왑 (MG)", "negative", False), ("기관 스왑 (MS)", "positive", False)],
         "MG는 음성, MS는 양성입니다. 산란율·난각 질(난각 끝 얇아짐)을 함께 보고, 호흡기 증상이 늘면 투약을 검토합니다. "
@@ -433,7 +461,7 @@ CONSULT = [  # (며칠 전, 동, 주제, 관찰, 조치, 결과 확인 며칠 �
      "안쪽 전구 교체·청소로 조도 맞추기, 1주 뒤 산란율 다시 확인", None),
     (8, "4동", "disease",
      "하루 폐사 15수 안팎으로 늘어 부검 5수\n간·심장 표면 섬유소성 삼출물, 난황성 복막염 1수\n대장균증 의심",
-     "간·심장 시료로 세균 배양·약제 감수성 의뢰 (GF26-B0012)\n아목시실린 음수투약 5일, 휴약 7일 지키기\n깔짚·급수라인 소독", (6, "투약 뒤 폐사가 하루 4~5수로 줄어 평소 수준으로 돌아옴. 배양 결과 아목시실린 감수성 확인")),
+     "간·심장 시료로 세균 배양·약제 감수성 의뢰 (GF26-Bact-0012)\n아목시실린 음수투약 5일, 휴약 7일 지키기\n깔짚·급수라인 소독", (6, "투약 뒤 폐사가 하루 4~5수로 줄어 평소 수준으로 돌아옴. 배양 결과 아목시실린 감수성 확인")),
     (24, None, "environment",
      "낮 최고 계사 온도 30℃ 넘는 날이 이어짐\n휀 2대 벨트 늘어짐, 쿨링패드 한쪽 막힘",
      "휀 벨트 교체, 쿨링패드 세척\n더운 날 오후 비타민·전해질 음수 급여", (10, "계사 최고 온도 2~3℃ 낮아지고 사료 섭취 회복")),

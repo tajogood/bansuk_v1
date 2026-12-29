@@ -59,7 +59,7 @@ def flock_board(db: Session, farm: Farm) -> dict:
             reasons.append(("watch", "손익분기 아래" if h["cull"]["days"] == 0 else f"약 {h['cull']['days']}일 뒤 손익분기"))
         cards.append({
             "house_id": h["house_id"], "house": h["house"], "flock_id": flock.id, "flock": flock.name or flock.placed_on.isoformat(),
-            "placed_on": flock.placed_on.isoformat(), "rearing": rearing, "age_weeks": h.get("age_weeks"), "birds": h.get("birds"),
+            "placed_on": flock.placed_on.isoformat(), "rearing": rearing, "age_weeks": h.get("age_weeks"), "age_days": h.get("age_days"), "flock_code": flock.code, "birds": h.get("birds"),
             "lay": lay, "std_lay": std, "egg_weight": h.get("egg_weight"), "std_egg_weight": h.get("std_egg_weight"),
             "feed_g": h.get("feed_g"), "std_feed_g": h.get("std_feed_g"),
             # 기준 범위 (화면 색칠도 고정 폭이 아니라 이 범위로)
@@ -84,6 +84,7 @@ def flock_board(db: Session, farm: Farm) -> dict:
         "birds": sum(c["birds"] or 0 for c in cards),
         "lay": round(sum((c["lay"] or 0) * (c["birds"] or 0) for c in laying) / birds, 1) if birds else None,
         "std_lay": _wavg([(c["std_lay"], c["birds"]) for c in laying]),
+        "avg_age_days": round(sum((c["age_days"] or 0) * (c["birds"] or 0) for c in laying) / birds) if birds else None,
         "avg_age": round(sum((c["age_weeks"] or 0) * (c["birds"] or 0) for c in laying) / birds) if birds else None,
     }
     return {"as_of": last.isoformat(), "flocks": cards, "summary": summary, "references": list(refs.values())}

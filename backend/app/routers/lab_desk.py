@@ -35,6 +35,7 @@ from ..models import (
     Vaccine,
 )
 from ..security import BANSUK_ROLES, RESEARCHER_ROLE, STAFF_ROLES, current_cid, current_user
+from ..services import flockcode, labno
 from ..services.flocks import age_days, flock_location_at
 from .. import lab_letterhead as letterhead
 from ..storage import storage
@@ -42,7 +43,6 @@ from .lab import KINDS, LabIn, _apply, _detail, _has_rows
 
 router = APIRouter(prefix="/api/lab", tags=["lab-desk"])
 
-KIND_PREFIX = {"pcr": "PCR", "serology": "SERO", "culture": "BAC", "other": "ETC"}
 CLIENT_KINDS = ("institute", "company", "hatchery", "person", "other")
 STAGES = ("requested", "entering", "ready", "issued")
 
@@ -79,11 +79,6 @@ def _next_no(db: Session, col, prefix: str, width: int) -> str:
         if m:
             n = max(n, int(m.group(1)))
     return f"{prefix}{n + 1:0{width}d}"
-
-
-def next_report_no(db: Session, kind: str, day: dt.date) -> str:
-    prefix = f"{KIND_PREFIX.get(kind, 'ETC')}{day:%y}-"
-    return _next_no(db, LabSubmission.report_no, prefix, 3)
 
 
 def next_order_no(db: Session, day: dt.date) -> str:
@@ -231,6 +226,7 @@ def _order_brief(db: Session, o: LabOrder, subs: list[LabSubmission], cache: dic
         "farm": farm.name if farm else None,
         "house_id": o.house_id,
         "house": house.name if house else o.house_label,
+        "flock_code": o.flock_code,
         "client_id": o.client_id,
         "client": client.name if client else None,
         "project_id": o.project_id,
@@ -285,7 +281,7 @@ def list_orders(
     if q:
         k = q.strip().casefold()
         items = [i for i in items if any(k in (str(i.get(f) or "")).casefold()
-                                         for f in ("farm", "client", "project", "order_no", "house", "samples_text"))
+                                         for f in ("farm", "client", "project", "order_no", "house", "flock_code", "samples_text"))
                  or any(k in (t["target"] or "").casefold() or k in (t["report_no"] or "").casefold() for t in i["tests"])]
     today = _today()
     month0 = today.replace(day=1)
@@ -337,6 +333,19 @@ class OrderIn(BaseModel):
     note: str | None = Field(default=None, max_length=2000)
     due_on: dt.date | None = None  # 직접 정한 예정일 (비우면 소요일로 계산)
     tests: list[TestLine] = Field(default_factory=list, max_length=30)
+    no_flock: bool = False  # 계군과 상관없는 시료 (사료·물·환경 등): 계군번호 없이 접수
+
+
+def _need_flock(db: Session, o: LabOrder, body: OrderIn) -> None:
+    """농장 검사는 계군번호가 있어야 누적으로 볼 수 있다. 계사와 입추일(또는 일령)이 있으면 번호는 자동."""
+    if o.farm_id is None or body.no_flock:
+        return
+    farm = db.get(Farm, o.farm_id)
+    flockcode.sync_lab(db, o, farm)
+    if not o.flock_code:
+        raise HTTPException(400, "계군번호를 만들 수 없습니다. 입추일이나 일령을 적어 주세요 (사료·환경 시료면 '계군 없는 시료'를 고르세요)")
+    if not o.house_id and not o.house_label:
+        raise HTTPException(400, "계군번호에 들어갈 계사를 고르거나 적어 주세요 (사료·환경 시료면 '계군 없는 시료'를 고르세요)")
 
 
 def _sub_in(o: LabOrder, t: TestLine | LabSubmission, requester: str | None) -> LabIn:
@@ -398,10 +407,11 @@ def create_order(body: OrderIn, user: User = Depends(current_user), db: Session 
         raise HTTPException(400, "맡길 검사를 하나 이상 골라 주세요")
     o = LabOrder(consultancy_id=current_cid(), requested_by=user.id)
     _fill_order(db, o, body)
+    _need_flock(db, o, body)
     o.order_no = next_order_no(db, o.received_on)
     db.add(o)
     db.flush()
-    subs = []
+    subs: list[LabSubmission] = []
     for t in body.tests:
         s = LabSubmission(created_by=user.id, source="manual", order_id=o.id)
         db.add(s)
@@ -410,7 +420,7 @@ def create_order(body: OrderIn, user: User = Depends(current_user), db: Session 
         s.age_days = o.age_days
         s.flock_id = o.flock_id
         db.flush()
-        s.report_no = next_report_no(db, s.kind, o.received_on)
+        s.report_no = labno.for_order(db, o.consultancy_id, s.kind, o.received_on, subs)
         subs.append(s)
     recompute_due(db, o, subs)
     db.flush()
@@ -438,7 +448,10 @@ def update_order(oid: int, body: OrderIn, user: User = Depends(current_user), db
     """접수 내용 고치기 (대표·운영팀장). 아직 발행하지 않은 성적서에 머리 정보를 다시 적는다. 검사 추가도 여기서."""
     _boss(user)
     o = _order(db, user, oid)
+    had = o.flock_code
     _fill_order(db, o, body)
+    if had:  # 예전에 계군 없이 받은 접수는 다른 칸만 고칠 수 있게 그대로 둔다
+        _need_flock(db, o, body)
     subs = _subs(db, [o.id])[o.id]
     for s in subs:
         if s.status == "issued":
@@ -455,7 +468,7 @@ def update_order(oid: int, body: OrderIn, user: User = Depends(current_user), db
         _apply(db, s, _sub_in(o, t, user.name))
         s.status, s.age_days, s.flock_id = "requested", o.age_days, o.flock_id
         db.flush()
-        s.report_no = next_report_no(db, s.kind, o.received_on)
+        s.report_no = labno.for_order(db, o.consultancy_id, s.kind, o.received_on, subs)
         subs.append(s)
     recompute_due(db, o, subs)
     audit(db, user.id, "lab_order_updated", target_farm_id=o.farm_id, detail={"order_id": o.id})
@@ -606,6 +619,41 @@ class LetterheadIn(BaseModel):
     address: str | None = Field(default=None, max_length=200)
     contact: str | None = Field(default=None, max_length=200)
     note: str | None = Field(default=None, max_length=300)
+
+
+class NumberingIn(BaseModel):
+    prefix: str = Field(default="", max_length=6, pattern=r"^[A-Za-z0-9가-힣]*$")
+    pcr: str = Field(default="PCR", min_length=1, max_length=8, pattern=r"^[A-Za-z0-9가-힣.]+$")
+    serology: str = Field(default="SERO", min_length=1, max_length=8, pattern=r"^[A-Za-z0-9가-힣.]+$")
+    culture: str = Field(default="Bact", min_length=1, max_length=8, pattern=r"^[A-Za-z0-9가-힣.]+$")
+    other: str = Field(default="ETC", min_length=1, max_length=8, pattern=r"^[A-Za-z0-9가-힣.]+$")
+
+
+def _numbering_out(db: Session, user: User) -> dict:
+    cid = current_cid()
+    return {**labno.settings(db, cid), "next": {k: labno.next_no(db, cid, k) for k in labno.GROUPS}, "can_edit": user.role in BANSUK_ROLES}
+
+
+@router.get("/numbering")
+def get_numbering(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """접수번호 규칙과 분야별 다음 번호."""
+    _staff(user)
+    return _numbering_out(db, user)
+
+
+@router.put("/numbering")
+def put_numbering(body: NumberingIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """접수번호 규칙 바꾸기. 이미 붙은 번호는 그대로, 다음 번호부터."""
+    _boss(user)
+    v = body.model_dump()
+    if len({v[k].casefold() for k in labno.GROUPS}) < len(labno.GROUPS):
+        raise HTTPException(400, "분야마다 다른 글자를 써 주세요")
+    lh = _lh(db) or LabLetterhead(consultancy_id=current_cid())
+    db.add(lh)
+    lh.numbering = v
+    audit(db, user.id, "lab_numbering_changed", detail=v)
+    db.commit()
+    return _numbering_out(db, user)
 
 
 def _lh(db: Session) -> LabLetterhead | None:
@@ -847,8 +895,8 @@ def farm_brief(db: Session, f: Farm | None, focus_house: int | None = None, toda
             if v:
                 last_vx = {"name": v[1], "date": _d(v[0].date), "age_days": age_days(fl, v[0].date)}
         houses.append({
-            "id": h.id, "name": h.name, "kind": h.kind, "focus": h.id == focus_house,
-            "flock": ({"id": fl.id, "name": fl.name, "placed_on": _d(fl.placed_on), "age_days": age_days(fl, today),
+            "id": h.id, "name": h.name, "flock_code": loc.code if loc else None, "kind": h.kind, "focus": h.id == focus_house,
+            "flock": ({"id": fl.id, "name": fl.name, "code": loc.code, "placed_on": _d(fl.placed_on), "age_days": age_days(fl, today),
                        "breed": fl.breed, "placed_count": fl.placed_count, "status": fl.status, "last_vaccination": last_vx}
                       if fl else None),
         })
@@ -947,6 +995,20 @@ def lab_houses(farm_id: int, user: User = Depends(current_user), db: Session = D
     return farm_brief(db, f)
 
 
+@router.get("/flock-code")
+def flock_code_preview(farm_id: int, house_id: int | None = None, label: str | None = None, day: dt.date | None = None,
+                       placed_on: dt.date | None = None, age: int | None = None,
+                       user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """접수·입력 화면: 저장하면 붙을 계군번호 미리 보기."""
+    _staff(user)
+    f = db.get(Farm, farm_id)
+    if not f or f.consultancy_id != user.consultancy_id:
+        raise HTTPException(404, "농장을 찾을 수 없습니다")
+    if not house_id and not (label or "").strip():
+        return {"flock_code": None}
+    return {"flock_code": flockcode.resolve(db, f, house_id=house_id, label=label, day=day, placed_on=placed_on, age=age)}
+
+
 @router.get("/age")
 def age_at(house_id: int, day: dt.date, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """계사와 날짜로 그날 일령 (접수 화면에서 채취일을 바꿀 때)."""
@@ -958,5 +1020,5 @@ def age_at(house_id: int, day: dt.date, user: User = Depends(current_user), db: 
     loc = flock_location_at(db, h.id, day)
     fl = db.get(Flock, loc.flock_id) if loc else None
     return {"age_days": age_days(fl, day) if fl else None, "placed_on": _d(fl.placed_on) if fl else None,
-            "flock": fl.name if fl else None}
+            "flock": fl.name if fl else None, "flock_code": loc.code if loc else None}
 

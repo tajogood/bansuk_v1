@@ -3,6 +3,7 @@
 /* 농장 목록 (연구원·컨설팅사): 계사별 현재 일령·입추일·품종·최근 접종, 특이사항, 최근 검사.
    생산 자료(산란율·사료 등)는 없다. 특이사항은 대표·운영팀장이 적는다. */
 import { useEffect, useMemo, useState } from "react";
+import { ageOf } from "@/lib/format";
 import { labDeskApi, loadSession } from "@/lib/api";
 import { useLang, useT } from "@/lib/i18n";
 import type { LabFarmInfo, Session } from "@/lib/types";
@@ -76,18 +77,19 @@ export default function LabFarmsPage() {
               </header>
               {f.note && <p className="dk-note"><b>{t("특이사항")}</b> {f.note}</p>}
               <table className="dk-houses">
-                <thead><tr><th>{t("계사")}</th><th>{t("현재 일령")}</th><th>{t("입추일")}</th><th>{t("품종")}</th><th>{t("최근 접종")}</th></tr></thead>
+                <thead><tr><th>{t("계사")}</th><th>{t("계군번호")}</th><th>{t("현재 일령")}</th><th>{t("입추일")}</th><th>{t("품종")}</th><th>{t("최근 접종")}</th></tr></thead>
                 <tbody>
                   {f.houses.map((h) => (
                     <tr key={h.id}>
                       <td>{h.name}</td>
-                      <td>{h.flock ? t("{d}일", { d: h.flock.age_days }) : <span className="muted-c">{t("비어 있음")}</span>}</td>
+<td className="fk-no">{h.flock?.code ?? ""}</td>
+                      <td>{h.flock ? ageOf(h.flock.age_days) : <span className="muted-c">{t("비어 있음")}</span>}</td>
                       <td>{h.flock?.placed_on ?? ""}</td>
                       <td>{h.flock?.breed ?? ""}</td>
                       <td>{h.flock?.last_vaccination ? `${h.flock.last_vaccination.name} · ${h.flock.last_vaccination.date.slice(5)}` : ""}</td>
                     </tr>
                   ))}
-                  {f.houses.length === 0 && <tr><td colSpan={5} className="muted-c">{t("등록된 계사가 없습니다")}</td></tr>}
+                  {f.houses.length === 0 && <tr><td colSpan={6} className="muted-c">{t("등록된 계사가 없습니다")}</td></tr>}
                 </tbody>
               </table>
               <p className="muted-s">

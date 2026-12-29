@@ -2,6 +2,7 @@
 
 /* 농장 성적 비교 (컨설팅사 경영진): 주령이 달라도 공정하게 '기준 대비'로 줄 세운다. 기준은 출처 있는 DB 기준만. 돈 정보는 없다. */
 import SimpleBoard from "@/components/dash/SimpleBoard";
+import { ageShort } from "@/lib/format";
 import RefInfo from "@/components/RefInfo";
 import RefSource from "@/components/RefSource";
 import { useEffect, useState } from "react";
@@ -123,7 +124,7 @@ export default function BenchmarkPage() {
                         <td className="bm-rank">{x.rank ?? "–"}</td>
                         <td className="bm-farm"><a href={`/?farm=${x.farm_id}`}>{x.farm}</a>{x.region && <small>{x.region}</small>}</td>
                         <td>{x.birds?.toLocaleString() ?? "–"}</td>
-                        <td>{x.age_weeks ?? "–"}{x.age_weeks != null ? t("주") : ""}</td>
+                        <td>{ageShort(x.age_weeks, x.age_days)}</td>
                         <td>{f(x.lay)}%</td>
                         <td className="bm-bar">
                           {x.lay_dev != null ? (

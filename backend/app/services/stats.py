@@ -484,7 +484,7 @@ def forecast(items: list[dict], breed, as_of: dt.date, weeks: int = 8) -> dict:
             total[i] += v
         last7 = [compute(r).get("total_eggs") or 0 for r in it["recs"] if (as_of - r.date).days < 7]
         rows.append({"house": it["house"].name, "house_id": it["house"].id, "weeks": wk,
-                     "last_week": sum(last7), "age_weeks": age_days(it["flock"], as_of) // 7,
+                     "last_week": sum(last7), "age_weeks": age_days(it["flock"], as_of) // 7, "age_days": age_days(it["flock"], as_of), "flock_code": it["flock"].code,
                      "onset": age_days(it["flock"], as_of) / 7 < 24})
     starts = [(as_of + dt.timedelta(days=1 + 7 * i)).isoformat() for i in range(weeks)]
     # 지난 8주 실제 (산란 계사 합계, 7일 단위로 as_of 에서 거꾸로)
@@ -586,7 +586,7 @@ def siblings(db: Session, items: list[dict], breed, as_of: dt.date) -> list[dict
                 elif kind == "mult" and ref and v >= th * ref and v - ref >= 0.3:
                     flags.append({"house": r["house"], "key": key, "text": f"최근 28일 폐사가 {who}의 {v / ref:.1f}배"})
         f0 = g[0]["flock"]
-        out.append({"placed_on": f0.placed_on.isoformat(), "age_weeks": age_days(f0, as_of) // 7,
+        out.append({"placed_on": f0.placed_on.isoformat(), "age_weeks": age_days(f0, as_of) // 7, "age_days": age_days(f0, as_of),
                     "houses": rows, "flags": flags})
     return out
 
@@ -636,7 +636,8 @@ def dashboard(db: Session, farm: Farm, breed, cfg: dict, today: dt.date, days: i
                           "flags": sum(1 for p in pts if p.get("flag"))}
         houses.append({"house_id": it["house"].id, "house": it["house"].name, "kind": it["house"].kind,
                        "events": _events(db, it, cut, as_of),
-                       "flock": it["flock"].name, "age_weeks": age_days(it["flock"], as_of) // 7,
+                       "flock": it["flock"].name, "flock_code": it["flock"].code, "age_weeks": age_days(it["flock"], as_of) // 7,
+                       "age_days": age_days(it["flock"], as_of),
                        "birds": it["recs"][-1].bird_count if it["recs"] else None, "metrics": metrics,
                        "alerts": alerts})
     fc = forecast(items, breed, as_of)
@@ -737,7 +738,7 @@ def _farm_signals(db: Session, farm: Farm, breed, cfg: dict, today: dt.date, day
         if (not last_rec or (today - last_rec).days >= 2) and h_level != "danger":
             h_level = "missing"
         houses.append({"house_id": it["house"].id, "house": it["house"].name, "kind": it["house"].kind,
-                       "age_weeks": age_days(it["flock"], as_of) // 7,
+                       "age_weeks": age_days(it["flock"], as_of) // 7, "age_days": age_days(it["flock"], as_of), "flock_code": it["flock"].code,
                        "birds": it["recs"][-1].bird_count if it["recs"] else None,
                        "last_record": last_rec.isoformat() if last_rec else None,
                        "entered_today": bool(last_rec and last_rec == today),

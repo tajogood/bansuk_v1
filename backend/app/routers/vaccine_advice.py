@@ -85,7 +85,7 @@ def _flock_brief(db: Session, f: Flock, today: dt.date) -> dict:
     loc = db.query(FlockLocation).filter(FlockLocation.flock_id == f.id).order_by(FlockLocation.from_date.desc()).first()
     house = db.get(House, loc.house_id) if loc else None
     return {
-        "id": f.id, "name": f.name, "placed_on": f.placed_on.isoformat(), "placed_count": f.placed_count, "status": f.status,
+        "id": f.id, "name": f.name, "code": f.code, "placed_on": f.placed_on.isoformat(), "placed_count": f.placed_count, "status": f.status,
         "hatchery": f.hatchery,
         "age_days": age_days(f, min(today, f.closed_on) if f.closed_on else today) if f.placed_on <= today else 0,
         "house": house.name if house else None, "house_kind": house.kind if house else None,

@@ -2,6 +2,7 @@
 
 /* 계군 성적표: 입추수 기준 누적 성적을 비교 기준(출처 있는 DB 기준)·이전 계군과 같은 주령에서 비교한다. */
 import { useEffect, useMemo, useState } from "react";
+import { ageText } from "@/lib/format";
 import LineChart, { type Series } from "@/components/viz/LineChart";
 import RefInfo from "@/components/RefInfo";
 import RefSource from "@/components/RefSource";
@@ -68,7 +69,7 @@ export default function FlockCardPage() {
         <div>
           <h1>{t("계군 성적표")}</h1>
           <p>
-            {card ? <>{card.flock.name ?? t("{d} 입추", { d: card.flock.placed_on })}{s ? ` · ${t("{n}주령", { n: s.age_weeks })}` : ""}</> : " "}
+            {card ? <><b className="fc-no">{card.flock.code ?? card.flock.name ?? t("{d} 입추", { d: card.flock.placed_on })}</b>{s ? ` · ${ageText(s.age_weeks, s.age_days)}` : ""}</> : " "}
           </p>
         </div>
         <button type="button" className="btn-ghost fc-print" onClick={() => window.print()}>{t("인쇄")}</button>

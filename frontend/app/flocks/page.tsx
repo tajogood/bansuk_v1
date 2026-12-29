@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import LangToggle from "@/components/LangToggle";
 import NotificationBell from "@/components/NotificationBell";
 import { flocksApi, loadSession } from "@/lib/api";
-import { dateLabel, num } from "@/lib/format";
+import { dateLabel, num, ageOf } from "@/lib/format";
 import { k, tr, useLang, useT } from "@/lib/i18n";
 import type { FlockBoard, ManagedFlock, Session } from "@/lib/types";
 import "../cases.css";
@@ -28,7 +28,7 @@ function todayLocal() {
 }
 
 function ageText(days: number) {
-  return tr("{w}주령 ({d}일령)", { w: Math.floor(days / 7), d: days });
+  return ageOf(days);
 }
 
 function FlockSheet({ sheet, board, token, farmId, onDone, onClose }: { sheet: Sheet; board: FlockBoard; token: string; farmId: number; onDone: (msg: string) => void; onClose: () => void }) {
@@ -320,7 +320,7 @@ export default function FlocksPage() {
                         <div className="fl-flock">
                           <span className="fl-age">{ageText(h.flock.age_days)}</span>
                           <span>
-                            {h.flock.name ?? t("{d} 입추", { d: h.flock.placed_on })}
+                            <b className="fk-no">{h.flock.code}</b>{" · "}{h.flock.name ?? t("{d} 입추", { d: h.flock.placed_on })}
                             {h.flock.breed ? ` · ${t(h.flock.breed)}` : ""}
                           </span>
                           <span className="cs-muted">
@@ -343,6 +343,11 @@ export default function FlocksPage() {
                           <a className="fl-vx" href={`/flock-card/?farm=${farmId}&flock=${h.flock.id}`}>
                             {t("성적표")}
                           </a>
+                          {h.flock.code && (
+                            <a className="fl-vx" href={`/lab/?farm=${farmId}&flock=${encodeURIComponent(h.flock.code)}`}>
+                              {t("누적 검사")}
+                            </a>
+                          )}
                           <a className="fl-vx" href={`/vaccination/?flock=${h.flock.id}`}>
                             {t("백신 접종")}
                           </a>
@@ -377,7 +382,7 @@ export default function FlocksPage() {
                   {board.closed.map((f) => (
                     <li key={f.id}>
                       <div>
-                        <strong>{f.name ?? t("{d} 입추", { d: f.placed_on })}</strong>
+                        <strong><span className="fk-no">{f.code}</span> {f.name ?? t("{d} 입추", { d: f.placed_on })}</strong>
                         <span className="cs-muted">
                           {f.locations.map((l) => l.house).join(" → ")} · {f.placed_on} ~ {f.closed_on} · {t(REASONS[f.close_reason ?? "other"])}
                         </span>
@@ -414,7 +419,7 @@ export default function FlocksPage() {
                     className="link-btn cs-danger"
                     onClick={() => window.confirm(t("이 계군을 지울까요?")) && act(() => flocksApi.remove(session.token, f.id), t("계군을 지웠습니다"))}
                   >
-                    {f.current_house?.name} · {t("{d} 입추", { d: f.placed_on })}
+                    {f.code} · {f.current_house?.name} · {t("{d} 입추", { d: f.placed_on })}
                   </button>
                 ))}
               </details>

@@ -80,6 +80,7 @@ def _flock_dict(db: Session, f: Flock, today: dt.date, counts: dict[int, int] | 
     return {
         "id": f.id,
         "name": f.name,
+        "code": cur.code if cur else None,
         "placed_on": f.placed_on.isoformat(),
         "placed_count": f.placed_count,
         "breed": f.breed,
@@ -106,6 +107,7 @@ def _flock_dict(db: Session, f: Flock, today: dt.date, counts: dict[int, int] | 
                 "from": l.from_date.isoformat(),
                 "to": l.to_date.isoformat() if l.to_date else None,
                 "start_count": l.start_count,
+                "code": l.code,
             }
             for l in locs
         ],
@@ -351,10 +353,13 @@ def delete_flock(flock_id: int, user: User = Depends(current_user), db: Session 
         db.delete(l)
     db.flush()
     db.query(DailyRecord).filter(DailyRecord.flock_id == f.id).update({DailyRecord.flock_id: None}, synchronize_session=False)
-    from ..models import FlockProgram, NecropsyCase, Vaccination
+    from ..models import FlockProgram, LabOrder, LabSubmission, NecropsyCase, Vaccination
 
     if db.query(Vaccination).filter(Vaccination.flock_id == f.id).first():
         raise HTTPException(400, "접종 기록이 있는 계군은 지울 수 없습니다")
+    for m in (LabSubmission, LabOrder):  # 성적서는 남기고 연결만 끊는다 (번호는 성적서의 입추일로 다시 만든다)
+        for x in db.query(m).filter(m.flock_id == f.id):
+            x.flock_id = None
     db.query(FlockProgram).filter(FlockProgram.flock_id == f.id).delete(synchronize_session=False)
     db.query(NecropsyCase).filter(NecropsyCase.flock_id == f.id).update({NecropsyCase.flock_id: None}, synchronize_session=False)
     farm_id = f.farm_id

@@ -37,7 +37,7 @@ def lookup_by_token(token: str) -> dict | None:
         u = db.get(User, row.user_id) if row else None
         val = _normalize(u.display_aliases) if u else None
         if u:
-            val = _with_brand(val, _consultancy_name(db, u))
+            val = _with_brand(_with_codes(db, u, val), _consultancy_name(db, u))
     finally:
         db.close()
     if len(_cache) > 5000:
@@ -87,6 +87,27 @@ def brand_pairs(name: str) -> list[tuple[str, str]]:
     return pairs
 
 
+def _with_codes(db, u, al: dict | None) -> dict | None:
+    """계군 고유번호 앞의 농장 약칭도 가린다: 이름이 가려지는 농장이면 가린 이름으로 만든 약칭으로."""
+    if not al or not al["fwd"]:
+        return al
+    from ..models import Farm
+    from ..security import user_cid
+    from .flockcode import short_farm
+
+    pairs, shown_codes = [], set()
+    for name, code in db.query(Farm.name, Farm.code).filter(Farm.consultancy_id == user_cid(db, u), Farm.code.isnot(None)):
+        shown = _sub(name, al["fwd"])
+        if shown != name:
+            c = short_farm(shown)
+            shown_codes.add(c)
+            pairs.append((f"{code}-", f"{c}-"))
+            if len(code) >= 2:
+                pairs.append((code, c))
+    names = {a for a, _ in al["fwd"]}
+    return {**al, "codes": shown_codes, "fwd": sorted(al["fwd"] + [p for p in pairs if p[0] not in names], key=lambda kv: -len(kv[0]))}
+
+
 def _with_brand(al: dict | None, name: str | None) -> dict | None:
     """처음 회사가 아닌 컨설팅사 계정이면 응답의 회사 이름을 바꾼다 (요청은 그대로)."""
     if not name or name == BRAND:
@@ -126,7 +147,9 @@ def incoming(obj: Any, al: dict) -> Any:
         return [incoming(x, al) for x in obj]
     if isinstance(obj, dict):
         # '비공개'로 보인 칸은 보내지 않은 것으로 (원래 값을 지킨다)
-        return {k: incoming(v, al) for k, v in obj.items() if not (k in al["mask"] and v == MASKED)}
+        # 가린 농장 약칭도 그대로 돌아오면 보내지 않은 것으로 (짧은 글자라 거꾸로 바꾸지 않는다)
+        return {k: incoming(v, al) for k, v in obj.items()
+                if not (k in al["mask"] and v == MASKED) and not (k == "code" and isinstance(v, str) and v in al.get("codes", ()))}
     return obj
 
 

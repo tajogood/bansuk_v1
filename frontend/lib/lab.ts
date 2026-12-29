@@ -30,7 +30,7 @@ export const ANTIGENS: Opt[] = [
 export const LAB_KINDS: { code: LabKind; label: string }[] = [
   { code: "pcr", label: k("PCR") },
   { code: "serology", label: k("혈청 항체가") },
-  { code: "culture", label: k("세균 배양") },
+  { code: "culture", label: k("세균 검사") },
   { code: "other", label: k("기타 검사") },
 ];
 
@@ -73,7 +73,8 @@ export const FORMS: { code: LabForm; label: string; hint: string }[] = [
   { code: "qpcr", label: k("실시간 PCR (Ct)"), hint: k("시료별 Ct값, 증폭 곡선") },
   { code: "elisa", label: k("ELISA 항체가"), hint: k("시료별 O.D.·S/P·Titer → 역가군·판정") },
   { code: "sero_table", label: k("혈청 분포표 (HI 등)"), hint: k("항원별 역가군 마리 수") },
-  { code: "other", label: k("기타 검사"), hint: k("세균 배양 등 시료별 결과") },
+  { code: "culture", label: k("세균 검사"), hint: k("배양·동정, 시료별 분리 여부") },
+  { code: "other", label: k("기타 검사"), hint: k("그 밖의 시료별 결과") },
 ];
 
 export const IMAGE_KINDS: { code: string; label: string }[] = [

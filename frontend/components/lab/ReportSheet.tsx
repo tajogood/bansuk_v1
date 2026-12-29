@@ -5,9 +5,12 @@
 import { useEffect, useState } from "react";
 import { Tip } from "@/components/help/Help";
 import { DISEASES, label } from "@/lib/cases";
+import { ageOf } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { IMAGE_KINDS, MAX_GROUP, antigenName, countsOf, elisaStats, formName, isGenericTitle, resultName } from "@/lib/lab";
 import { GelFigure } from "./GelMarks";
+import HouseSection from "./HouseSection";
+import "./history.css";
 import SeroDist, { GradePill, bandName } from "./SeroDist";
 import type { LabDetail, LabHouseRow, LabImageItem, LabLetterhead, LabSampleRow, SeroEval, SeroRow } from "@/lib/types";
 
@@ -296,7 +299,7 @@ function SeroTableView({ rows, ev }: { rows: SeroRow[]; ev?: SeroEval | null }) 
               const first = i === 0 || rows[i - 1].antigen !== r.antigen;
               return (
                 <tr key={r.id ?? i} className={`${first ? "is-first" : ""} ${r.position === "back" ? "is-back" : ""}`}>
-                  <th scope="row">{first && (<>{antigenName(r.antigen)}<GradePill g={grades.find((g) => g.antigen === r.antigen)} small /></>)}</th>
+                  <th scope="row">{first && (<>{antigenName(r.antigen)}<span className="lr-noprint"><GradePill g={grades.find((g) => g.antigen === r.antigen)} small /></span></>)}</th>
                   {hasGroup && (
                     <td className="lr-grp">
                       {r.layer ?? (r.position ? "" : r.group_label ?? "")}
@@ -331,10 +334,11 @@ function SeroTableView({ rows, ev }: { rows: SeroRow[]; ev?: SeroEval | null }) 
         <li><i className="k-dot" />{t("점: 평균")}</li>
         <li>{t("막대가 짧고 줄들이 한 자리에 모일수록 고릅니다")}</li>
         {Object.keys(cuts).length > 0 && (
-          <li className="lr-sd-key"><span className="is-lo">{t("초록")}</span>/<span className="is-hi">{t("빨강")}</span> {t("흩어짐: 우리 데이터의 같은 항원 줄 중 고른 쪽 40% / 넓게 퍼진 쪽 20%")}</li>
+          <li className="lr-sd-key lr-noprint"><span className="is-lo">{t("초록")}</span>/<span className="is-hi">{t("빨강")}</span> {t("흩어짐: 우리 데이터의 같은 항원 줄 중 고른 쪽 40% / 넓게 퍼진 쪽 20%")}</li>
         )}
       </ul>
-      <SeroDist rows={rows} ev={ev} maxG={max} />
+      {/* 지난 데이터와 견준 분포·등급은 화면에서만 본다 (PDF·JPG·인쇄에는 넣지 않음) */}
+      <div className="lr-noprint"><SeroDist rows={rows} ev={ev} maxG={max} /></div>
       {rows.some((r) => r.position) && (
         <div className="lr-fb">
           <p className="lr-fb-head">{t("앞·뒤 비교")}</p>
@@ -361,6 +365,7 @@ function SeroTableView({ rows, ev }: { rows: SeroRow[]; ev?: SeroEval | null }) 
                       {" · "}{big ? t("차이 큼") : t("차이 작음")}
                     </small>
                   )}
+                  <HouseSection rows={rs} />
                 </div>
               );
             })}
@@ -393,8 +398,8 @@ export default function ReportSheet({ d, opinionEditor }: { d: LabDetail; opinio
   // 계사별 값이 있으면 그것, 짝을 못 맞춘 성적서는 원문 그대로
   const placedShown = multi ? byHouse(rows, "placed_on", (v) => fmtD(String(v)) ?? String(v)) ?? d.placed_text ?? null
     : d.placed_on ? fmtD(d.placed_on) : d.placed_text ?? null;
-  const ageShown = multi ? byHouse(rows, "age_days", (v) => t("{d}일령", { d: v })) ?? d.age_text ?? null
-    : d.age_days != null ? t("{d}일령", { d: d.age_days }) : d.age_text ?? null;
+  const ageShown = multi ? byHouse(rows, "age_days", (v) => ageOf(Number(v))) ?? d.age_text ?? null
+    : d.age_days != null ? ageOf(d.age_days) : d.age_text ?? null;
   const form = d.form ?? (d.kind === "serology" ? "sero_table" : d.samples.some((s) => s.value && /^\d/.test(s.value)) ? "qpcr" : "gel");
   const farm = d.farm_label || d.farm || d.client || "";
   const house = d.house_label || d.house;
@@ -417,6 +422,12 @@ export default function ReportSheet({ d, opinionEditor }: { d: LabDetail; opinio
         {d.disease && <p className="lr-dis">{t("집계 질병")}: {label(DISEASES, d.disease)}</p>}
       </header>
       <dl className="lr-grid">
+        {d.farm_id && (
+          <div className="lr-wide lr-flock">
+            <dt>{t("계군번호")}</dt>
+            <dd>{d.flock_code ?? <span className="lr-noprint cs-muted">{t("입추일이나 일령을 넣으면 자동으로 붙습니다")}</span>}</dd>
+          </div>
+        )}
         {cells.map(([k, v, sub]) => (
           <div key={k}>
             <dt>{k}</dt>

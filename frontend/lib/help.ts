@@ -298,8 +298,8 @@ export const HELP: HelpTopic[] = [
         title: l("웹에서 직접 입력 (수의사·연구원)", "Entering on the web (staff)"),
         roles: ["staff"],
         steps: [
-          l("'결과 입력'에서 성적서 종류를 고릅니다: PCR(겔 사진), 실시간 PCR(Ct), ELISA 항체가, 혈청 분포표(HI 등), 기타.", "In Enter result, choose the report type: gel PCR, real-time PCR (Ct), ELISA titres, serology table (HI etc.) or other."),
-          l("성적서 정보(제목·접수번호·농장·계사·입추일·일령·채취일·검사방법·검사질병)를 적습니다.", "Fill in report details (title, report number, farm, house, placement date, age, sampling date, method, target)."),
+          l("'결과 입력'에서 성적서 종류를 고릅니다: PCR(겔 사진), 실시간 PCR(Ct), ELISA 항체가, 혈청 분포표(HI 등), 세균 검사, 기타.", "In Enter result, choose the report type: gel PCR, real-time PCR (Ct), ELISA titres, serology table (HI etc.), bacteria or other."),
+          l("성적서 정보(농장·계사·입추일·일령·채취일·검사방법·검사질병)를 적습니다. 접수번호는 비워 두면 분야별 다음 번호가, 계군번호는 계사와 입추일로 자동으로 붙습니다.", "Fill in report details (farm, house, placement date, age, sampling date, method, target). Leave the report number blank to get the next one for that field; the flock number comes from the house and placement date."),
           l("검사 이미지는 끌어다 놓거나, 장비 화면을 캡처해 ⌘V(Ctrl+V)로 붙여 넣습니다.", "Drop test images, or capture the instrument screen and paste with ⌘V (Ctrl+V)."),
           l("ELISA는 시료마다 O.D.·S/P·Titer를 넣으면 역가 범위표로 G가, 양성 기준으로 판정이 자동으로 정해지고 분포 그래프가 그려집니다.", "For ELISA, entering O.D., S/P and titre per sample sets G from the range table and the result from the cut-off, and draws the distribution."),
           l("실시간 PCR은 Ct값을 넣으면 양성, 비우면 음성입니다. 엑셀에서 표를 복사해 첫 칸에 붙여 넣으면 여러 줄이 한꺼번에 들어갑니다.", "For real-time PCR a Ct value means positive, blank means negative. Paste a table copied from Excel into the first cell to fill several rows."),
@@ -310,8 +310,8 @@ export const HELP: HelpTopic[] = [
         title: l("발행", "Publishing"),
         roles: ["staff"],
         body: l(
-          "결과 화면에서 성적서를 확인하고 '발행하고 농장에 알리기'를 누르면 농장에 보이고 알림이 갑니다. 발행한 결과를 고치면 농장에 '수정됨' 알림이 갑니다. '인쇄 · PDF'로 성적서 한 장을 냅니다.",
-          "Check the report and press Publish and notify farm to make it visible and notify the farm. Editing a published result sends an Updated notification. Print · PDF produces a one-page report.",
+          "결과 화면에서 성적서를 확인하고 '발행하고 농장에 알리기'를 누르면 농장에 보이고 알림이 갑니다. 연구원도 바로 발행할 수 있습니다. 발행한 결과를 고치면 농장에 '수정됨' 알림이 갑니다. PDF·JPG·인쇄에는 지난 데이터와 비교한 분포와 등급이 들어가지 않습니다.",
+          "Check the report and press Publish and notify farm to make it visible and notify the farm. Researchers can publish too. Editing a published result sends an Updated notification. PDF, JPG and print leave out the comparison with past data.",
         ),
       },
       {
@@ -322,10 +322,10 @@ export const HELP: HelpTopic[] = [
         ),
       },
       {
-        title: l("항체가 추이", "Antibody trends"),
+        title: l("계군별 누적 추이", "Test history by flock"),
         body: l(
-          "계사를 고르면 항원별 평균 역가군이 일령에 따라 어떻게 바뀌었는지 그래프로 봅니다. 백신 접종 효과와 야외감염을 확인할 때 씁니다.",
-          "Choose a house to chart each antigen's mean titre group by age. Use it to check vaccine response and field infection.",
+          "농장과 계군번호를 고르면 같은 검사를 날짜 순으로 이어 봅니다. 위는 역가군 분포와 평균, 아래 집 그림은 계사 옆모습(왼쪽이 앞, 아래가 1층)입니다. 화살표는 1층 앞에서 맨 위층 뒤까지, 숫자는 두 자리의 역가군 차이입니다. 성적서를 열어도 아래에 같은 그림이 나옵니다.",
+          "Choose a farm and flock number to see the same tests in date order. The top shows the titre distribution and mean; the house drawing below is a side view (left is the front, bottom is tier 1). The arrow runs from tier 1 front to the top tier at the back, and the number is the difference between them. The same chart appears under each report.",
         ),
       },
     ],

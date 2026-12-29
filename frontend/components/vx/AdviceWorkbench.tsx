@@ -2,6 +2,7 @@
 
 /* 백신프로그램 추천: 계군(또는 다음 입추 계획)을 고르면 근거(유행·혈청·농장 특성)와 규칙별 제안을 보여 주고,
    고른 제안을 반영한 일정을 미리 본 뒤 새 버전으로 만든다 (계군에 바로 적용 가능). */
+import { ageOf } from "@/lib/format";
 import { Tip } from "@/components/help/Help";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, vaccinesApi } from "@/lib/api";
@@ -184,7 +185,7 @@ export default function AdviceWorkbench({
                   <optgroup key={f.farm.id} label={f.farm.name}>
                     {f.flocks.map((fl) => (
                       <option key={fl.id} value={fl.id}>
-                        {[fl.house, fl.house_kind === "rearing" ? t("육성동") : t("산란동"), fl.name, t("{d}일령", { d: fl.age_days })].filter(Boolean).join(" · ")}
+                        {[fl.house, fl.house_kind === "rearing" ? t("육성동") : t("산란동"), fl.code ?? fl.name, ageOf(fl.age_days)].filter(Boolean).join(" · ")}
                       </option>
                     ))}
                   </optgroup>

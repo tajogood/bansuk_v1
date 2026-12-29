@@ -1,5 +1,6 @@
 "use client";
 import { go } from "@/lib/base";
+import { ageShort } from "@/lib/format";
 
 /* 계사 한눈에 (트리맵). 칸 크기 = 사육 수수, 칸 색 = 고른 지표.
    - 범위: 한 농장(동), 그룹(농장 › 동), 반석 전체(그룹 › 농장 › 동, 큰 트리맵)
@@ -112,7 +113,7 @@ export default function HouseTreemap({ token, scope, height, title }: { token: s
       const path = p.treePathInfo.slice(1).map((x) => x.name).join(" › ");
       if (!h) return `<b>${path}</b><br/>${t("사육 {n}수", { n: Math.round(p.value).toLocaleString() })}`;
       const L = (k: string, v: string) => `<tr><td style="color:${c.ink3};padding-right:10px">${t(k)}</td><td style="text-align:right">${v}</td></tr>`;
-      return `<b>${path}</b> <span style="color:${c.ink3}">${h.age_weeks ?? "–"}${t("주")}</span><table style="margin-top:4px">`
+      return `<b>${path}</b> <span style="color:${c.ink3}">${ageShort(h.age_weeks, h.age_days)}${h.flock_code ? ` · ${h.flock_code}` : ""}</span><table style="margin-top:4px">`
         + L("상태", t(h.level === "missing" ? "미입력" : LEVEL_LABEL[h.level]) + (h.stale && h.level !== "missing" && h.as_of ? ` <span style="color:${c.ink3}">(${t("마지막 기록 {d} 기준", { d: h.as_of.slice(5).replace("-", "/") })})</span>` : ""))
         + L("사육 수수", (h.birds ?? 0).toLocaleString())
         + (stageOf(h) === "laying" ? L("산란율 7일", h.lay7 != null ? `${h.lay7.toFixed(1)}%` : "–") + L("지난주 대비", h.lay_change != null ? `${h.lay_change > 0 ? "+" : ""}${h.lay_change.toFixed(1)}%p` : "–")
@@ -215,7 +216,7 @@ export default function HouseTreemap({ token, scope, height, title }: { token: s
                     <td className="strong">{x.house}</td>
                     <td><span className={`st-pill is-${x.level}`}>{t(x.level === "missing" ? "미입력" : LEVEL_LABEL[x.level])}</span></td>
                     <td className="num">{(x.birds ?? 0).toLocaleString()}</td>
-                    <td className="num">{x.age_weeks ?? "–"}{t("주")}</td>
+                    <td className="num">{ageShort(x.age_weeks, x.age_days)}</td>
                     {section === "laying" ? (stageOf(x) === "prelay"
                       ? <td className="num muted-c" colSpan={2}>{t("산란 전")}</td>
                       : <>

@@ -3,6 +3,7 @@
 /* 생산 통계: 계사별 평소 범위(관리도), 앞으로 8주 생산 예측, 같은 날 들어온 계사끼리 비교.
    사장·관리자·반석이 주 1회 "어느 동이 평소와 다르게 가는가, 앞으로 얼마나 나오나"를 보는 화면. */
 import SimpleBoard from "@/components/dash/SimpleBoard";
+import { ageShort, ageText } from "@/lib/format";
 import RefInfo from "@/components/RefInfo";
 import RefSource from "@/components/RefSource";
 import { useEffect, useMemo, useState } from "react";
@@ -126,7 +127,7 @@ export default function StatsPage() {
                   {d.houses.map((h) => (
                     <tr key={h.house_id}>
                       <th scope="row">{h.house}{h.kind === "rearing" && <small> {t("육성")}</small>}</th>
-                      <td className="num">{h.age_weeks}{t("주")}</td>
+                      <td className="num">{ageShort(h.age_weeks, h.age_days)}</td>
                       {METRICS.map((m) => {
                         const s = h.metrics[m];
                         if (!s) return <td key={m} className="stx-na">–</td>;
@@ -182,7 +183,7 @@ export default function StatsPage() {
                     {fc.houses.map((r) => (
                       <tr key={r.house_id}>
                         <th scope="row">{r.house}{r.onset && <small> {t("산란 초기")}</small>}</th>
-                        <td className="num">{r.age_weeks}{t("주")}</td>
+                        <td className="num">{ageShort(r.age_weeks, r.age_days)}</td>
                         <td className="num">{n0(r.last_week)}</td>
                         {r.weeks.slice(0, 4).map((v, i) => <td key={i} className="num">{n0(v)}</td>)}
                         <td className="num"><b>{n0(r.weeks.reduce((a, b) => a + b, 0))}</b></td>
@@ -219,7 +220,7 @@ export default function StatsPage() {
                   const cell = (h: string, k: string, v: string) => <td className={`num${bad.has(`${h}|${k}`) ? " stx-bad" : ""}`}>{v}</td>;
                   return (
                     <article key={g.placed_on} className="stx-sib">
-                      <h3>{t("{d} 입추 계군", { d: g.placed_on.replaceAll("-", ".") })} <small>{t("{w}주령 · {n}동", { w: g.age_weeks, n: g.houses.length })}</small></h3>
+                      <h3>{t("{d} 입추 계군", { d: g.placed_on.replaceAll("-", ".") })} <small>{`${ageText(g.age_weeks, g.age_days)} · ${t("{n}동", { n: g.houses.length })}`}</small></h3>
                       <div className="stx-table-wrap">
                         <table className="stx-table">
                           <thead><tr><th>{t("계사")}</th><th className="num">{t("산란율")}</th><th className="num">{t("기준 대비")}<RefInfo refs={d.references ?? []} label={t("이 기준은?")} /></th><th className="num">{t("수당 사료")}</th><th className="num">{t("수당 음수")}</th><th className="num">{t("28일 폐사")}</th><th className="num">{t("전입 후 손실")}</th></tr></thead>
@@ -283,7 +284,7 @@ function HouseChart({ house, metric, s, onMetric, status }: { house: StatHouse; 
       <div className="panel-head">
         <div>
           <h2>{house.house} · {t(s.label)} <span className={`stx-pill is-${s.status}`}>{status[s.status]}</span></h2>
-          <p className="muted-s">{house.flock} · {house.age_weeks}{t("주령")}{house.birds ? ` · ${house.birds.toLocaleString()}${t("수")}` : ""} · {t("최근 {n}일 중 범위 밖 {k}일", { n: pts.length, k: flagged })}</p>
+          <p className="muted-s">{house.flock_code ?? house.flock} · {ageText(house.age_weeks, house.age_days)}{house.birds ? ` · ${house.birds.toLocaleString()}${t("수")}` : ""} · {t("최근 {n}일 중 범위 밖 {k}일", { n: pts.length, k: flagged })}</p>
         </div>
         <div className="stx-view">
           {!linked && (

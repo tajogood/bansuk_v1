@@ -9,7 +9,7 @@ import type {
   SeroBaselineRow,
   SeroTest,
   LabImageMarks,
-  LabLetterhead,
+  FlockHistoryData, LabKind, LabNumbering, LabLetterhead,
   DailyRecord,
   PlanTarget,
   LabelPhoto,
@@ -564,6 +564,12 @@ export const labDeskApi = {
   targets: (t: string) => request<{ items: LabTarget[] }>("/api/lab/targets", {}, t),
   turnaround: (t: string) => request<{ items: LabTurnaroundRow[]; can_edit: boolean }>("/api/lab/turnaround", {}, t),
   saveTurnaround: (t: string, items: LabTurnaroundRow[]) => request<{ items: LabTurnaroundRow[]; can_edit: boolean }>("/api/lab/turnaround", json("PUT", { items }), t),
+  /** 저장하면 붙을 계군번호 미리 보기 */
+  flockCode: (t: string, f: { farm_id: number; house_id?: number | null; label?: string | null; day?: string | null; placed_on?: string | null; age?: number | null }) =>
+    request<{ flock_code: string | null }>(`/api/lab/flock-code?${new URLSearchParams(Object.entries(f).filter(([, v]) => v != null && v !== "").map(([k, v]) => [k, String(v)]))}`, {}, t),
+  /** 접수번호 규칙과 분야별 다음 번호 */
+  numbering: (t: string) => request<LabNumbering & { next: Record<LabKind, string>; can_edit: boolean }>("/api/lab/numbering", {}, t),
+  saveNumbering: (t: string, b: LabNumbering) => request<LabNumbering & { next: Record<LabKind, string>; can_edit: boolean }>("/api/lab/numbering", json("PUT", b), t),
   /** 성적서 아래쪽 발행 기관 정보 */
   letterhead: (t: string) => request<LabLetterhead & { can_edit: boolean }>("/api/lab/letterhead", {}, t),
   saveLetterhead: (t: string, b: Pick<LabLetterhead, "name" | "name_en" | "address" | "contact" | "note">) =>
@@ -617,6 +623,12 @@ export const labApi = {
     request<{ antigens: { code: string; tests: number }[]; tests: SeroTest[] }>(`/api/lab/sero/patterns${since ? `?since=${since}` : ""}`, {}, t),
   seroBaselines: (t: string, antigen: string) =>
     request<{ antigen: string; current: SeroBaselineRow[]; history: SeroBaselineRow[]; expect_neg: boolean; rules: { window_days: number; good_pct: number; bad_pct: number } }>(`/api/lab/sero/baselines?antigen=${encodeURIComponent(antigen)}`, {}, t),
+  /** 검사한 적 있는 계군 (최근 검사 순) */
+  flocks: (t: string, farmId: number) => request<{ items: { code: string; n: number; sero: number; last: string | null }[] }>(`/api/lab/flocks?farm_id=${farmId}`, {}, t),
+  /** 한 계군의 누적 검사 */
+  history: (t: string, f: { farm_id: number; code: string; kind?: string; target?: string | null }) =>
+    request<FlockHistoryData>(`/api/lab/history?${new URLSearchParams(Object.entries(f).filter(([, v]) => v != null && v !== "").map(([k, v]) => [k, String(v)]))}`, {}, t),
+  nextNo: (t: string, kind: string, day?: string | null) => request<{ report_no: string }>(`/api/lab/next-no?kind=${kind}${day ? `&day=${day}` : ""}`, {}, t),
   titers: (t: string, farmId: number, houseId?: number | null) =>
     request<{ series: TiterSeries[]; spread: SpreadAntigen[] }>(`/api/lab/titers?farm_id=${farmId}${houseId ? `&house_id=${houseId}` : ""}`, {}, t),
   /** 표준 입력 양식 내려받기 */
@@ -828,7 +840,7 @@ export type BriefMoney = { revenue: number; feed_cost: number; other_cost: numbe
 export type BriefCull = { days: number; date: string; slope_week: number } | null;
 export type BriefHouse = {
   house_id: number; house: string; kind: string; empty: boolean; missing?: boolean; stopped?: boolean;
-  flock_id?: number; age_weeks?: number; age_days?: number; date?: string; birds?: number;
+  flock_id?: number; age_weeks?: number; age_days?: number; flock_code?: string | null; date?: string; birds?: number;
   lay?: number | null; std_lay?: number | null; lay_prev?: number | null;
   egg_weight?: number | null; std_egg_weight?: number | null; feed_g?: number | null; std_feed_g?: number | null;
   std_lay_low?: number | null; std_feed_low?: number | null; std_feed_high?: number | null; reference_id?: number | null;
@@ -859,7 +871,7 @@ export type BirdShip = { id: number; date: string; house: string | null; flock: 
 export type Shipments = {
   eggs: EggShip[]; birds: BirdShip[]; buyers: string[];
   egg_stock: { since: string | null; grades: { grade: string; label: string; produced: number; shipped: number; stock: number }[] };
-  targets: { house_id: number; house: string; flock_id: number; flock: string | null; age_weeks: number; birds: number | null }[];
+  targets: { house_id: number; house: string; flock_id: number; flock: string | null; age_weeks: number; age_days?: number | null; flock_code?: string | null; birds: number | null }[];
   egg_prices: Record<string, number>; grade_labels: Record<string, string>; farm_grades?: string[];
   prices_visible?: boolean; can_edit?: boolean; withdrawals?: Withdrawal[];
 };
@@ -938,10 +950,10 @@ export type CardWeek = {
   std_lay_low?: number | null; std_mort_week?: number | null; std_mort_week_high?: number | null;
 };
 export type FlockCard = {
-  flock: { id: number; name: string | null; placed_on: string; status: string; closed_on: string | null };
+  flock: { id: number; name: string | null; code?: string | null; age_days?: number; placed_on: string; status: string; closed_on: string | null };
   reference: RefMeta | null;
   summary: {
-    age_weeks: number; from_week: number; placed: number; base_birds: number; birds: number | null; hh_eggs: number | null; std_hh_eggs: number | null;
+    age_weeks: number; age_days?: number | null; flock_code?: string | null; from_week: number; placed: number; base_birds: number; birds: number | null; hh_eggs: number | null; std_hh_eggs: number | null;
     mort_cum_pct: number | null; std_mort_cum: number | null; livability: number | null; peak_lay: number | null; peak_week: number | null;
     std_hh_eggs_low?: number | null; std_mort_cum_high?: number | null;
     weeks_over_90: number; hh_mass_kg: number | null; fcr: number | null;
@@ -963,7 +975,7 @@ export type ExecDash = {
   kpi: { this: ExecPeriod; prev: ExecPeriod; last_year: ExecPeriod; label_this: string; label_prev: string } | null;
   buyers: { buyer: string; trays: number; revenue: number; share: number; avg_price: number | null }[];
   capacity: { birds: number; capacity: number | null; rate: number | null; houses: number; occupied: number } | null;
-  flocks: { house: string; age_weeks: number | null; birds: number | null; lay: number | null; std_lay: number | null; std_lay_low?: number | null;
+  flocks: { house: string; age_weeks: number | null; age_days?: number | null; flock_code?: string | null; birds: number | null; lay: number | null; std_lay: number | null; std_lay_low?: number | null;
     money: { revenue: number; feed_cost: number; other_cost: number; profit: number; feed_cost_per_tray: number | null; breakeven_lay: number | null } | null;
     cull: { days: number; date: string; slope_week: number } | null }[];
   grades: Record<string, number>;
@@ -971,7 +983,7 @@ export type ExecDash = {
   price_missing?: string[]; references?: RefMeta[];
 };
 export type FlockStatus = {
-  house_id: number; house: string; flock_id: number; flock: string; placed_on: string; rearing: boolean; age_weeks: number | null; birds: number | null;
+  house_id: number; house: string; flock_id: number; flock: string; placed_on: string; rearing: boolean; age_weeks: number | null; age_days?: number | null; flock_code?: string | null; birds: number | null;
   lay: number | null; std_lay: number | null; egg_weight: number | null; std_egg_weight: number | null; feed_g: number | null; std_feed_g: number | null;
   hh_eggs: number | null; std_hh_eggs: number | null; livability: number | null; mort_cum_pct: number | null; std_mort_cum: number | null; peak_lay: number | null;
   to_transfer: number | null; cull: { days: number; date: string } | null; withdrawal_until: string | null;
@@ -981,13 +993,13 @@ export type FlockStatus = {
 };
 export type FlockStatusDash = {
   as_of: string | null; flocks: FlockStatus[];
-  summary: { flocks: number; laying: number; rearing: number; bad: number; watch: number; birds: number; lay: number | null; std_lay: number | null; avg_age: number | null } | null;
+  summary: { flocks: number; laying: number; rearing: number; bad: number; watch: number; birds: number; lay: number | null; std_lay: number | null; avg_age: number | null; avg_age_days?: number | null } | null;
   references?: RefMeta[];
 };
 export type BenchFarm = {
   farm_id: number; farm: string; region: string | null; no_data?: boolean; houses?: number; last_date?: string; lag_days?: number; completeness?: number;
   lay?: number | null; lay_dev?: number | null; mort_week?: number | null; feed_g?: number | null; fcr?: number | null; eggw_dev?: number | null; crack?: number | null;
-  age_weeks?: number | null; birds?: number; lay_dev_trend?: number | null; mort_trend?: number | null; rank?: number; quartile?: number;
+  age_weeks?: number | null; age_days?: number | null; flock_code?: string | null; birds?: number; lay_dev_trend?: number | null; mort_trend?: number | null; rank?: number; quartile?: number;
 };
 export type Dist = { min: number; q1: number; median: number; q3: number; max: number } | null;
 export type Benchmark = {
@@ -1054,10 +1066,10 @@ export type AlertSettingsPayload = { settings: AlertSettings; defaults: AlertSet
 export type StatPoint = { date: string; value: number; expected?: number | null; lo?: number; hi?: number; z?: number; flag?: "warn" | "danger" | "drift"; drift_gap?: number; drift_since?: string | null };
 export type StatSeries = { label: string; unit: string; status: "ok" | "warn" | "danger" | "drift" | "fixed" | "learning" | "none" | "off"; sigma: number | null; mode: AlertMode; points: StatPoint[]; flags: number };
 export type StatEvent = { date: string; end?: string; kind: "vacc" | "med" | "move"; label: string };
-export type StatHouse = { house_id: number; house: string; kind: string; events: StatEvent[]; flock: string | null; age_weeks: number; birds: number | null; metrics: Partial<Record<StatMetric, StatSeries>>; alerts: { level: string; kind: string; title: string; detail: string }[] };
-export type StatForecast = { week_starts: string[]; total: number[]; history_starts: string[]; history: number[]; houses: { house: string; house_id: number; weeks: number[]; last_week: number; age_weeks: number; onset: boolean }[]; checks: { origin: string; predicted: number; actual: number; error_pct: number; houses: number }[]; mape: number | null; last_week_total: number };
+export type StatHouse = { house_id: number; house: string; kind: string; events: StatEvent[]; flock: string | null; age_weeks: number; age_days?: number | null; flock_code?: string | null; birds: number | null; metrics: Partial<Record<StatMetric, StatSeries>>; alerts: { level: string; kind: string; title: string; detail: string }[] };
+export type StatForecast = { week_starts: string[]; total: number[]; history_starts: string[]; history: number[]; houses: { house: string; house_id: number; weeks: number[]; last_week: number; age_weeks: number; age_days?: number | null; flock_code?: string | null; onset: boolean }[]; checks: { origin: string; predicted: number; actual: number; error_pct: number; houses: number }[]; mape: number | null; last_week_total: number };
 export type StatSiblingRow = { house: string; house_id: number; lay: number | null; lay_vs_std: number | null; feed_g: number | null; water_ml: number | null; mort28_pct: number | null; loss_pct: number | null; birds: number | null };
-export type StatSiblings = { placed_on: string; age_weeks: number; houses: StatSiblingRow[]; flags: { house: string; key: string; text: string }[] };
+export type StatSiblings = { placed_on: string; age_weeks: number; age_days?: number | null; flock_code?: string | null; houses: StatSiblingRow[]; flags: { house: string; key: string; text: string }[] };
 export type StatsDash = { as_of: string | null; days: number; houses: StatHouse[]; forecast: StatForecast | null; siblings: StatSiblings[]; settings: AlertSettings; farm: { id: number; name: string }; can_edit: boolean; references?: RefMeta[] };
 
 export const statsApi = {
@@ -1078,7 +1090,7 @@ export type SignalReason = {
 export type SignalCell = { date: string; level: SignalLevel; why?: string[] | null; reasons?: SignalReason[] | null };
 export type FarmSignals = FarmSignal & {
   dates: string[];
-  houses: { house_id: number; house: string; kind: string; age_weeks: number; birds: number | null; last_record: string | null; entered_today: boolean; level: SignalLevel; cells: SignalCell[] }[];
+  houses: { house_id: number; house: string; kind: string; age_weeks: number; age_days?: number | null; flock_code?: string | null; birds: number | null; last_record: string | null; entered_today: boolean; level: SignalLevel; cells: SignalCell[] }[];
 };
 export const signalsApi = { get: (t: string, farmId: number, days = 14) => request<FarmSignals>(`/api/farms/${farmId}/signals?days=${days}`, {}, t) };
 
@@ -1119,7 +1131,7 @@ export type Flows = {
 };
 export type VizHouse = {
   group_id: number | null; group: string; farm_id: number; farm: string; house_id: number; house: string; kind: string;
-  age_weeks: number | null; birds: number | null; lay7: number | null; lay_prev: number | null; lay_change: number | null;
+  age_weeks: number | null; age_days?: number | null; flock_code?: string | null; birds: number | null; lay7: number | null; lay_prev: number | null; lay_change: number | null;
   mort7: number; mort_rate7: number | null; level: SignalLevel; stale?: boolean; last_record?: string | null; as_of: string | null;
   /** rearing 육성사 · prelay 산란동이지만 아직 산란 전 · laying 산란 중 */
   stage?: "rearing" | "prelay" | "laying";

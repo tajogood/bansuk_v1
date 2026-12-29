@@ -73,3 +73,26 @@ def test_incoming_restores_full_names_only():
     assert aliases.incoming({"memo": "S농장 S사료 H"}, al) == {"memo": "논산농장 S사료 H"}
     assert aliases.outgoing({"filename": "nonsan12.xlsx", "lat": 36.1, "address": "x"},
                             aliases._normalize({**AL, "mask": ["lat", "address"]})) == {"filename": "S12.xlsx", "lat": None, "address": "비공개"}
+
+
+def test_flock_code_hides_farm_short_name(client):
+    import datetime as dt
+
+    from app.models import Flock, FlockLocation, House
+
+    db = SessionLocal()
+    h = House(farm_id=client.farm_id, name="1동")
+    db.add(h)
+    db.flush()
+    fl = Flock(farm_id=client.farm_id, placed_on=dt.date(2026, 6, 8), placed_count=100)
+    db.add(fl)
+    db.flush()
+    db.add(FlockLocation(flock_id=fl.id, house_id=h.id, from_date=fl.placed_on))
+    db.commit()
+    assert fl.code == "논산-260608-1L"
+    db.close()
+    _, demo = _login(client, "01011111111")
+    _, real = _login(client, "01022223333")
+    url = f"/api/farms/{client.farm_id}/flock-board"
+    assert client.get(url, headers=demo).json()["active"][0]["code"] == "S-260608-1L"
+    assert client.get(url, headers=real).json()["active"][0]["code"] == "논산-260608-1L"

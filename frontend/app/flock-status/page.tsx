@@ -2,6 +2,7 @@
 
 /* 계군 현황: 지금 돌고 있는 계군을 한 장씩. 기준 범위에서 많이 벗어난 계군이 맨 앞. */
 import SimpleBoard from "@/components/dash/SimpleBoard";
+import { ageText } from "@/lib/format";
 import RefInfo from "@/components/RefInfo";
 import RefSource from "@/components/RefSource";
 import { useEffect, useState } from "react";
@@ -93,7 +94,7 @@ export default function FlockStatusPage() {
             { key: "summary", title: t("계군 요약"), w: 12, node: (
           <section className="bh-stats kpi dx-kpi" aria-label={t("계군 요약")}>
             <div className="kpi-cell"><span className="kpi-label">{t("돌고 있는 계군")}</span><span className="kpi-row"><strong>{s.flocks}<small>{t("개")}</small></strong></span><em>{t("산란 {a} · 육성 {b}", { a: s.laying, b: s.rearing })}</em></div>
-            <div className="kpi-cell"><span className="kpi-label">{t("사육 수수")}</span><span className="kpi-row"><strong>{s.birds.toLocaleString()}<small>{t("수")}</small></strong></span><em>{t("산란계 평균 {n}주령", { n: s.avg_age ?? "–" })}</em></div>
+            <div className="kpi-cell"><span className="kpi-label">{t("사육 수수")}</span><span className="kpi-row"><strong>{s.birds.toLocaleString()}<small>{t("수")}</small></strong></span><em>{t("산란계 평균 {a}", { a: ageText(s.avg_age, s.avg_age_days) })}</em></div>
             <div className="kpi-cell"><span className="kpi-label">{t("평균 산란율 (수수 가중)")}</span><span className="kpi-row"><strong>{f1(s.lay)}<small>%</small></strong></span>
               <em><RefInfo refs={d.references ?? []} compare={{ label: t("평균 산란율 (수수 가중, 기준이 있는 계군)"), value: s.lay, mid: s.std_lay, unit: "%" }}>{t("기준 {v}%", { v: f1(s.std_lay) })}</RefInfo></em></div>
             <div className={`kpi-cell${s.bad ? " is-neg" : ""}`}><span className="kpi-label">{t("위험 계군")}</span><span className="kpi-row"><strong>{s.bad}<small>{t("개")}</small></strong></span><em>{t("관찰 {n}개", { n: s.watch })}</em></div>
@@ -107,7 +108,8 @@ export default function FlockStatusPage() {
                 <header>
                   <div>
                     <h2>{c.house}</h2>
-                    <p>{c.rearing ? t("육성") : t("산란")} · {t("{n}주령", { n: c.age_weeks ?? "–" })} · {t("{d} 입추", { d: c.placed_on.slice(2).replaceAll("-", ".") })}</p>
+                    <p className="fk-no">{c.flock_code}</p>
+                    <p>{c.rearing ? t("육성") : t("산란")} · {ageText(c.age_weeks, c.age_days)} · {t("{d} 입추", { d: c.placed_on.slice(2).replaceAll("-", ".") })}</p>
                   </div>
                   <span className={`rc-pill ${c.level === "bad" ? "is-bad" : c.level === "watch" ? "is-warn" : "is-ok"}`}>{LEVEL[c.level]}</span>
                 </header>

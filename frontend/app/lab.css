@@ -935,3 +935,11 @@ html[data-theme="dark"] .lf-steps li.is-done .lf-dot { color: #0b141c; }
 .lr-opinion p { white-space: pre-line; }
 @media (max-width: 640px) { .lf-k small { display: none; } .lf-steps li:not(:last-child)::after { margin: 0 6px; } }
 .lb-hint { display: block; margin-top: 4px; font-size: 12px; font-weight: 400; color: var(--bs-ink-3, #56657a); }
+.lr-flock dd { font-weight: 700; font-variant-numeric: tabular-nums; }
+/* 지난 데이터와 견준 색은 화면에서만 (PDF·JPG·인쇄는 검정) */
+.lr-capturing .lr-sd span { background: none !important; color: inherit !important; }
+@media print { .lr-sd span { background: none !important; color: inherit !important; } }
+/* 파일로 뜰 때: 화면 폭과 상관없이 같은 너비로, 표가 잘리거나 스크롤 막대가 찍히지 않게. 도움말 표시는 뺀다 */
+.lr-capturing { width: 1200px; }
+.lr-capturing .lb-scroll { overflow: visible; max-height: none; }
+.lr-capturing .hp-tip { display: none !important; }

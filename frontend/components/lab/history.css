@@ -1,0 +1,72 @@
+/* 계군 누적 추이와 계사 단면 */
+.fh { --fh-hue: var(--bs-barn, #2f7d55); --fh-back: #d65cba; --fh-face: var(--bs-surface-solid, #fff); display: flex; flex-direction: column; gap: 12px; }
+.fh-id { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; font-size: 14px; }
+.fh-id b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.fh-id em { font-style: normal; margin-right: 10px; font-size: 12.5px; color: var(--bs-ink-3, #6b7a72); }
+.fh-key { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--bs-ink-2, #3d4a43); }
+.fh-key i { display: inline-block; vertical-align: middle; margin-right: 6px; }
+.fh-key .k-heat { width: 26px; height: 10px; border-radius: 3px; background: linear-gradient(90deg, color-mix(in srgb, var(--fh-hue) 14%, var(--fh-face)), color-mix(in srgb, var(--fh-hue) 72%, var(--fh-face))); }
+.fh-key .k-mean { width: 18px; height: 3px; border-radius: 2px; background: var(--bs-ink, #1d2a24); }
+.fh-key .k-front { width: 11px; height: 11px; border-radius: 50%; background: var(--fh-hue); }
+.fh-key .k-back { width: 11px; height: 11px; border-radius: 50%; border: 2.5px solid var(--fh-back); }
+.fh-card { border: 1px solid var(--bs-line, #dfe5e1); border-radius: 12px; padding: 14px 16px; background: var(--fh-face); min-width: 0; }
+.fh-card header { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
+.fh-card h3 { margin: 0; font-size: 16px; }
+.fh-card header .link-btn { margin-left: auto; }
+.fh-n { font-size: 12.5px; color: var(--bs-ink-3, #6b7a72); }
+.fh-says { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 14px; line-height: 1.5; }
+.fh-says li { padding-left: 18px; position: relative; }
+.fh-says li::before { content: ""; position: absolute; left: 0; top: 7px; width: 9px; height: 9px; border-radius: 50%; background: var(--st-ok, #13733a); }
+.fh-says .is-low::before { background: var(--st-warn, #c2410c); }
+.fh-says .is-high::before { background: #8a5bb8; }
+.fh-scroll { overflow-x: auto; }
+.fh-scroll svg { display: block; }
+.fh-grid { stroke: var(--bs-line-2, #eff3f0); }
+.fh-ax { font-size: 11.5px; fill: var(--bs-ink-3, #6b7a72); }
+.fh-gap { font-size: 11px; fill: var(--bs-ink-3, #6b7a72); }
+.fh-date { font-size: 13px; font-weight: 700; fill: var(--bs-ink, #1d2a24); }
+a:hover .fh-date { text-decoration: underline; }
+.fh-heat { fill: color-mix(in srgb, var(--fh-hue) var(--v), var(--fh-face)); }
+.fh-hl { fill: var(--bs-yolk-soft, #fdf5dc); }
+html[data-theme="dark"] .fh-hl { fill: rgba(250, 204, 21, 0.09); }
+.fh-front, .fh-back, .fh-mean { fill: none; stroke-width: 2; }
+.fh-front { stroke: var(--fh-hue); stroke-width: 1.6; }
+.fh-back { stroke: var(--fh-back); stroke-width: 1.6; stroke-dasharray: 5 3; }
+.fh-mean { stroke: var(--bs-ink, #1d2a24); stroke-width: 2.4; }
+.fh-dot-f { fill: var(--fh-hue); stroke: var(--fh-face); stroke-width: 1.5; }
+.fh-dot-b { fill: var(--fh-face); stroke: var(--fh-back); stroke-width: 2.4; }
+.fh-dot-m { fill: var(--bs-ink, #1d2a24); stroke: var(--fh-face); stroke-width: 1.5; }
+.fh-val { font-size: 13px; font-weight: 700; fill: var(--bs-ink, #1d2a24); paint-order: stroke; stroke: var(--fh-face); stroke-width: 3px; }
+.fh-diag { font-size: 12.5px; font-weight: 800; fill: var(--st-ok, #13733a); }
+.fh-diag.is-low { fill: var(--st-warn, #c2410c); }
+.fh-diag.is-high { fill: #8a5bb8; }
+/* 단면 */
+.hs { --hs-hue: var(--bs-barn, #2f7d55); --hs-face: var(--bs-surface-solid, #fff); }
+.hs-wall { fill: none; stroke: var(--bs-ink-3, #6b7a72); stroke-opacity: 0.55; stroke-width: 1.4; stroke-linejoin: round; }
+.hs-on rect { fill: color-mix(in srgb, var(--hs-hue) var(--v), var(--hs-face)); }
+.hs-on text { font-size: 12.5px; font-weight: 700; fill: var(--bs-ink, #1d2a24); }
+.hs-on text.is-inv { fill: var(--hs-face); }
+.hs-off rect { fill: none; stroke: var(--bs-line, #dfe5e1); stroke-dasharray: 3 3; }
+.hs-diag line { stroke-width: 2.4; stroke-linecap: round; stroke: var(--st-ok, #13733a); }
+.hs-diag polygon { fill: var(--st-ok, #13733a); }
+.hs-diag.is-low line { stroke: var(--st-warn, #c2410c); } .hs-diag.is-low polygon { fill: var(--st-warn, #c2410c); }
+.hs-diag.is-high line { stroke: #8a5bb8; } .hs-diag.is-high polygon { fill: #8a5bb8; }
+.hs-ax { font-size: 11px; fill: var(--bs-ink-3, #6b7a72); }
+.hs-fig { margin: 8px 0 0; }
+.hs-fig svg { display: block; max-width: 100%; height: auto; }
+.hs-cap { font-size: 12.5px; color: var(--bs-ink-2, #3d4a43); }
+.hs-cap b { margin-left: 6px; color: var(--st-ok, #13733a); }
+.hs-cap.is-low b { color: var(--st-warn, #c2410c); }
+.hs-cap.is-high b { color: #8a5bb8; }
+/* PCR·세균: 같은 검사의 양성·음성 흐름 */
+.fh-test ol { list-style: none; margin: 0; padding: 4px 0; display: flex; gap: 26px; overflow-x: auto; }
+.fh-test li { display: flex; flex-direction: column; align-items: center; gap: 3px; position: relative; padding-top: 18px; min-width: 104px; border-radius: 10px; }
+.fh-test li.is-hl { background: var(--bs-yolk-soft, #fdf5dc); }
+html[data-theme="dark"] .fh-test li.is-hl { background: rgba(250, 204, 21, 0.09); }
+.fh-step { position: absolute; top: 0; left: -40px; width: 54px; text-align: center; white-space: nowrap; }
+.fh-test small { font-size: 12px; color: var(--bs-ink-3, #6b7a72); }
+.fh-date2 { font-size: 13px; font-weight: 700; }
+.fh-res { display: flex; flex-direction: column; align-items: center; min-width: 92px; padding: 8px 10px; border-radius: 9px; text-decoration: none; background: var(--st-ok-soft, #e7f5ec); color: var(--st-ok, #13733a); }
+.fh-res.is-pos { background: var(--st-danger-soft, #fde8e8); color: var(--st-danger, #b91c1c); }
+.fh-res.is-sus { background: var(--st-observe-soft, #fdf4d7); color: var(--st-observe, #8c5506); }
+.fh-res span { font-size: 12.5px; font-variant-numeric: tabular-nums; }

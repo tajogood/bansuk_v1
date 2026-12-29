@@ -258,6 +258,7 @@ def flock_report(
         "flock": {
             "id": target.id,
             "name": target.name,
+            "code": target.code,
             "placed_on": target.placed_on.isoformat(),
             "placed_count": target.placed_count,
             "breed": target.breed,
@@ -367,7 +368,7 @@ def house_trends(db: Session, farm_id: int, end: dt.date, days: int = 28) -> lis
         out.append(
             {
                 "house": {"id": h.id, "name": h.name, "kind": h.kind},
-                "flock": {"id": flock.id, "name": flock.name, "age_weeks": _age(flock, end) // 7, "program": flock.program_name}
+                "flock": {"id": flock.id, "name": flock.name, "code": flock.code, "age_weeks": _age(flock, end) // 7, "age_days": _age(flock, end), "program": flock.program_name}
                 if flock
                 else None,
                 "daily": daily,

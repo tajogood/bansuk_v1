@@ -153,7 +153,7 @@ def _case_dict(db: Session, c: NecropsyCase, user: User, detail: bool = False) -
         "awaiting": c.awaiting,
         "farm": {"id": farm.id, "name": farm.name, "region": farm.region} if farm else None,
         "house": {"id": house.id, "name": house.name} if house else None,
-        "flock": {"id": flock.id, "placed_on": flock.placed_on.isoformat(), "age_days": age_days(flock, _local_date(c.reported_at))}
+        "flock": {"id": flock.id, "code": flock.code, "placed_on": flock.placed_on.isoformat(), "age_days": age_days(flock, _local_date(c.reported_at))}
         if flock and c.reported_at
         else None,
         "reported_at": _utc(c.reported_at),

@@ -23,7 +23,7 @@ import { api, boardApi, loadSession, type MetricCatalog, type RefMeta } from "@/
 import Board, { coreKpis, type Section } from "./dash/Board";
 import { useLang, useT } from "@/lib/i18n";
 import { usePref } from "@/lib/usePref";
-import { shiftISO, spanLabel, todayISO } from "@/lib/format";
+import { shiftISO, spanLabel, todayISO, ageText } from "@/lib/format";
 import { aggregate, between, dayValue, fmt, GRADE_GROUPS, GRADE_LABEL, GRADES, int, lastDate, m, type MetricKey, type Rec } from "@/lib/farmstats";
 import type { DayView } from "@/lib/types";
 
@@ -261,8 +261,8 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk", embed
                     <td>
                       {h.flock ? (
                         <span className="bf-flock">
-                          {t("{n}주령", { n: h.flock.age_weeks })}
-                          <small>{t("{n}일령", { n: h.flock.age_days })}</small>
+                          {ageText(h.flock.age_weeks, h.flock.age_days)}
+                          {h.flock.code && <small className="fk-no">{h.flock.code}</small>}
                         </span>
                       ) : <span className="muted-c">{t("계군 없음")}</span>}
                     </td>

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useLang, useT } from "@/lib/i18n";
 import { api } from "@/lib/api";
-import { num } from "@/lib/format";
+import { num, ageText } from "@/lib/format";
 import type { Dashboard as DashboardData } from "@/lib/types";
 
 /**
@@ -41,7 +41,8 @@ export default function Dashboard({ token, farmId, date }: { token: string; farm
           <section key={h.house.id} className="dash-card">
             <header>
               <h2>{h.house.name}</h2>
-              <span className="dash-age">{h.flock ? t("{n}주령", { n: h.flock.age_weeks }) : t("계군 없음")}</span>
+              <span className="dash-age">{h.flock ? ageText(h.flock.age_weeks, h.flock.age_days) : t("계군 없음")}</span>
+              {h.flock?.code && <span className="fk-no">{h.flock.code}</span>}
               {h.flock?.program && <span className="dash-tag">{t("반석 프로그램")}</span>}
             </header>
 
