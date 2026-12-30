@@ -64,7 +64,7 @@ export function HouseGlyph({ cells, levels, x, y }: { cells: SpreadCell[]; level
         <g key={`all-${c.position}`} className="hs-on">
           <title>{t("{w}: 평균 {m}군 ({n}수)", { w: c.position === "front" ? t("앞") : t("뒤"), m: c.mean.toFixed(1), n: c.n })}</title>
           <rect x={cx(c.position)} y={cy(L)} width={CW} height={L * (CH + 5) - 5} rx={4} style={{ "--v": `${Math.round(Math.min(1, c.mean / 14) * 88) + 6}%` } as React.CSSProperties} />
-          <text x={cx(c.position) + CW / 2} y={cy(L) + (L * (CH + 5) - 5) / 2 + 4} textAnchor="middle" className={c.mean / 14 > 0.5 ? "is-inv" : ""}>{c.mean.toFixed(1)}</text>
+          <text x={cx(c.position) + CW / 2} y={cy(L) + (L * (CH + 5) - 5) / 2 + 4} textAnchor="middle" className={c.mean > 13 ? "is-inv" : c.mean > 8.6 ? "is-inv-d" : ""}>{c.mean.toFixed(1)}</text>
         </g>
       ))}
       {slots.filter((s) => !(byLevel && cells.some((c) => !c.level && c.position === s.position))).map((s) => {
@@ -75,7 +75,7 @@ export function HouseGlyph({ cells, levels, x, y }: { cells: SpreadCell[]; level
           <g key={`${s.level}-${s.position}`} className={c ? "hs-on" : "hs-off"}>
             <title>{c ? t("{w}: 평균 {m}군 ({n}수)", { w: where, m: c.mean.toFixed(1), n: c.n }) : t("{w}: 채혈하지 않음", { w: where })}</title>
             <rect x={cx(s.position)} y={yy} width={CW} height={CH} rx={4} style={c ? ({ "--v": `${Math.round(Math.min(1, c.mean / 14) * 88) + 6}%` } as React.CSSProperties) : undefined} />
-            {c && <text x={cx(s.position) + CW / 2} y={yy + CH / 2 + 4} textAnchor="middle" className={c.mean / 14 > 0.5 ? "is-inv" : ""}>{c.mean.toFixed(1)}</text>}
+            {c && <text x={cx(s.position) + CW / 2} y={yy + CH / 2 + 4} textAnchor="middle" className={c.mean > 13 ? "is-inv" : c.mean > 8.6 ? "is-inv-d" : ""}>{c.mean.toFixed(1)}</text>}
           </g>
         );
       })}

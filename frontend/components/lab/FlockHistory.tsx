@@ -12,8 +12,9 @@ import { labApi } from "@/lib/api";
 import { ageOf } from "@/lib/format";
 import { useLang, useT } from "@/lib/i18n";
 import { MAX_GROUP, antigenName, kindName } from "@/lib/lab";
-import type { FlockHistoryData, LabTestLine, SpreadAntigen } from "@/lib/types";
+import type { FlockHistoryData, LabTestLine, SpreadAntigen, TiterSeries } from "@/lib/types";
 import { HouseGlyph, SECTION_W, diagTone, sectionH } from "./HouseSection";
+import TiterTable from "./TiterTable";
 import "./history.css";
 
 type T = ReturnType<typeof useT>;
@@ -46,7 +47,7 @@ function verdict(a: SpreadAntigen, t: T): { tone: string; text: string }[] {
   if (r) {
     const far = r.diag ? t("대각선 끝") : t("뒤쪽");
     out.push(r.days === null
-      ? { tone: "low", text: t("앞쪽은 {d}({a})에 올랐고 {far}은 아직 오르지 않았습니다.", { d: ymd(r.near_on), a: ageOf(r.near_age), far }) }
+      ? { tone: "low", text: t("앞쪽은 {d} 채혈({a})에서 올랐고 {far}은 아직 오르지 않았습니다.", { d: ymd(r.near_on), a: r.near_age == null ? "–" : t("{d}일령", { d: r.near_age }), far }) }
       : r.days === 0
         ? { tone: "even", text: t("앞쪽과 {far}이 같은 채혈({d})에서 함께 올랐습니다. 백신 접종이면 보통 이렇게 오릅니다.", { far, d: ymd(r.near_on) }) }
         : r.days > 0
@@ -56,14 +57,13 @@ function verdict(a: SpreadAntigen, t: T): { tone: string; text: string }[] {
   return out;
 }
 
-function AntigenTrack({ a, highlight }: { a: SpreadAntigen; highlight?: string | null }) {
+function AntigenTrack({ a, points, highlight }: { a: SpreadAntigen; points: TiterSeries["points"]; highlight?: string | null }) {
   const t = useT();
-  const [table, setTable] = useState(false);
   const D = a.dates;
   const levels = Math.max(0, ...D.flatMap((d) => d.cells.map((c) => c.level ?? 0)));
   const hasFB = D.some((d) => d.front != null || d.back != null);
   const hasHouse = D.some((d) => d.cells.length > 0);
-  const CWD = 138, LEFT = 34;
+  const CWD = 119, LEFT = 30;
   const W = LEFT + D.length * CWD;
   const PT = 20, PH = 190; // 분포 그림
   const top = PT + PH;
@@ -79,32 +79,16 @@ function AntigenTrack({ a, highlight }: { a: SpreadAntigen; highlight?: string |
   const says = verdict(a, t);
   // 좁은 화면에서는 가장 최근 채혈이 보이게
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (box.current) box.current.scrollLeft = box.current.scrollWidth; }, [a, table]);
+  useEffect(() => { if (box.current) box.current.scrollLeft = box.current.scrollWidth; }, [a]);
   return (
     <section className="fh-card">
       <header>
         <h3>{antigenName(a.antigen)}</h3>
         <span className="fh-n">{t("{n}번 채혈", { n: D.length })}</span>
-        <button type="button" className="link-btn" aria-pressed={table} onClick={() => setTable(!table)}>{table ? t("그림으로 보기") : t("숫자로 보기")}</button>
       </header>
       {says.length > 0 && <ul className="fh-says">{says.map((s, i) => <li key={i} className={`is-${s.tone}`}>{s.text}</li>)}</ul>}
-      {table ? (
-        <div className="lb-scroll">
-          <table className="sp-table">
-            <thead><tr><th>{t("채혈")}</th><th>{t("일령")}</th><th className="num">{t("시료수")}</th><th className="num">{t("평균")}</th>{hasFB && <><th className="num">{t("앞")}</th><th className="num">{t("뒤")}</th></>}{levels > 0 && <th>{t("층별")}</th>}</tr></thead>
-            <tbody>
-              {D.map((d) => (
-                <tr key={d.sampled_on} className={highlight === d.sampled_on ? "is-hl" : ""}>
-                  <td>{d.submission_id ? <a href={`/lab/?id=${d.submission_id}`}>{ymd(d.sampled_on)}</a> : ymd(d.sampled_on)}</td>
-                  <td>{ageOf(d.age_days)}</td><td className="num">{d.n}</td><td className="num"><b>{f1(d.all)}</b></td>
-                  {hasFB && <><td className="num">{f1(d.front)}</td><td className="num sp-bk">{f1(d.back)}</td></>}
-                  {levels > 0 && <td>{d.cells.filter((c) => c.level).map((c) => `${t("{n}층", { n: c.level! })}${c.position === "front" ? ` ${t("앞")}` : c.position === "back" ? ` ${t("뒤")}` : ""} ${c.mean.toFixed(1)}`).join(" · ")}</td>}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
+      <div className="fh-two">
+        <TiterTable points={points} highlight={highlight} />
         <div className="fh-scroll" ref={box}>
           <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={t("{a} 역가군 누적 추이", { a: antigenName(a.antigen) })}>
             {D.map((d, i) => highlight === d.sampled_on && <rect key={d.sampled_on} x={X(i) - CWD / 2 + 3} y={2} width={CWD - 6} height={H - 4} rx={10} className="fh-hl" />)}
@@ -154,7 +138,7 @@ function AntigenTrack({ a, highlight }: { a: SpreadAntigen; highlight?: string |
             ))}
           </svg>
         </div>
-      )}
+      </div>
     </section>
   );
 }
@@ -229,7 +213,7 @@ export default function FlockHistory({ token, farmId, code, kind, target, highli
               {fb && <span>{t("집 그림: 계사 옆모습. 왼쪽이 앞(입구), 아래가 1층")}<Tip text={t("입구에서 가장 가까운 1층 앞과 대각선으로 가장 먼 위층 뒤를 함께 채혈하면, 질병이 앞에서 뒤로 또 대각선 끝까지 얼마나 퍼졌는지 볼 수 있습니다. 화살표 아래 숫자는 (위층 뒤 − 1층 앞) 역가군 차이입니다. 1군 넘게 차이 나면 색이 바뀝니다.")} /></span>}
             </div>
           )}
-          {spread.map((a) => <AntigenTrack key={a.antigen} a={a} highlight={highlight} />)}
+          {spread.map((a) => <AntigenTrack key={a.antigen} a={a} points={d.series.find((x) => x.antigen === a.antigen)?.points ?? []} highlight={highlight} />)}
           {(hidden > 0 || more) && !!antigens?.length && (
             <button type="button" className="lb-btn" onClick={() => setMore(!more)}>{more ? t("이 성적서의 항원만 보기") : t("이 계군의 다른 항원 {n}개도 보기", { n: hidden })}</button>
           )}

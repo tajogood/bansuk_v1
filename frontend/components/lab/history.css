@@ -45,7 +45,8 @@ html[data-theme="dark"] .fh-hl { fill: rgba(250, 204, 21, 0.09); }
 .hs-wall { fill: none; stroke: var(--bs-ink-3, #6b7a72); stroke-opacity: 0.55; stroke-width: 1.4; stroke-linejoin: round; }
 .hs-on rect { fill: color-mix(in srgb, var(--hs-hue) var(--v), var(--hs-face)); }
 .hs-on text { font-size: 12.5px; font-weight: 700; fill: var(--bs-ink, #1d2a24); }
-.hs-on text.is-inv { fill: var(--hs-face); }
+/* 글자색은 칸 진하기에 맞춘다: 밝은 테마는 아주 진할 때만 흰 글자, 어두운 테마는 밝아진 칸에 어두운 글자 */
+.hs-on text.is-inv, html[data-theme="dark"] .hs-on text.is-inv-d { fill: var(--hs-face); }
 .hs-off rect { fill: none; stroke: var(--bs-line, #dfe5e1); stroke-dasharray: 3 3; }
 .hs-diag line { stroke-width: 2.4; stroke-linecap: round; stroke: var(--st-ok, #13733a); }
 .hs-diag polygon { fill: var(--st-ok, #13733a); }
@@ -70,3 +71,40 @@ html[data-theme="dark"] .fh-test li.is-hl { background: rgba(250, 204, 21, 0.09)
 .fh-res.is-pos { background: var(--st-danger-soft, #fde8e8); color: var(--st-danger, #b91c1c); }
 .fh-res.is-sus { background: var(--st-observe-soft, #fdf4d7); color: var(--st-observe, #8c5506); }
 .fh-res span { font-size: 12.5px; font-variant-numeric: tabular-nums; }
+/* 왼쪽 역가군표, 오른쪽 추이 그림 */
+.fh-card { container-type: inline-size; }
+.fh-two { display: grid; grid-template-columns: minmax(0, 626px) minmax(0, 1fr); gap: 18px; align-items: start; }
+@container (max-width: 1110px) { .fh-two { grid-template-columns: minmax(0, 1fr); } }
+.tt { min-width: 0; }
+.tt-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; min-height: 26px; }
+.tt-head h4 { margin: 0; font-size: 13.5px; color: var(--bs-ink-2, #3d4a43); }
+.tt-scroll { overflow-x: auto; }
+.tt table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.tt th, .tt td { padding: 0 4px; height: 25px; white-space: nowrap; text-align: left; font-weight: 400; }
+.tt .num { text-align: right; }
+.tt thead th { font-size: 11.5px; font-weight: 600; color: var(--bs-ink-3, #6b7a72); border-bottom: 1px solid var(--bs-line, #dfe5e1); }
+.tt thead .tt-g { text-align: center; padding: 0; min-width: 19px; }
+.tt tbody > tr:first-child > * { border-top: 1px solid var(--bs-line, #dfe5e1); }
+.tt thead + tbody > tr:first-child > * { border-top: 0; }
+.tt .tt-day { vertical-align: top; padding: 5px 8px 5px 2px; font-weight: 700; line-height: 1.35; }
+.tt .tt-day a { color: inherit; }
+.tt .tt-day small { display: block; font-size: 11px; font-weight: 400; color: var(--bs-ink-3, #6b7a72); }
+.tt-pos em { font-style: normal; margin-left: 4px; }
+.tt tr.is-back td { background: #fbe4f6; }
+html[data-theme="dark"] .tt tr.is-back td { background: rgb(214 92 186 / 0.16); }
+.tt tbody.is-hl .tt-day, .tt tbody.is-hl .tt-sum td, .tt tbody.is-hl .tt-only td { background: var(--bs-yolk-soft, #fdf5dc); }
+html[data-theme="dark"] .tt tbody.is-hl .tt-day { background: #2e322d; }
+html[data-theme="dark"] .tt tbody.is-hl .tt-sum td, html[data-theme="dark"] .tt tbody.is-hl .tt-only td { background: rgba(250, 204, 21, 0.1); }
+.tt td.tt-c { position: relative; padding: 0; text-align: center; min-width: 19px; isolation: isolate; }
+.tt td.tt-c.is-on { font-weight: 700; color: #0f3a2a; }
+.tt td.tt-c.is-on::before { content: ""; position: absolute; inset: 2px 1px; border-radius: 4px; background: var(--fh-hue); opacity: calc(0.14 + var(--h, 0) * 0.6); z-index: -1; }
+html[data-theme="dark"] .tt td.tt-c.is-on { color: #f1f5f9; }
+html[data-theme="dark"] .tt td.tt-c.is-on::before { opacity: calc(0.14 + var(--h, 0) * 0.5); }
+.tt td.tt-c i { position: absolute; bottom: -1px; width: 0; height: 0; margin-left: -4px; border: 4px solid transparent; border-top: 0; border-bottom: 5px solid var(--bs-ink, #1d2a24); }
+.tt .tt-sum td { height: 28px; }
+/* 좁은 화면에서 옆으로 밀어도 채혈일은 남는다 */
+.tt .tt-day, .tt thead th:first-child { position: sticky; left: 0; z-index: 1; background: var(--fh-face); }
+.tt .tt-m, .tt .tt-sum td { font-weight: 700; }
+.tt .tt-n { color: var(--bs-ink-3, #6b7a72); }
+.tt .tt-only .tt-day { vertical-align: middle; padding-block: 3px; }
+.tt-note { margin: 6px 0 0; font-size: 12px; color: var(--bs-ink-3, #6b7a72); }

@@ -226,7 +226,7 @@ function posName(p: string | null | undefined, t: (s: string) => string) {
 }
 
 /** 역가군 분포 한 줄의 요약: 평균·흩어짐(표준편차)·최저~최고·가운데 50% */
-function rowStats(counts: number[]) {
+export function rowStats(counts: number[]) {
   const vals: number[] = [];
   counts.forEach((c, g) => { for (let k = 0; k < (c || 0); k++) vals.push(g); });
   const n = vals.length;

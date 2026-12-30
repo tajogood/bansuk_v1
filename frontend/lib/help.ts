@@ -324,8 +324,8 @@ export const HELP: HelpTopic[] = [
       {
         title: l("계군별 누적 추이", "Test history by flock"),
         body: l(
-          "농장과 계군번호를 고르면 같은 검사를 날짜 순으로 이어 봅니다. 위는 역가군 분포와 평균, 아래 집 그림은 계사 옆모습(왼쪽이 앞, 아래가 1층)입니다. 화살표는 1층 앞에서 맨 위층 뒤까지, 숫자는 두 자리의 역가군 차이입니다. 성적서를 열어도 아래에 같은 그림이 나옵니다.",
-          "Choose a farm and flock number to see the same tests in date order. The top shows the titre distribution and mean; the house drawing below is a side view (left is the front, bottom is tier 1). The arrow runs from tier 1 front to the top tier at the back, and the number is the difference between them. The same chart appears under each report.",
+          "농장과 계군번호를 고르면 같은 검사를 날짜 순으로 이어 봅니다. 왼쪽은 성적서와 같은 모양의 역가군표를 채혈일마다 쌓은 것이고, 오른쪽은 역가군 분포와 평균 흐름입니다. 그 아래 집 그림은 계사 옆모습(왼쪽이 앞, 아래가 1층)입니다. 화살표는 1층 앞에서 맨 위층 뒤까지, 숫자는 두 자리의 역가군 차이입니다. 성적서를 열어도 아래에 같은 그림이 나옵니다.",
+          "Choose a farm and flock number to see the same tests in date order. The left side stacks the same titre group table as the report, one block per sampling; the right side shows the distribution and mean over time. The house drawing below it is a side view (left is the front, bottom is tier 1). The arrow runs from tier 1 front to the top tier at the back, and the number is the difference between them. The same chart appears under each report.",
         ),
       },
     ],
