@@ -60,7 +60,10 @@ def _placed_of(code: str) -> dt.date | None:
         return None
 
 
-def history(db: Session, farm_id: int, code: str, staff: bool, kind: str | None = None, target: str | None = None, en: bool = False) -> dict:
+def history(db: Session, farm_id: int, code: str, staff: bool, kind: str | None = None, target: str | None = None, en: bool = False,
+            report: LabSubmission | None = None) -> dict:
+    """report: 성적서에 넣어 내보낼 누적. 그 성적서의 채취일까지만, 이미 발행한 검사(와 그 성적서)만 넣는다
+    (나중 검사로 발행본이 바뀌거나, 발행 전 결과가 농장에 나가지 않게)."""
     # 농장은 farm_id로 정해지므로 앞 약칭은 실제 것으로 바꿔 찾는다 (이름을 가린 시연 계정은 가린 약칭을 보낸다)
     farm = db.get(Farm, farm_id)
     want = {f"{farm.code}-{c.split('-', 1)[1]}" if "-" in c else c for c in flockcode.split(code)}
@@ -71,11 +74,19 @@ def history(db: Session, farm_id: int, code: str, staff: bool, kind: str | None 
         chain += [c for c in flockcode.codes_of(db, fid) if c not in chain]
     codes = want | set(chain)
     placed = min((p for p in map(_placed_of, codes) if p), default=None)
-    rows, wrong_date = [], 0
+    rows, wrong_date, held = [], 0, 0
+    until = (report.sampled_on or report.requested_on) if report else None
     for s in _subs(db, farm_id, staff):
         mine = set(flockcode.split(s.flock_code)) & codes
         if not mine and s.flock_id not in fids:
             continue
+        if report and s.id != report.id:
+            day = s.sampled_on or s.requested_on
+            if until and (day is None or day > until):
+                continue
+            if s.status != "issued":
+                held += 1
+                continue
         if placed and s.sampled_on and s.sampled_on < placed - dt.timedelta(days=1):
             wrong_date += 1  # 입추 전 날짜: 채취일을 잘못 적은 성적서 (추이에 넣으면 흐름이 틀어진다)
             continue
@@ -130,5 +141,5 @@ def history(db: Session, farm_id: int, code: str, staff: bool, kind: str | None 
     if kind and kind != "serology":  # 성적서에서 볼 때는 같은 검사만
         probe = LabSubmission(kind=kind, target=target)
         tout = [t for t in tout if t["key"] == test_key(probe)]
-    return {"codes": chain or sorted(want), "placed_on": placed.isoformat() if placed else None, "n": len(rows), "wrong_date": wrong_date,
+    return {"codes": chain or sorted(want), "placed_on": placed.isoformat() if placed else None, "n": len(rows), "wrong_date": wrong_date, "held": held,
             "series": sout, "spread": spread(sout, en, every=True), "tests": tout}

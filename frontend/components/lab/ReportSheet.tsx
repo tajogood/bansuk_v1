@@ -256,7 +256,7 @@ function RangeCell({ counts, pos, maxG }: { counts: number[]; pos: "front" | "ba
   );
 }
 
-function SeroTableView({ rows, ev }: { rows: SeroRow[]; ev?: SeroEval | null }) {
+function SeroTableView({ rows, ev, history }: { rows: SeroRow[]; ev?: SeroEval | null; history?: React.ReactNode }) {
   const grades = ev?.grades ?? [];
   const cuts = ev?.cuts ?? {};
   const t = useT();
@@ -337,6 +337,8 @@ function SeroTableView({ rows, ev }: { rows: SeroRow[]; ev?: SeroEval | null }) 
           <li className="lr-sd-key lr-noprint"><span className="is-lo">{t("초록")}</span>/<span className="is-hi">{t("빨강")}</span> {t("흩어짐: 우리 데이터의 같은 항원 줄 중 고른 쪽 40% / 넓게 퍼진 쪽 20%")}</li>
         )}
       </ul>
+      {/* 같은 계군의 지난 채혈부터 이번까지: 결과표 바로 다음. 발행본·PDF·JPG에도 들어간다 */}
+      {history}
       {/* 지난 데이터와 견준 분포·등급은 화면에서만 본다 (PDF·JPG·인쇄에는 넣지 않음) */}
       <div className="lr-noprint"><SeroDist rows={rows} ev={ev} maxG={max} /></div>
       {rows.some((r) => r.position) && (
@@ -391,7 +393,7 @@ function byHouse(rows: LabHouseRow[], field: "placed_on" | "age_days", fmt: (v: 
   return groups.map((g) => (g.labels.filter(Boolean).length ? `${g.labels.join(", ")} : ${fmt(g.v)}` : fmt(g.v))).join("\n");
 }
 
-export default function ReportSheet({ d, opinionEditor }: { d: LabDetail; opinionEditor?: React.ReactNode }) {
+export default function ReportSheet({ d, opinionEditor, history }: { d: LabDetail; opinionEditor?: React.ReactNode; history?: React.ReactNode }) {
   const t = useT();
   const rows = d.house_rows ?? [];
   const multi = rows.length > 1;
@@ -400,6 +402,7 @@ export default function ReportSheet({ d, opinionEditor }: { d: LabDetail; opinio
     : d.placed_on ? fmtD(d.placed_on) : d.placed_text ?? null;
   const ageShown = multi ? byHouse(rows, "age_days", (v) => ageOf(Number(v))) ?? d.age_text ?? null
     : d.age_days != null ? ageOf(d.age_days) : d.age_text ?? null;
+  const inTable = d.sero.length > 0; // 혈청 분포표는 표와 분포 사이에 누적을 넣는다
   const form = d.form ?? (d.kind === "serology" ? "sero_table" : d.samples.some((s) => s.value && /^\d/.test(s.value)) ? "qpcr" : "gel");
   const farm = d.farm_label || d.farm || d.client || "";
   const house = d.house_label || d.house;
@@ -447,12 +450,13 @@ export default function ReportSheet({ d, opinionEditor }: { d: LabDetail; opinio
         {form === "elisa" ? (
           <ElisaResult d={d} />
         ) : form === "sero_table" ? (
-          d.sero.length ? <SeroTableView rows={d.sero} ev={d.sero_eval} /> : <p className="cs-muted">{t("입력한 결과가 없습니다.")}</p>
+          d.sero.length ? <SeroTableView rows={d.sero} ev={d.sero_eval} history={history} /> : <p className="cs-muted">{t("입력한 결과가 없습니다.")}</p>
         ) : d.samples.length ? (
           <SampleResult rows={d.samples} ct={form === "qpcr"} />
         ) : (
           <p className="cs-muted">{t("입력한 결과가 없습니다.")}</p>
         )}
+        {!(form === "sero_table" && inTable) && history}
       </section>
       {opinionEditor && <div className="lr-noprint">{opinionEditor}</div>}
       {/* 소견 쓰는 화면에서도 인쇄·PDF에는 성적서 모양 그대로 */}

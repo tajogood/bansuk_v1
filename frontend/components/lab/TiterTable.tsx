@@ -68,7 +68,7 @@ export default function TiterTable({ points, highlight }: { points: Pt[]; highli
     <div className="tt">
       <div className="tt-head">
         <h4>{t("역가군표")}</h4>
-        {split && <button type="button" className="link-btn" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t("합계만 보기") : t("층·앞뒤별로 보기")}</button>}
+        {split && <button type="button" className="link-btn lr-noprint" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t("합계만 보기") : t("층·앞뒤별로 보기")}</button>}
       </div>
       <div className="tt-scroll">
         <table>

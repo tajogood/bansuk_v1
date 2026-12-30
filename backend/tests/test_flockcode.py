@@ -135,6 +135,16 @@ def test_history_links_same_flock(client):  # noqa: F811
     assert a["reach"]["days"] == 30 and a["reach"]["diag"] is True
     assert c.get("/api/lab/history", headers=boss, params={"farm_id": ids["farm"], "code": "S-" + code.split("-", 1)[1]}).json()["n"] == 3
     assert len(c.get("/api/lab", headers=boss, params={"q": code, "field": "no"}).json()["items"]) == 3
+    # 성적서에 싣는 누적: 그 채취일까지, 발행한 것만
+    q = lambda sid, h=boss: c.get("/api/lab/history", headers=h, params={"farm_id": ids["farm"], "code": code, "report_id": sid})  # noqa: E731
+    allp = [p["submission_id"] for p in c.get("/api/lab/history", headers=boss, params={"farm_id": ids["farm"], "code": code}).json()["series"][0]["points"]]
+    s1, s2, s3 = sorted(set(allp))
+    assert q(s2).json()["n"] == 2 and q(s3).json()["n"] == 3
+    c.post(f"/api/lab/{s1}/unissue", headers=boss)
+    r3 = q(s3).json()
+    assert r3["n"] == 2 and r3["held"] == 1
+    assert q(s1, H(c, "01000000000")).status_code == 404  # 발행 전 성적서는 농장이 못 본다
+    c.post(f"/api/lab/{s1}/issue", headers=boss)
     fl = c.get("/api/lab/flocks", headers=boss, params={"farm_id": ids["farm"]}).json()["items"]
     assert fl[0]["code"] == code and fl[0]["sero"] == 3
 

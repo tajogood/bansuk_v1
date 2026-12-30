@@ -401,6 +401,7 @@ function LabView({ session, id }: { session: Session; id: number }) {
   };
   if (error && !d) return <div className="cs-body"><p className="warn warn-error">{error}</p></div>;
   if (!d) return <div className="cs-body"><p className="cs-muted">{t("불러오는 중")}</p></div>;
+  const reportAntigens = Array.from(new Set(d.sero.map((r) => r.antigen)));
   const writer = d.can_opinion && d.status !== "requested"; // 소견은 발행하는 사람이 성적서 화면에서 바로 쓴다
   return (
     <div className="cs-body lb-body lr-body">
@@ -423,18 +424,14 @@ function LabView({ session, id }: { session: Session; id: number }) {
       )}
 
       <div id="lab-report-sheet">
-        <ReportSheet d={d} opinionEditor={writer ? <OpinionDesk token={session.token} d={d} onSaved={setD} bindSave={bindSave} /> : undefined} />
+        <ReportSheet d={d} opinionEditor={writer ? <OpinionDesk token={session.token} d={d} onSaved={setD} bindSave={bindSave} /> : undefined}
+          history={d.farm_id && d.flock_code && d.status !== "requested" ? d.flock_code.split(", ").map((c) => (
+            <FlockHistory key={c} token={session.token} farmId={d.farm_id!} code={c} kind={d.kind === "serology" && !d.sero.length ? undefined : d.kind} target={d.target}
+              highlight={d.sampled_on} antigens={d.sero.length ? reportAntigens : d.antigens} reportId={d.id} />
+          )) : undefined} />
       </div>
 
       {d.epi && <EpiPanel token={session.token} d={d} onSaved={setD} />}
-
-      {d.farm_id && d.flock_code && d.status !== "requested" && (
-        <section className="cs-sec lr-noprint">
-          <h2>{t("이 계군의 누적 검사")}</h2>
-          <FlockHistory token={session.token} farmId={d.farm_id} code={d.flock_code} kind={d.kind === "serology" && !d.sero.length ? undefined : d.kind} target={d.target}
-            highlight={d.sampled_on} antigens={d.antigens} />
-        </section>
-      )}
 
       {d.case && (
         <section className="cs-sec lr-noprint">

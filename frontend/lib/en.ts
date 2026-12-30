@@ -3904,4 +3904,7 @@ export const EN: Record<string, string> = {
   "합계만 보기": "Totals only",
   "층·앞뒤별로 보기": "By tier and front/back",
   "칸의 숫자는 마리 수입니다. 색이 오른쪽으로 옮겨 가면 역가가 오른 것이고, 작은 세모(▲)가 평균입니다.": "Numbers are bird counts. Colour moving right means titres rose; the small triangle (▲) is the mean.",
+  "누적 검사를 불러오는 중": "Loading test history",
+  "이 계군 전체 추이 보기": "See this flock's full history",
+  "아직 발행하지 않은 이전 검사 {n}건은 누적에 넣지 않았습니다.": "{n} earlier tests not yet issued were left out of the history.",
 };

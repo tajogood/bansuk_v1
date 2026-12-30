@@ -73,8 +73,8 @@ html[data-theme="dark"] .fh-test li.is-hl { background: rgba(250, 204, 21, 0.09)
 .fh-res span { font-size: 12.5px; font-variant-numeric: tabular-nums; }
 /* 왼쪽 역가군표, 오른쪽 추이 그림 */
 .fh-card { container-type: inline-size; }
-.fh-two { display: grid; grid-template-columns: minmax(0, 626px) minmax(0, 1fr); gap: 18px; align-items: start; }
-@container (max-width: 1110px) { .fh-two { grid-template-columns: minmax(0, 1fr); } }
+.fh-two { display: grid; grid-template-columns: minmax(0, 610px) minmax(0, 1fr); gap: 18px; align-items: start; }
+@container (max-width: 1000px) { .fh-two { grid-template-columns: minmax(0, 1fr); } }
 .tt { min-width: 0; }
 .tt-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; min-height: 26px; }
 .tt-head h4 { margin: 0; font-size: 13.5px; color: var(--bs-ink-2, #3d4a43); }
@@ -108,3 +108,19 @@ html[data-theme="dark"] .tt td.tt-c.is-on::before { opacity: calc(0.14 + var(--h
 .tt .tt-n { color: var(--bs-ink-3, #6b7a72); }
 .tt .tt-only .tt-day { vertical-align: middle; padding-block: 3px; }
 .tt-note { margin: 6px 0 0; font-size: 12px; color: var(--bs-ink-3, #6b7a72); }
+/* 성적서 안 */
+.fh.is-report { margin: 18px 0 6px; }
+.fh-rhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.fh-rhead h4 { margin: 0; font-size: 15px; }
+.fh-rhead a { margin-left: auto; }
+.is-report .fh-card { padding: 12px; break-inside: avoid; }
+/* 파일로 뜰 때: 옆으로 미는 것 없이 모든 채혈이 보이게 */
+.lr-capturing .fh-two.is-many { grid-template-columns: minmax(0, 1fr); }
+.lr-capturing .fh-scroll, .lr-capturing .tt-scroll { overflow: visible; }
+.lr-capturing .fh-scroll svg { max-width: 100%; height: auto; }
+.lr-capturing .tt .tt-day, .lr-capturing .tt thead th:first-child { position: static; }
+@media print {
+  .fh-two { grid-template-columns: minmax(0, 1fr) !important; }
+  .fh-scroll, .tt-scroll { overflow: visible; }
+  .fh-scroll svg { max-width: 100%; height: auto; }
+}

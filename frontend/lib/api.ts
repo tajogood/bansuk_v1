@@ -626,7 +626,7 @@ export const labApi = {
   /** 검사한 적 있는 계군 (최근 검사 순) */
   flocks: (t: string, farmId: number) => request<{ items: { code: string; n: number; sero: number; last: string | null }[] }>(`/api/lab/flocks?farm_id=${farmId}`, {}, t),
   /** 한 계군의 누적 검사 */
-  history: (t: string, f: { farm_id: number; code: string; kind?: string; target?: string | null }) =>
+  history: (t: string, f: { farm_id: number; code: string; kind?: string; target?: string | null; report_id?: number }) =>
     request<FlockHistoryData>(`/api/lab/history?${new URLSearchParams(Object.entries(f).filter(([, v]) => v != null && v !== "").map(([k, v]) => [k, String(v)]))}`, {}, t),
   nextNo: (t: string, kind: string, day?: string | null) => request<{ report_no: string }>(`/api/lab/next-no?kind=${kind}${day ? `&day=${day}` : ""}`, {}, t),
   titers: (t: string, farmId: number, houseId?: number | null) =>

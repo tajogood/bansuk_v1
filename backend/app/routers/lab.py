@@ -560,12 +560,17 @@ def lab_flocks(farm_id: int, user: User = Depends(current_user), db: Session = D
 
 @router.get("/history")
 def history(farm_id: int, code: str = Query(min_length=1, max_length=400), kind: str | None = None, target: str | None = None,
+            report_id: int | None = None,
             user: User = Depends(current_user), db: Session = Depends(get_db)):
-    """한 계군의 누적 검사: 항원별 역가군 추이와 계사 단면(앞·뒤 × 층), 그 밖의 검사는 같은 검사끼리 양성·음성 흐름."""
+    """한 계군의 누적 검사: 항원별 역가군 추이와 계사 단면(앞·뒤 × 층), 그 밖의 검사는 같은 검사끼리 양성·음성 흐름.
+    report_id: 그 성적서에 실어 내보낼 누적 (채취일까지, 발행한 검사만)."""
     require_farm(db, user, farm_id)
+    rep = db.get(LabSubmission, report_id) if report_id else None
+    if report_id and (rep is None or rep.farm_id != farm_id or (rep.status != "issued" and not _is_staff(user))):
+        raise HTTPException(404, "성적서를 찾을 수 없습니다")
     from ..i18n import current_lang
 
-    return lab_history.history(db, farm_id, code, _is_staff(user), kind=kind, target=target, en=current_lang() == "en")
+    return lab_history.history(db, farm_id, code, _is_staff(user), kind=kind, target=target, en=current_lang() == "en", report=rep)
 
 
 @router.get("/{sid}")

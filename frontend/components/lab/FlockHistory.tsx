@@ -86,8 +86,8 @@ function AntigenTrack({ a, points, highlight }: { a: SpreadAntigen; points: Tite
         <h3>{antigenName(a.antigen)}</h3>
         <span className="fh-n">{t("{n}번 채혈", { n: D.length })}</span>
       </header>
-      {says.length > 0 && <ul className="fh-says">{says.map((s, i) => <li key={i} className={`is-${s.tone}`}>{s.text}</li>)}</ul>}
-      <div className="fh-two">
+      {says.length > 0 && <ul className="fh-says lr-noprint">{says.map((s, i) => <li key={i} className={`is-${s.tone}`}>{s.text}</li>)}</ul>}
+      <div className={`fh-two${D.length > 7 ? " is-many" : ""}`}>
         <TiterTable points={points} highlight={highlight} />
         <div className="fh-scroll" ref={box}>
           <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={t("{a} 역가군 누적 추이", { a: antigenName(a.antigen) })}>
@@ -168,8 +168,22 @@ function TestTrack({ x, highlight }: { x: LabTestLine; highlight?: string | null
   );
 }
 
-export default function FlockHistory({ token, farmId, code, kind, target, highlight, antigens }: {
+function Key({ fb }: { fb: boolean }) {
+  const t = useT();
+  return (
+            <div className="fh-key">
+              <span><i className="k-heat" />{t("역가군 분포 (진할수록 시료가 많음)")}</span>
+              <span><i className="k-mean" />{t("전체 평균")}</span>
+              {fb && <><span><i className="k-front" />{t("앞쪽")}</span><span><i className="k-back" />{t("뒤쪽")}</span></>}
+              {fb && <span>{t("집 그림: 계사 옆모습. 왼쪽이 앞(입구), 아래가 1층")}<Tip text={t("입구에서 가장 가까운 1층 앞과 대각선으로 가장 먼 위층 뒤를 함께 채혈하면, 질병이 앞에서 뒤로 또 대각선 끝까지 얼마나 퍼졌는지 볼 수 있습니다. 화살표 아래 숫자는 (위층 뒤 − 1층 앞) 역가군 차이입니다. 1군 넘게 차이 나면 색이 바뀝니다.")} /></span>}
+            </div>
+  );
+}
+
+export default function FlockHistory({ token, farmId, code, kind, target, highlight, antigens, reportId }: {
   token: string; farmId: number; code: string; kind?: string; target?: string | null; highlight?: string | null; antigens?: string[];
+  /** 성적서 안에 싣는 누적: 그 채취일까지 발행한 검사만, 두 번 이상 채혈한 항원만. 없으면 아무것도 그리지 않는다 */
+  reportId?: number;
 }) {
   const t = useT();
   const lang = useLang();
@@ -181,16 +195,35 @@ export default function FlockHistory({ token, farmId, code, kind, target, highli
   useEffect(() => setPick(all[0]), [all]);
   useEffect(() => {
     setD(null); setErr(null);
-    labApi.history(token, { farm_id: farmId, code: pick, kind, target }).then(setD).catch((e) => setErr(e.message));
-  }, [token, farmId, pick, kind, target, lang]);
+    labApi.history(token, { farm_id: farmId, code: pick, kind, target, report_id: reportId }).then(setD).catch((e) => setErr(e.message));
+  }, [token, farmId, pick, kind, target, reportId, lang]);
   const spread = useMemo(() => {
     const s = d?.spread ?? [];
     if (kind && kind !== "serology") return [];
+    if (reportId) return s.filter((x) => x.dates.length > 1 && (!antigens?.length || antigens.includes(x.antigen)))
+      .sort((x, y) => (antigens?.indexOf(x.antigen) ?? 0) - (antigens?.indexOf(y.antigen) ?? 0)); // 결과표와 같은 순서
     return !antigens?.length || more ? s : s.filter((x) => antigens.includes(x.antigen));
-  }, [d, kind, antigens, more]);
-  const tests = kind === "serology" ? [] : d?.tests ?? [];
+  }, [d, kind, antigens, more, reportId]);
+  const tests = (kind === "serology" ? [] : d?.tests ?? []).filter((x) => !reportId || x.points.length > 1);
   const hidden = (d?.spread.length ?? 0) - spread.length;
   const fb = spread.some((a) => a.dates.some((x) => x.cells.length > 0));
+  if (reportId) {
+    // 받는 사람도 그대로 보는 자리: 자동 문구·버튼·안내는 화면에만 두고 파일에는 넣지 않는다
+    if (!d) return <p className="cs-muted lr-noprint" data-loading={err ? undefined : ""}>{err ?? t("누적 검사를 불러오는 중")}</p>;
+    if (!spread.length && !tests.length) return d.held ? <p className="cs-muted lb-note lr-noprint">{t("아직 발행하지 않은 이전 검사 {n}건은 누적에 넣지 않았습니다.", { n: d.held })}</p> : null;
+    return (
+      <div className="fh is-report">
+        <div className="fh-rhead">
+          <h4>{t("누적 검사")}</h4><b className="fk-no">{d.codes.join(" → ")}</b>
+          <a className="lr-noprint link-btn" href={`/lab/?farm=${farmId}&flock=${encodeURIComponent(d.codes[d.codes.length - 1])}`}>{t("이 계군 전체 추이 보기")}</a>
+        </div>
+        {spread.length > 0 && <Key fb={fb} />}
+        {spread.map((a) => <AntigenTrack key={a.antigen} a={a} points={d.series.find((x) => x.antigen === a.antigen)?.points ?? []} highlight={highlight} />)}
+        {tests.map((x) => <TestTrack key={x.key} x={x} highlight={highlight} />)}
+        {d.held > 0 && <p className="cs-muted lb-note lr-noprint">{t("아직 발행하지 않은 이전 검사 {n}건은 누적에 넣지 않았습니다.", { n: d.held })}</p>}
+      </div>
+    );
+  }
   return (
     <div className="fh">
       {all.length > 1 && (
@@ -205,14 +238,7 @@ export default function FlockHistory({ token, farmId, code, kind, target, highli
             {d.codes.map((c, i) => <span key={c}>{i > 0 && <em>{t("산란동으로 옮긴 뒤")}</em>}<b>{c}</b></span>)}
           </p>
           {spread.length === 0 && tests.length === 0 && <p className="cs-muted">{t("이 계군의 같은 검사가 아직 없습니다.")}</p>}
-          {spread.length > 0 && (
-            <div className="fh-key">
-              <span><i className="k-heat" />{t("역가군 분포 (진할수록 시료가 많음)")}</span>
-              <span><i className="k-mean" />{t("전체 평균")}</span>
-              {fb && <><span><i className="k-front" />{t("앞쪽")}</span><span><i className="k-back" />{t("뒤쪽")}</span></>}
-              {fb && <span>{t("집 그림: 계사 옆모습. 왼쪽이 앞(입구), 아래가 1층")}<Tip text={t("입구에서 가장 가까운 1층 앞과 대각선으로 가장 먼 위층 뒤를 함께 채혈하면, 질병이 앞에서 뒤로 또 대각선 끝까지 얼마나 퍼졌는지 볼 수 있습니다. 화살표 아래 숫자는 (위층 뒤 − 1층 앞) 역가군 차이입니다. 1군 넘게 차이 나면 색이 바뀝니다.")} /></span>}
-            </div>
-          )}
+          {spread.length > 0 && <Key fb={fb} />}
           {spread.map((a) => <AntigenTrack key={a.antigen} a={a} points={d.series.find((x) => x.antigen === a.antigen)?.points ?? []} highlight={highlight} />)}
           {(hidden > 0 || more) && !!antigens?.length && (
             <button type="button" className="lb-btn" onClick={() => setMore(!more)}>{more ? t("이 성적서의 항원만 보기") : t("이 계군의 다른 항원 {n}개도 보기", { n: hidden })}</button>
