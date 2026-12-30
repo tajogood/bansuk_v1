@@ -229,7 +229,8 @@ def analyze(recs: list[DailyRecord], flock: Flock, refs, metric: str, cfg: dict)
         # 서서히 나빠짐: 2~6주 전 수준 기준
         if metric == "lay" and mc["mode"] == "auto" and not learning:
             s = standard(breed, "lay", week)
-            old = [(dd, vv) for dd, vv, _ in vals[max(0, i - 60):i] if 15 <= (d - dd).days <= 42]
+            old = [(dd, vv) for dd, vv, _ in vals[max(0, i - 60):i] if 15 <= (d - dd).days <= 42
+                   and age_days(flock, dd) >= 28 * 7]  # 산란이 오르는 때는 기준 대비 비율이 크게 출렁여 평소 수준이 못 된다
             olds = [standard(breed, "lay", age_days(flock, dd) / 7) for dd, _ in old]
             if s and len(old) >= 10 and all(olds):
                 lvl_old = median([vv / ss for (_, vv), ss in zip(old, olds)])
@@ -434,10 +435,30 @@ def preview(db: Session, farm: Farm, breed, cfg: dict, as_of: dt.date, days: int
 
 # ---------------------------------------------------------------- 생산 예측
 
-def _forecast_house(item: dict, refs, origin: dt.date, days: int) -> list[float] | None:
-    """origin 까지의 기록으로 다음 days 일 산란수를 예측. 표준 곡선 × 계군 수준 × 남은 수수."""
+def lay_beyond(curve, week: float) -> float | None:
+    """기준 산란율. 기준표가 끝난 뒤(노계)는 0으로 떨어뜨리지 않고 표 끝 8주의 기울기를 이어 간다."""
     from .references import standard
 
+    v = standard(curve, "lay", week)
+    if v is not None or curve is None or not curve.points.get("lay"):
+        return v
+    end = max(p[0] for p in curve.points["lay"])
+    if week < end:
+        return None
+    z, a = standard(curve, "lay", end), standard(curve, "lay", end - 8)
+    if z is None:
+        return None
+    return max(0.0, z + (min(0.0, (z - a) / 8) if a is not None else 0.0) * (week - end))
+
+
+def curve_end(curve) -> float | None:
+    """기준 산란율이 몇 주령까지 있는지."""
+    pts = curve.points.get("lay") if curve else None
+    return max(p[0] for p in pts) if pts else None
+
+
+def _forecast_house(item: dict, refs, origin: dt.date, days: int) -> list[float] | None:
+    """origin 까지의 기록으로 다음 days 일 산란수를 예측. 표준 곡선 × 계군 수준 × 남은 수수."""
     flock = item["flock"]
     breed = refs.of(flock) if refs is not None else None  # 기준 곡선이 없으면 예측하지 않는다
     if breed is None:
@@ -450,7 +471,7 @@ def _forecast_house(item: dict, refs, origin: dt.date, days: int) -> list[float]
     # 산란 초기(28주 전)는 표준 곡선을 따라잡는 중이라 최근 7일 수준만 쓴다. 그 뒤는 28일 중앙값
     young = age_days(flock, origin) / 7 < 28
     use = lays[-7:] if young else lays
-    ratios = [v / s for d, v, _ in use if (s := standard(breed, "lay", age_days(flock, d) / 7))]
+    ratios = [v / s for d, v, _ in use if (s := lay_beyond(breed, age_days(flock, d) / 7))]
     if len(ratios) < (5 if young else 10):
         return None
     lvl = median(ratios)
@@ -463,7 +484,7 @@ def _forecast_house(item: dict, refs, origin: dt.date, days: int) -> list[float]
     for k in range(1, days + 1):
         d = origin + dt.timedelta(days=k)
         birds *= 1 - dr
-        s = standard(breed, "lay", age_days(flock, d) / 7) or 0
+        s = lay_beyond(breed, age_days(flock, d) / 7) or 0
         out.append(birds * s * lvl / 100)
     return out
 

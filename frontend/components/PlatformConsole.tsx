@@ -48,7 +48,7 @@ const ACTION_LABEL: Record<string, string> = {
   engine_rule_deleted: "규칙 지움", farm_info_updated: "농장 정보 수정", farm_vaccine_profile_saved: "농장 백신 설정 저장", flock_placed: "계군 입추",
   flock_moved: "계군 이동", flock_updated: "계군 수정", flock_closed: "계군 마감", flock_deleted: "계군 지움", house_added: "계사 추가",
   house_updated: "계사 수정", lab_created: "검사 등록", lab_updated: "검사 수정", lab_deleted: "검사 지움", lab_imported: "검사 결과 가져옴",
-  lab_issued: "검사 결과 발행", lab_unissued: "검사 결과 발행 취소", labels_exported: "학습 자료 내보냄", medication_logged: "투약 기록",
+  lab_issued: "검사 결과 발행", lab_unissued: "검사 결과 발행 취소", labels_exported: "학습 자료 내보냄", medication_logged: "투약 기록", clinic_made: "진료 자료 만듦", documents_made: "점검 서류 만듦",
   medication_updated: "투약 기록 수정", medication_deleted: "투약 기록 지움", photos_archived: "사진 보관", program_assigned: "백신 프로그램 지정",
   program_saved: "백신 프로그램 저장", program_version: "백신 프로그램 새 판", reference_created: "비교 기준 등록", reference_updated: "비교 기준 수정",
   vaccination_added: "접종 기록", vaccination_deleted: "접종 기록 지움", vaccination_planned: "접종 계획", vaccination_plan_deleted: "접종 계획 지움",

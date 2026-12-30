@@ -387,12 +387,14 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk", embed
           {who === "farm" ? (
             <>
               {myRole !== "farm_viewer" && <a className="btn-ghost" href={`/cases/?new=1&farm=${farmId}`}>{t("폐사 신고")}</a>}
+              <a className="btn-ghost" href={`/clinic/?farm=${farmId}`}>{t("진료 자료")}</a>
               {myRole !== "farm_worker" && <a className="btn-ghost" href={`/shipping/?farm=${farmId}`}>{t("출하")}</a>}
               {(myRole === "farm_owner" || myRole === "farm_manager") && <a className="btn-ghost" href="/upload/">{t("엑셀 올리기")}</a>}
               {myRole !== "farm_viewer" && <a className="btn-primary" href={`/?farm=${farmId}&mode=input`}>{t("오늘 기록 입력")}</a>}
             </>
           ) : (
             <>
+              <a className="btn-ghost" href={`/clinic/?farm=${farmId}`}>{t("진료 자료")}</a>
               <a className="btn-ghost" href={`/flocks/?farm=${farmId}`}>{t("계군 관리")}</a>
               <a className="btn-primary" href={`/report/?farm=${farmId}`}>{t("성적 보고서")}</a>
             </>

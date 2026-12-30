@@ -726,6 +726,72 @@ export const HELP: HelpTopic[] = [
   },
 
   {
+    id: "clinic",
+    group: G.health,
+    title: l("수의사 진료 자료", "Clinical brief for the vet"),
+    match: (x) => path("/clinic")(x),
+    summary: l("누른 시점까지의 기록에서 진료에 필요한 것만 모아 PDF로 만듭니다. 수의사가 오기 전이나 전화 상담 전에 보내세요.", "Gathers what a vet needs from the records up to now into a PDF. Send it before a visit or a phone call."),
+    sections: [
+      {
+        title: l("만들기", "Making it"),
+        steps: [
+          l("동을 고릅니다. 고르지 않으면 계군이 있는 모든 동이 들어가고 맨 앞에 동별 요약표가 붙습니다.", "Choose houses. With none chosen, every house with a flock is included, with a summary table first."),
+          l("걱정되는 점을 고르거나 적으면 자료 맨 앞에 들어갑니다. 이 내용은 저장되지 않습니다.", "Pick or type your concerns; they go at the top and are not saved."),
+          l("'지금 기록으로 만들기'를 누르고 PDF나 JPG로 받습니다. JPG는 동마다 한 장씩 받습니다.", "Press Make with current records, then download PDF or JPG (one JPG per house)."),
+        ],
+      },
+      {
+        title: l("들어가는 것", "What it contains"),
+        body: l("이상 신호, 최근 7일과 그 전 7일의 차이, 추이 그래프, 백신 접종과 밀린 접종, 발행된 검사 결과, 공유된 부검 결과, 투약과 휴약, 사료 변경, 최근 14일 일일 기록입니다. 단가와 수익은 들어가지 않습니다.", "Warning signs, the last 7 days against the 7 before, trend charts, vaccinations and overdue ones, issued lab results, shared necropsy results, medication and withdrawal, feed changes and 14 days of daily records. Prices and profit are never included."),
+      },
+    ],
+    related: ["report"],
+  },
+
+  {
+    id: "documents",
+    group: G.farm,
+    title: l("점검 서류", "Inspection documents"),
+    match: (x) => path("/documents")(x),
+    summary: l("소독·출입·투약·백신·폐사·사료·검사·출하 기록을 기간으로 묶어 PDF 하나로 만듭니다.", "Bundles disinfection, visitor, medication, vaccination, mortality, feed, test and shipment records for a period into one PDF."),
+    sections: [
+      {
+        title: l("만들기", "Making it"),
+        steps: [
+          l("기간과 넣을 서류를 고르고 '서류 만들기'를 누릅니다. 한 번에 1년까지 됩니다.", "Choose the period and documents and press Make documents. Up to one year at a time."),
+          l("'내기 전에 확인하세요'에서 빠진 기록을 보고 채운 뒤 다시 만듭니다. 이 목록은 인쇄되지 않습니다.", "Check the missing records, fill them in and make it again. That list is not printed."),
+          l("PDF로 받아 표지에 서명합니다.", "Download the PDF and sign the cover."),
+        ],
+      },
+      {
+        title: l("알아 두기", "Good to know"),
+        body: l("가축전염병 예방법 시행규칙은 주 1회 이상 소독하고 소독실시기록부를 마지막으로 적은 날부터 1년 보관하게 합니다. 여기서 만드는 표는 공식 별지 서식과 모양이 다릅니다.", "Korean rules require disinfection at least weekly and keeping the disinfection log for one year from the last entry. The tables here do not follow the official form layout."),
+      },
+    ],
+    related: ["report"],
+  },
+
+  {
+    id: "outlook",
+    group: G.analysis,
+    title: l("생산 전망", "Production outlook"),
+    match: (x) => path("/outlook")(x),
+    summary: l("앞으로 4주·8주 동안 규격별로 몇 판이 나올지 보고 출고 약속을 잡습니다.", "See how many trays of each grade to expect over 4 or 8 weeks before promising shipments."),
+    sections: [
+      {
+        title: l("보는 법", "Reading it"),
+        steps: [
+          l("약속할 양은 '적게 잡으면'을 봅니다. 지난 시점으로 돌아가 맞혀 본 평균 오차만큼 뺀 양입니다.", "Use the Cautious column when promising. It subtracts the average error from predicting past periods."),
+          l("노계로 내보낼 동은 '출하 예정'에서 빠지는 주를 고릅니다. 표와 그래프가 바로 다시 계산됩니다. 고른 것은 저장되지 않습니다.", "For a flock that will leave, choose the week under Planned depletion. The table and chart update at once; the choice is not saved."),
+          l("'맞히기 어려움'으로 나온 규격은 양이 적거나 비율이 자주 바뀌어 약속에 쓰지 않는 것이 좋습니다.", "Avoid promising grades marked Hard to predict: their volume is small or their share shifts often."),
+        ],
+      },
+    ],
+    terms: ["age", "lay_rate"],
+    related: ["report"],
+  },
+
+  {
     id: "report",
     group: G.analysis,
     title: l("계군 성적 보고서", "Flock performance report"),

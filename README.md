@@ -116,6 +116,9 @@ tools/                   실행 보조 스크립트
 - 판정·색칠은 기준의 범위(품종사: 기준표 범위, 자체 데이터: 하위·상위 25%)로만 한다 (`references.judge`). 응답마다 쓴 기준과 출처가 `references` 로 같이 나간다.
 - 공용 품종사 기준표은 플랫폼 관리자가 `/api/platform/references` 로, 컨설팅사 전용은 그 회사 관리자가 `/api/references` 로 등록한다.
 - 계란·사료 단가, 기타 비용은 농장이 넣은 값만 쓴다. 빠진 단가가 있으면 수익·손익분기를 계산하지 않는다 (`farmops.price_gaps`).
+- 진료 자료 (`services/clinic.py`, `POST /api/farms/{id}/clinic`): 누른 시점의 기록을 동별로 모은다. 발행된 검사와 공유된 부검만 넣고 단가·내부 메모는 넣지 않는다. 동 담당은 맡은 동만. PDF는 화면의 `[data-sheet]`를 장마다 따로 떠서 만든다 (`components/lab/download.ts`).
+- 생산 전망 (`services/outlook.py`, `GET /api/farms/{id}/outlook`): `stats.forecast` 총량을 규격별로 나눈다. 규격 비율은 최근 28일 그대로(`now`)와 지난 계군들의 주령별 변화를 더한 것(`drift`)을 과거 여섯 시점에서 맞혀 보고 덜 틀린 쪽을 쓴다. 기준표가 끝난 뒤 주령은 표 끝 8주의 기울기를 잇는다 (`stats.lay_beyond`).
+- 점검 서류 (`services/farmdocs.py`, `GET /api/farms/{id}/documents`): 기록을 기간으로 묶은 표와 빠진 기록 목록(`gaps`, 화면에만). 법정 별지 서식의 모양을 따른 것은 아니다. 출하 기록은 농장주·관리인만 받는다.
 
 ## 상태 감시 (플랫폼 관리자 콘솔)
 

@@ -14,7 +14,7 @@ function save(blob: Blob, name: string) {
 
 const SVG_PROPS = ["fill", "fill-opacity", "stroke", "stroke-width", "stroke-opacity", "stroke-dasharray", "stroke-linecap", "stroke-linejoin", "font-size", "font-weight", "opacity", "paint-order"];
 
-const BLOCKS = ".lr-result, .fh-rhead, .fh-card, .lr-fb, .lr-opinion, .lr-foot, .pt-table tr";
+const BLOCKS = ".lr-result, .fh-rhead, .fh-card, .lr-fb, .lr-opinion, .lr-foot, .pt-table tr, .cl-sec, .cl-table tr, .cl-head";
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -70,14 +70,14 @@ async function stage(el: HTMLElement): Promise<{ copy: HTMLElement; close: () =>
   }
 }
 
-export async function downloadReport(src: HTMLElement, base: string, fmt: "pdf" | "jpg"): Promise<void> {
-  const { toCanvas } = await import("html-to-image");
+export async function downloadReport(src: HTMLElement, base: string, fmt: "pdf" | "jpg", onStep?: (done: number, all: number) => void): Promise<void> {
+  const { toCanvas, getFontEmbedCSS } = await import("html-to-image");
   // 누적 검사를 아직 불러오는 중이면 기다린다 (빠진 채로 나가지 않게)
   for (let i = 0; i < 100 && src.querySelector("[data-loading]"); i++) await wait(150);
   if (src.querySelector("[data-loading]")) throw new Error("loading");
   const { copy: el, close } = await stage(src);
-  let canvas: HTMLCanvasElement;
-  let starts: number[];
+  const shots: { canvas: HTMLCanvasElement; starts: number[] }[] = [];
+  const many = !!el.querySelector("[data-sheet]");
   try {
     const win = el.ownerDocument.defaultView ?? window;
     // 그림(svg) 안쪽 색은 CSS로 칠해서 그대로 뜨면 검게 나온다: 계산된 색을 직접 적어 둔다
@@ -87,21 +87,33 @@ export async function downloadReport(src: HTMLElement, base: string, fmt: "pdf" 
       vals.forEach(([p, v]) => n.style.setProperty(p, v));
     });
     // A4로 나눌 때 표·그림 가운데를 자르지 않게, 덩어리가 시작하는 높이를 적어 둔다
-    const top0 = el.getBoundingClientRect().top;
-    starts = [...el.querySelectorAll<HTMLElement>(BLOCKS)].filter((n) => !n.closest(".lr-noprint") && !n.previousElementSibling?.matches(".fh-key, .fh-rhead")).map((n) => (n.getBoundingClientRect().top - top0) * 2 - 8);
-    canvas = await toCanvas(el, {
-      pixelRatio: 2,
-      backgroundColor: "#ffffff",
-      cacheBust: true,
-      filter: (n) => !n.classList?.contains("lr-noprint"),
-    });
+    // 긴 자료는 장(data-sheet)마다 따로 뜬다: 한 장으로 뜨면 그림이 너무 길어 브라우저 한도를 넘는다
+    const sheets = many ? [...el.querySelectorAll<HTMLElement>("[data-sheet]")] : [el];
+    const fontEmbedCSS = many ? await getFontEmbedCSS(el) : undefined;
+    for (const s of sheets) {
+      const top0 = s.getBoundingClientRect().top;
+      const starts = [...s.querySelectorAll<HTMLElement>(BLOCKS)].filter((n) => !n.closest(".lr-noprint") && !n.previousElementSibling?.matches(".fh-key, .fh-rhead")).map((n) => (n.getBoundingClientRect().top - top0) * 2 - 8);
+      const canvas = await toCanvas(s, {
+        pixelRatio: 2,
+        backgroundColor: "#ffffff",
+        cacheBust: true,
+        fontEmbedCSS,
+        style: many ? { margin: "0" } : undefined,
+        filter: (n) => !n.classList?.contains("lr-noprint"),
+      });
+      shots.push({ canvas, starts });
+      onStep?.(shots.length, sheets.length);
+    }
   } finally {
     close();
   }
   if (fmt === "jpg") {
-    const blob: Blob | null = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.92));
-    if (!blob) throw new Error("jpg");
-    save(blob, `${base}.jpg`);
+    for (const [i, { canvas }] of shots.entries()) {
+      const blob: Blob | null = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.92));
+      if (!blob) throw new Error("jpg");
+      save(blob, shots.length > 1 ? `${base}_${i + 1}.jpg` : `${base}.jpg`);
+      if (shots.length > 1) await wait(300);
+    }
     return;
   }
   const { jsPDF } = await import("jspdf");
@@ -110,26 +122,37 @@ export async function downloadReport(src: HTMLElement, base: string, fmt: "pdf" 
   const pageH = pdf.internal.pageSize.getHeight();
   const margin = 10;
   const w = pageW - margin * 2;
-  const pxPerMm = canvas.width / w;
-  const sliceH = Math.floor((pageH - margin * 2) * pxPerMm);
-  // 길면 A4 여러 장으로 자른다
-  for (let y = 0, page = 0; y < canvas.height; page++) {
-    let h = Math.min(sliceH, canvas.height - y);
-    if (y + h < canvas.height) {
-      const cut = Math.max(0, ...starts.filter((s) => s > y + sliceH * 0.35 && s <= y + sliceH));
-      if (cut) h = Math.floor(cut - y);
+  let page = 0;
+  for (const { canvas, starts } of shots) {
+    const pxPerMm = canvas.width / w;
+    const sliceH = Math.floor((pageH - margin * 2) * pxPerMm);
+    // 길면 A4 여러 장으로 자른다
+    for (let y = 0; y < canvas.height; page++) {
+      let h = Math.min(sliceH, canvas.height - y);
+      if (y + h < canvas.height) {
+        const cut = Math.max(0, ...starts.filter((s) => s > y + sliceH * 0.35 && s <= y + sliceH));
+        if (cut) h = Math.floor(cut - y);
+      }
+      const part = document.createElement("canvas");
+      part.width = canvas.width;
+      part.height = h;
+      const ctx = part.getContext("2d");
+      if (!ctx) throw new Error("canvas");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, part.width, part.height);
+      ctx.drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
+      if (page > 0) pdf.addPage();
+      pdf.addImage(part.toDataURL("image/jpeg", 0.92), "JPEG", margin, margin, w, h / pxPerMm);
+      y += h;
     }
-    const part = document.createElement("canvas");
-    part.width = canvas.width;
-    part.height = h;
-    const ctx = part.getContext("2d");
-    if (!ctx) throw new Error("canvas");
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, part.width, part.height);
-    ctx.drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
-    if (page > 0) pdf.addPage();
-    pdf.addImage(part.toDataURL("image/jpeg", 0.92), "JPEG", margin, margin, w, h / pxPerMm);
-    y += h;
+  }
+  if (many) {
+    pdf.setFontSize(8);
+    pdf.setTextColor(120);
+    for (let i = 1; i <= page; i++) {
+      pdf.setPage(i);
+      pdf.text(`${i} / ${page}`, pageW / 2, pageH - 4.5, { align: "center" });
+    }
   }
   save(pdf.output("blob"), `${base}.pdf`);
 }

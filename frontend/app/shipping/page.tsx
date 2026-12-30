@@ -65,6 +65,7 @@ export default function ShippingPage() {
           <h1>{t("출하")}</h1>
           <p>{farm?.name}</p>
         </div>
+        <a className="btn-ghost sh-tools" href={`/outlook/?farm=${farmId}`}>{t("앞으로 나올 양 보기")}</a>
         {opsFarms(session.farms).length > 1 && (
           <select value={farmId} onChange={(e) => { setFarmId(Number(e.target.value)); setData(null); }} aria-label={t("농장")}>
             {opsFarms(session.farms).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}

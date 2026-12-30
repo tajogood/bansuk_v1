@@ -1254,3 +1254,37 @@ export const weatherApi = {
   changeCase: (t: string, id: number, b: { status?: WxCase["status"]; note?: string }) => request<{ ok: boolean }>(`/api/weather/cases/${id}`, { method: "PATCH", body: JSON.stringify(b) }, t),
   createCase: (t: string, b: { farm_id: number; rule_id: number | null; start: string; end: string; note: string }) => request<{ id: number }>("/api/weather/cases", { method: "POST", body: JSON.stringify(b) }, t),
 };
+
+/* ---------- 농장이 받아 쓰는 자료: 진료 자료 · 생산 전망 · 점검 서류 ---------- */
+export type ClinicRow = { code: string; label: string; unit: string; digits: number; now: number | null; before: number | null; diff: number | null; ref: number | null; ref_low: number | null; ref_high: number | null };
+export type ClinicDay = { date: string; age_days: number; birds: number | null; mortality: number | null; cull: number | null; lay: number | null; feed: number | null; water: number | null; temp_min: number | null; temp_max: number | null; humidity: number | null };
+export type ClinicVaccine = { date: string; age_days: number; vaccine: string; route: string | null; lot?: string | null; note?: string | null; status?: string };
+export type ClinicHouse = {
+  house_id: number; house: string; kind: string; housing: string | null;
+  flock: { code: string | null; breed: string | null; placed_on: string; placed: number | null; hatchery: string | null; age_days: number; birds: number | null; source: string | null };
+  last_record: string | null; stale_days: number | null; rows: ClinicRow[]; missing: string[]; alerts: { level: string; title: string; detail: string }[]; mort14: number | null;
+  chart: { date: string; lay: number | null; mortality: number | null; water: number | null; feed: number | null }[]; daily: ClinicDay[];
+  body: { date: string; weight: number; uniformity: number | null } | null; memos: { date: string; text: string }[];
+  vaccines: { done: ClinicVaccine[]; done_total: number; plan: ClinicVaccine[]; program: string | null };
+  lab: { sero: { antigen: string; points: { date: string; age_days: number | null; n: number; mean: number }[] }[];
+    tests: { date: string | null; age_days: number | null; kind: string; target: string; n: number; positive: number; suspect: number; report_no: string | null }[];
+    opinions: { date: string | null; report_no: string | null; text: string }[] };
+  cases: { date: string; dead_count: number | null; symptoms: string[]; note: string | null; status: string; suspected: string[]; final: string[]; summary: string | null; diagnosis: string | null; advice: string | null }[];
+  meds: { medicine: string; from: string; to: string; route: string; dose: string | null; reason: string | null; prescriber: string | null; until: string; active: boolean }[];
+  feed_changes: { date: string; from: string; to: string }[];
+};
+export type Clinic = { farm: { id: number; name: string; region: string | null }; made_at: string; made_by: string; days: number; houses: ClinicHouse[]; all_houses: { id: number; name: string }[]; references: RefMeta[] };
+export type OutlookHouse = { house: string; house_id: number; weeks: number[]; last_week: number; age_weeks: number; age_days: number; flock_code: string | null; onset: boolean; grades: Record<string, number[]>; beyond: number | null; closing_in: number | null };
+export type Outlook = {
+  farm: { id: number; name: string }; eggs_per_tray: number; today: string; as_of: string | null; stale_days: number; week_starts: string[]; total: number[]; history_starts: string[]; history: number[]; last_week_total: number;
+  grades: { code: string; label: string; last_week: number; weeks: number[]; error_pct: number | null }[]; houses: OutlookHouse[]; left_out: { house: string; why: string }[]; mape: number | null;
+  checks: StatForecast["checks"]; grade_mode: "now" | "drift"; closing: { week: number; flocks: number } | null; references: RefMeta[];
+};
+export type FarmDoc = { key: string; title: string; cols: { label: string; w: number }[]; rows: string[][]; gaps: string[]; note: string | null };
+export type FarmDocs = { farm: { id: number; name: string; region: string | null }; from: string; to: string; made_on: string; docs: FarmDoc[] };
+
+export const farmReportsApi = {
+  clinic: (t: string, f: number, b: { house_ids: number[] | null; days: number }) => request<Clinic>(`/api/farms/${f}/clinic`, sPost(b), t),
+  outlook: (t: string, f: number) => request<Outlook>(`/api/farms/${f}/outlook`, {}, t),
+  documents: (t: string, f: number, from: string, to: string, kinds: string[]) => request<FarmDocs>(`/api/farms/${f}/documents?from=${from}&to=${to}&kinds=${kinds.join(",")}`, {}, t),
+};

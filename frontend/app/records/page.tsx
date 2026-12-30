@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { loadSession, recordsApi, setupApi, type BioLog, type MedLog, type SetupHouse, type SetupMed, type Withdrawal } from "@/lib/api";
 import { todayISO } from "@/lib/format";
-import { pickFarm } from "@/lib/currentFarm";
+import { isBansukRole, pickFarm } from "@/lib/currentFarm";
 import { useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
 import "../shipping.css";
@@ -74,7 +74,10 @@ export default function RecordsPage() {
           <h1>{t("방역·투약 기록")}</h1>
           <p>{farm?.name}</p>
         </div>
-        <button type="button" className="btn-ghost rc-print" onClick={() => window.print()}>{t("기록부 인쇄")}</button>
+        <div className="rc-print sh-tools">
+          {(session.user.role === "farm_owner" || session.user.role === "farm_manager" || isBansukRole(session.user.role)) && <a className="btn-ghost" href={`/documents/?farm=${farmId}`}>{t("점검 서류 한 번에 뽑기")}</a>}
+          <button type="button" className="btn-ghost" onClick={() => window.print()}>{t("기록부 인쇄")}</button>
+        </div>
       </header>
 
       {medLog && medLog.active.length > 0 && (
