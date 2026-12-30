@@ -194,7 +194,7 @@ def test_api(client):
     for k in ("hot", "cold", "swing", "live"):
         r = client.post(client.base + "/simulate", json={"spec": o["example"], "control": CTRL, "weather": {"kind": k}}, headers=h)
         assert r.status_code == 200, r.text
-        assert r.json()["weather_source"] == "daily" and len(r.json()["mine"]["steps"][0]["zones"]) == V.NX and len(r.json()["mine"]["steps"][0]["cells"]) == 72
+        assert r.json()["weather_source"] == "daily" and len(r.json()["mine"]["steps"][0]["zones"]) == V.NX and len(r.json()["mine"]["steps"][0]["cells"]) == len(r.json()["mine"]["steps"][0]["cells_rh"]) == 72
     r = client.post(client.base + "/simulate", json={"spec": o["example"], "control": CTRL, "weather": {"kind": "manual", "t_min": 5, "t_max": 20, "rh": 80}}, headers=h)
     assert r.json()["weather_source"] == "manual"
     c = client.post(client.base + "/check", json={"spec": o["example"]}, headers=h).json()

@@ -6,15 +6,17 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { VentSpec, VentStep } from "@/lib/api";
-import { tempRGB } from "./color";
+import { cellsOf, colorOf, type Metric } from "./color";
 
 const DOTS = 1400;
-type Props = { spec: VentSpec; step: VentStep; fanMm: number; onFail: () => void; label: string };
+export type Look = { view: "flow" | "heat"; metric: Metric; layer: 0 | 1 | 2; range: [number, number] | null };
+type Props = { spec: VentSpec; step: VentStep; fanMm: number; look: Look; onFail: () => void; label: string };
 
-export default function Barn3D({ spec, step, fanMm, onFail, label }: Props) {
+export default function Barn3D({ spec, step, fanMm, look, onFail, label }: Props) {
+  const chip = useRef<HTMLSpanElement>(null);
   const box = useRef<HTMLDivElement>(null);
-  const live = useRef({ step, spec });
-  live.current = { step, spec };
+  const live = useRef({ step, spec, look });
+  live.current = { step, spec, look };
   const shape = [spec.length, spec.width, spec.height, spec.tiers, spec.housing, spec.fans, spec.pad_area > 0, spec.inlet, fanMm].join("|");
 
   useEffect(() => {
@@ -82,7 +84,8 @@ export default function Barn3D({ spec, step, fanMm, onFail, label }: Props) {
     const per = 2; // 온도 칸 하나를 두 토막으로 (사이를 이어 색이 부드럽게)
     const len = (L * 0.86) / (nz * per);
     const count = nz * per * rows * tiers;
-    const cages = new THREE.InstancedMesh(keep(new THREE.BoxGeometry(len * 0.93, th * 0.72, cw)), keep(new THREE.MeshStandardMaterial({ roughness: 0.75 })), count);
+    const cageMat = keep(new THREE.MeshStandardMaterial({ roughness: 0.75 }));
+    const cages = new THREE.InstancedMesh(keep(new THREE.BoxGeometry(len * 0.93, th * 0.72, cw)), cageMat, count);
     const m4 = new THREE.Matrix4();
     const zoneAt: [number, number][] = []; // [길이 자리, 층×2+가운데]
     let k = 0;
@@ -94,6 +97,28 @@ export default function Barn3D({ spec, step, fanMm, onFail, label }: Props) {
     }
     scene.add(cages);
     own.push(cages);
+
+    // 히트맵: 고른 높이에서 수평으로 자른 면. 칸 가운데 값을 이어 부드럽게 칠한다
+    const TX = 120, TZ = 36, buf = new Uint8Array(TX * TZ * 4).fill(255);
+    const tex = keep(new THREE.DataTexture(buf, TX, TZ));
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.minFilter = tex.magFilter = THREE.LinearFilter;
+    const sheet = new THREE.Mesh(keep(new THREE.PlaneGeometry(L, W)), keep(new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, transparent: true, opacity: 0.94 })));
+    sheet.rotation.x = -Math.PI / 2;
+    scene.add(sheet);
+    /** 그 자리의 값: u 길이 0~1, w 벽에서 가운데까지 0~1 */
+    const valueAt = (cells: number[], layer: number, u: number, w: number) => {
+      const a = Math.max(0, Math.min(nz - 1, u * nz - 0.5)), i0 = Math.floor(a), i1 = Math.min(nz - 1, i0 + 1), f = a - i0;
+      const g = Math.max(0, Math.min(1, w * 2 - 0.5)), at = (i: number) => cells[i * 6 + layer * 2] * (1 - g) + cells[i * 6 + layer * 2 + 1] * g;
+      return at(i0) * (1 - f) + at(i1) * f;
+    };
+    const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+    let probe: { x: number; y: number } | null = null;
+    const move = (e: PointerEvent) => { const r = el.getBoundingClientRect(); probe = { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    const leave = () => { probe = null; };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerdown", move);
+    el.addEventListener("pointerleave", leave);
 
     // 팬: 끝 벽을 채우고 남으면 뒤쪽 옆벽으로
     const D = fanMm / 1000, gap = D * 1.12;
@@ -145,7 +170,8 @@ export default function Barn3D({ spec, step, fanMm, onFail, label }: Props) {
     const pg = keep(new THREE.BufferGeometry());
     pg.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     pg.setAttribute("color", new THREE.BufferAttribute(col, 3));
-    scene.add(new THREE.Points(pg, keep(new THREE.PointsMaterial({ size: 3.2, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0.9 }))));
+    const dots = new THREE.Points(pg, keep(new THREE.PointsMaterial({ size: 3.2, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0.9 })));
+    scene.add(dots);
 
     let moved = false; // 사람이 돌려 본 뒤에는 자리를 다시 잡지 않는다
     ctl.addEventListener("start", () => { moved = true; });
@@ -171,18 +197,36 @@ export default function Barn3D({ spec, step, fanMm, onFail, label }: Props) {
     ro.observe(el);
 
     const c3 = new THREE.Color();
-    const rgb = (v: number) => { const [r, g, b] = tempRGB(v); return c3.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace); };
+    const rgb = (v: number) => { const k = live.current.look, [r, g, b] = colorOf(k.metric, v, k.range); return c3.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace); };
     const tempAt = (z: number[], i: number, at = (n: number) => z[n]) => { const a = Math.max(0, Math.min(nz - 1, i)), f = Math.floor(a), g = Math.min(nz - 1, f + 1); return at(f) + (at(g) - at(f)) * (a - f); };
-    let seen: VentStep | null = null, raf = 0, last = performance.now(), turn = 0;
+    let seen: VentStep | null = null, seenLook: Look | null = null, avg: number[] = [], outer = 0, raf = 0, last = performance.now(), turn = 0;
     const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     const draw = (now: number) => {
       raf = requestAnimationFrame(draw);
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      const st = live.current.step;
-      if (st !== seen) {
+      const st = live.current.step, lk = live.current.look, heat = lk.view === "heat";
+      if (st !== seen || lk !== seenLook) {
         seen = st;
-        for (let i = 0; i < count; i++) cages.setColorAt(i, rgb(tempAt(st.zones, zoneAt[i][0], (n) => st.cells[n * 6 + zoneAt[i][1]])));
+        seenLook = lk;
+        const cells = cellsOf(st, lk.metric);
+        avg = Array.from({ length: nz }, (_, n) => cells.slice(n * 6, n * 6 + 6).reduce((a, b) => a + b, 0) / 6);
+        outer = lk.metric === "temp" ? st.out : st.out_rh;
+        sheet.visible = heat;
+        dots.visible = !heat;
+        cageMat.transparent = heat;
+        cageMat.opacity = heat ? 0.1 : 1;
+        cageMat.depthWrite = !heat;
+        cageMat.needsUpdate = true;
+        if (heat) {
+          sheet.position.y = (H * (lk.layer + 0.5)) / 3;
+          for (let y = 0; y < TZ; y++) for (let x = 0; x < TX; x++) {
+            const [r, g, b] = colorOf(lk.metric, valueAt(cells, lk.layer, (x + 0.5) / TX, 1 - Math.abs(((y + 0.5) / TZ) * 2 - 1)), lk.range), o = (y * TX + x) * 4;
+            buf[o] = r; buf[o + 1] = g; buf[o + 2] = b;
+          }
+          tex.needsUpdate = true;
+        }
+        for (let i = 0; i < count; i++) cages.setColorAt(i, rgb(tempAt(avg, zoneAt[i][0], (n) => cells[n * 6 + zoneAt[i][1]])));
         if (cages.instanceColor) cages.instanceColor.needsUpdate = true;
         flaps.forEach((o) => { o.rotation.x = st.end ? 0 : (o.position.z > 0 ? 1 : -1) * Math.min(1.1, 0.1 + st.opening / 70); });
         endIn.opacity = st.end ? 0.85 : 0.25;
@@ -196,7 +240,7 @@ export default function Barn3D({ spec, step, fanMm, onFail, label }: Props) {
         hub.children.forEach((b) => { (b as THREE.Mesh).material = i < on ? bladeOn : bladeOff; });
       });
       const v = calm ? 0 : (0.6 + st.v * 3.4) * Math.max(1, L / 100);
-      for (let i = 0; i < DOTS; i++) {
+      if (!heat) for (let i = 0; i < DOTS; i++) {
         const x = pos[i * 3];
         // 측벽 입기는 뒤로 갈수록 모여 빨라진다
         pos[i * 3] = x + v * dt * (st.end ? 1 : 0.25 + (x / L + 0.5) * 1.5);
@@ -205,19 +249,34 @@ export default function Barn3D({ spec, step, fanMm, onFail, label }: Props) {
         if (pos[i * 3] > L / 2 + 5 || (st.fans <= 0 && Math.random() < 0.002)) spawn(i, st.end, false);
         const z = (pos[i * 3] / L + 0.43) / 0.86;
         const fresh = st.end ? 0 : Math.min(1, Math.abs(pos[i * 3 + 2] - aim[i * 2 + 1]) / (W * 0.4));
-        const tv = z < 0 ? st.out : tempAt(st.zones, z * nz - 0.5);
-        rgb(tv + (st.out - tv) * fresh);
+        const tv = z < 0 ? outer : tempAt(avg, z * nz - 0.5);
+        rgb(tv + (outer - tv) * fresh);
         col[i * 3] = c3.r; col[i * 3 + 1] = c3.g; col[i * 3 + 2] = c3.b;
       }
       pg.attributes.position.needsUpdate = true;
       pg.attributes.color.needsUpdate = true;
       ctl.update();
       gl.render(scene, cam);
+      const tag = chip.current;
+      if (tag) {
+        let hit: THREE.Intersection | undefined;
+        if (heat && probe) { ptr.set((probe.x / el.clientWidth) * 2 - 1, 1 - (probe.y / el.clientHeight) * 2); ray.setFromCamera(ptr, cam); hit = ray.intersectObject(sheet)[0]; }
+        tag.hidden = !hit;
+        if (hit && probe) {
+          const v = valueAt(cellsOf(st, lk.metric), lk.layer, hit.point.x / L + 0.5, 1 - Math.abs(hit.point.z) / (W / 2));
+          tag.textContent = lk.metric === "temp" ? `${v.toFixed(1)}℃` : `${v.toFixed(0)}%`;
+          tag.style.left = `${Math.min(el.clientWidth - 70, probe.x + 14)}px`;
+          tag.style.top = `${Math.max(4, probe.y - 34)}px`;
+        }
+      }
     };
     raf = requestAnimationFrame(draw);
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerdown", move);
+      el.removeEventListener("pointerleave", leave);
       ctl.dispose();
       own.forEach((x) => x.dispose());
       gl.dispose();
@@ -226,5 +285,5 @@ export default function Barn3D({ spec, step, fanMm, onFail, label }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shape]);
 
-  return <div className="vt-3d" ref={box} role="img" aria-label={label} />;
+  return <div className="vt-3d" ref={box} role="img" aria-label={label}><span className="vt-chip" ref={chip} hidden /></div>;
 }

@@ -504,7 +504,7 @@ def _pack(spec: dict, plan: dict, r: dict) -> dict:
     for s, at in enumerate(plan["at"]):
         x = a[s]
         steps.append({"at": at, "out": round(x[0], 1), "out_rh": round(x[1]), "zones": [round(float(z), 1) for z in (t0[s] * who).sum(1)], "cells": [round(float(z), 1) for z in t0[s].ravel()],
-                      "layers": [round(float(z), 1) for z in layers[s]], "mean": round(float(cols["mean"][s]), 1), "lo": round(float(lo[s]), 1), "hi": round(float(hi[s]), 1),
+                      "cells_rh": [round(float(z)) for z in rh[s].ravel()], "layers": [round(float(z), 1) for z in layers[s]], "mean": round(float(cols["mean"][s]), 1), "lo": round(float(lo[s]), 1), "hi": round(float(hi[s]), 1),
                       "tmin": round(float(cols["tmin"][s]), 1), "tmax": round(float(cols["tmax"][s]), 1), "et": round(float(cols["et"][s]), 1), "rh": round(float(cols["rh"][s])),
                       "rh_max": round(float(cols["rhx"][s])), "co2": round(float(cols["co2"][s])), "nh3": round(float(cols["nh3"][s]), 1), "fans": round(float(x[12]), 2), "opening": round(x[13]), "dp": round(float(x[14]), 1),
                       "q": round(x[7] * 3600), "v": round(float(cols["v"][s]), 2), "kw": round(float(x[15]), 2), "pad": bool(x[16]), "end": bool(x[9]), "arc": round(float(r["arc"][s, 0]))})

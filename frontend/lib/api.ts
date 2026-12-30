@@ -1297,7 +1297,7 @@ export type VentSpec = {
 };
 export type VentControl = { fans: number; speed: number; opening: number; night_fans: number | null; night_from: number; night_to: number };
 export type VentWx = { kind: "live" | "hot" | "cold" | "swing" | "manual"; t_min?: number; t_max?: number; rh?: number };
-export type VentStep = { at: string; out: number; out_rh: number; zones: number[]; cells: number[]; layers: number[]; mean: number; lo: number; hi: number; tmin: number; tmax: number; et: number; rh: number; rh_max: number; co2: number; nh3: number; arc: number; fans: number; opening: number; dp: number; q: number; v: number; kw: number; pad: boolean; end: boolean };
+export type VentStep = { at: string; out: number; out_rh: number; zones: number[]; cells: number[]; cells_rh: number[]; layers: number[]; mean: number; lo: number; hi: number; tmin: number; tmax: number; et: number; rh: number; rh_max: number; co2: number; nh3: number; arc: number; fans: number; opening: number; dp: number; q: number; v: number; kw: number; pad: boolean; end: boolean };
 export type VentSummary = { min: number; min_at: string; min_fans: number; max: number; max_at: string; max_fans: number; cold_h: number; ok_h: number; warm_h: number; hot_h: number; swing: number; spot_min: number; spot_max: number; spread: number; et_max: number; nh3_max: number; drop_h: number; min_band: [number, number]; max_band: [number, number]; co2_high: number; co2_max: number; rh_max: number; dp_max: number; v_max: number; kwh_day: number; hours: number };
 export type VentRun = { steps: VentStep[]; summary: VentSummary };
 export type VentFan = { id: string; maker: string; name: string; size_mm: number; watts: number; curve: [number, number][]; source: string; vfd: boolean };

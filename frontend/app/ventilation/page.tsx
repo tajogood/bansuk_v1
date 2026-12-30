@@ -7,7 +7,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import NeedLogin from "@/components/NeedLogin";
 import Tip from "@/components/vent/Tip";
 import TimeChart from "@/components/vent/TimeChart";
-import { TEMP_GRADIENT, tempCss } from "@/components/vent/color";
+import type { Look } from "@/components/vent/Barn3D";
+import { cellsOf, colorOf, css, FULL, legendCss, spanOf, tempCss, type Metric } from "@/components/vent/color";
 import { loadSession, ventApi, type VentCheck, type VentCheckRow, type VentCal, type VentControl, type VentDesign, type VentObs, type VentOptions, type VentRun, type VentSpec, type VentSummary, type VentWx } from "@/lib/api";
 import { isBansukRole, opsFarms, pickFarm } from "@/lib/currentFarm";
 import { useT } from "@/lib/i18n";
@@ -38,6 +39,10 @@ export default function VentilationPage() {
   const [who, setWho] = useState<"mine" | "auto">("mine");
   const [i, setI] = useState(0);
   const [play, setPlay] = useState(false);
+  const [view, setView] = useState<Look["view"]>("flow");
+  const [metric, setMetric] = useState<Metric>("temp");
+  const [layer, setLayer] = useState<Look["layer"]>(1);
+  const [boost, setBoost] = useState(true); // 히트맵에서 작은 차이도 보이게
   const [flat, setFlat] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -114,6 +119,8 @@ export default function VentilationPage() {
     return () => clearInterval(id);
   }, [play, total]);
 
+  const step = run?.steps[Math.min(i, total - 1)];
+  const look = useMemo<Look>(() => ({ view, metric, layer, range: view === "heat" && boost && step ? spanOf(cellsOf(step, metric), metric) : null }), [view, metric, layer, boost, step]);
   const plan = useMemo(() => {
     if (!res) return [];
     const out: { from: string; fans: number; t: number; out: number }[] = [];
@@ -132,7 +139,6 @@ export default function VentilationPage() {
   const set = <K extends keyof VentSpec>(k: K, v: VentSpec[K]) => { setSpec((s) => (s ? { ...s, [k]: v } : s)); setChk(null); };
   const setC = (p: Partial<VentControl>) => { setCtl((c) => (c ? { ...c, ...p } : c)); setWho("mine"); };
   const fan = o?.fans.find((f) => f.id === spec?.fan_id);
-  const step = run?.steps[Math.min(i, total - 1)];
   const fansText = (n: number) => (n > 0 && n < 1 ? t("1대 타이머 {p}%", { p: Math.round(n * 100) }) : n % 1 ? t("{n}대 + 1대 타이머 {p}%", { n: Math.floor(n), p: Math.round((n % 1) * 100) }) : t("{n}대", { n }));
   const current = o?.designs.find((d) => `d${d.id}` === pick);
 
@@ -233,17 +239,37 @@ export default function VentilationPage() {
 
           <div className="vt-main">
             <section className="vt-stage">
+              <div className="vt-tools">
               <div className="vt-toggle" role="group" aria-label={t("보는 운전")}>
                 <button type="button" aria-pressed={who === "mine"} onClick={() => setWho("mine")}>{t("내 설정")}</button>
                 <button type="button" aria-pressed={who === "auto"} onClick={() => setWho("auto")}>{t("자동 조절")}</button>
-                <Tip k="scene" />
+              </div>
+              {!flat && (
+                <div className="vt-toggle" role="group" aria-label={t("보기 방식")}>
+                  <button type="button" aria-pressed={view === "flow"} onClick={() => setView("flow")}>{t("공기 흐름")}</button>
+                  <button type="button" aria-pressed={view === "heat"} onClick={() => setView("heat")}>{t("히트맵")}</button>
+                </div>
+              )}
+              <div className="vt-toggle" role="group" aria-label={t("색으로 볼 값")}>
+                <button type="button" aria-pressed={metric === "temp"} onClick={() => setMetric("temp")}>{t("온도")}</button>
+                <button type="button" aria-pressed={metric === "rh"} onClick={() => setMetric("rh")}>{t("습도")}</button>
+              </div>
+              <Tip k={view === "heat" && !flat ? "heatmap" : "scene"} />
+              {!flat && view === "heat" && (
+                <>
+                  <div className="vt-toggle" role="group" aria-label={t("자르는 높이")}>
+                    {([0, 1, 2] as const).map((l) => <button key={l} type="button" aria-pressed={layer === l} onClick={() => setLayer(l)}>{[t("아래층"), t("가운데층"), t("위층")][l]}</button>)}
+                  </div>
+                  <label className="vt-boost"><input type="checkbox" checked={boost} onChange={(e) => setBoost(e.target.checked)} />{t("차이 강조")}<Tip k="boost" /></label>
+                </>
+              )}
               </div>
               {step ? (
                 <>
-                  {!flat && <Barn3D spec={spec} step={step} fanMm={fan?.size_mm ?? 1380} onFail={() => setFlat(true)} label={t("계사 안 온도와 공기 흐름")} />}
-                  <div className="vt-strip" aria-label={t("앞쪽 끝에서 팬 쪽까지 온도")}>
+                  {!flat && <Barn3D spec={spec} step={step} fanMm={fan?.size_mm ?? 1380} look={look} onFail={() => setFlat(true)} label={view === "heat" ? t("계사 안 히트맵") : t("계사 안 온도와 공기 흐름")} />}
+                  <div className="vt-strip" aria-label={t("앞쪽 끝에서 팬 쪽까지 평균")}>
                     <span>{step.end ? t("입기") : t("앞쪽")}</span>
-                    {step.zones.map((z, k) => <i key={k} style={{ background: tempCss(z) }} title={`${z}℃`}>{(k === 0 || k === step.zones.length - 1 || k === Math.floor(step.zones.length / 2)) && z.toFixed(0)}</i>)}
+                    {(metric === "temp" ? step.zones : step.zones.map((_, n) => step.cells_rh.slice(n * 6, n * 6 + 6).reduce((a, b) => a + b, 0) / 6)).map((z, k) => <i key={k} className={colorOf(metric, z, look.range).reduce((a, b) => a + b, 0) > 520 ? "is-pale" : undefined} style={{ background: css(colorOf(metric, z, look.range)) }} title={metric === "temp" ? `${z}℃` : `${z.toFixed(0)}%`}>{(k === 0 || k === step.zones.length - 1 || k === Math.floor(step.zones.length / 2)) && z.toFixed(0)}</i>)}
                     <span>{t("팬")}</span>
                   </div>
                   <div className="vt-time">
@@ -265,7 +291,7 @@ export default function VentilationPage() {
                     {!step.end && step.fans > 0 && <div><dt>{t("찬 공기 흐름")}<Tip k="jet" /></dt><dd className={step.arc > 75 ? "is-bad" : undefined}>{step.arc > 75 ? t("닭 위로 떨어짐") : step.arc > 30 ? t("흔들림") : t("천장을 따라감")}</dd></div>}
                     {spec.pad_area > 0 && <div><dt>{t("쿨링패드")}</dt><dd>{step.pad ? t("켜짐") : t("꺼짐")}</dd></div>}
                   </dl>
-                  <div className="vt-legend"><span>-10℃</span><i style={{ background: TEMP_GRADIENT }} /><span>37℃</span></div>
+                  <div className="vt-legend"><span>{(look.range ?? FULL[metric])[0].toFixed(look.range && metric === "temp" ? 1 : 0)}{metric === "temp" ? "℃" : "%"}</span><i style={{ background: legendCss(metric, look.range) }} /><span>{(look.range ?? FULL[metric])[1].toFixed(look.range && metric === "temp" ? 1 : 0)}{metric === "temp" ? "℃" : "%"}</span>{look.range && <span className="is-note">{t("지금 계사 안의 차이를 넓혀 칠한 색입니다")}</span>}</div>
                 </>
               ) : <div className="vt-3d bh-skeleton" />}
             </section>
