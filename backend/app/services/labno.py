@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import datetime as dt
-import logging
 import re
 from collections import defaultdict
 
@@ -100,6 +99,17 @@ def fill_serology(db: Session) -> dict:
                 out["filled"] += 1
             out["numbers"] += 1
         db.commit()
-    if out["filled"]:
-        logging.getLogger("bansuk").info("혈청 접수번호 자동: %s", out)
     return out
+
+
+def serology_state(db: Session) -> list[str]:
+    """서버 기록에 남길 한 줄: 컨설팅사 약자별로 번호가 붙은 혈청 성적서와 빈 것."""
+    rows = []
+    for (cid,) in db.query(LabLetterhead.consultancy_id).filter(LabLetterhead.consultancy_id.isnot(None)).all():
+        q = db.query(LabSubmission.report_no, LabSubmission.report_no_auto).filter(
+            LabSubmission.consultancy_id == cid, LabSubmission.kind == "serology", LabSubmission.status != "requested").all()
+        if q:
+            auto = {no for no, a in q if a}
+            rows.append(f"{settings(db, cid)['prefix'] or '약자 없음'}: 전체 {len(q)}장, 자동 {sum(bool(a) for _, a in q)}장"
+                        f"(번호 {len(auto)}개), 원래 번호 {sum(real_no(no) and not a for no, a in q)}장, 비어 있음 {sum(not real_no(no) for no, _ in q)}장")
+    return rows

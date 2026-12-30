@@ -38,9 +38,11 @@ async def lifespan(_: FastAPI):
         from .services.flockcode import ensure_all as ensure_flock_codes
 
         ensure_flock_codes(db)  # 계군 고유번호가 없는 계군·성적서 (처음 한 번)
-        from .services.labno import fill_serology
+        from .services.labno import fill_serology, serology_state
 
         fill_serology(db)  # 번호 없이 가져온 혈청 성적서
+        for row in serology_state(db):
+            print("혈청 접수번호", row, flush=True)
         from .services.input_fit import fit_all
 
         fit_all(db)  # 일보를 올렸는데 아직 입력 화면을 맞추지 않은 농장 (한 번만)

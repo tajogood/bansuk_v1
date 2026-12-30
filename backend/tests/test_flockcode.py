@@ -191,6 +191,7 @@ def test_fill_serology_numbers(client):  # noqa: F811
     assert a.report_no_src == "5.0" and a.report_no_auto and not keep.report_no_auto
     assert keep.report_no == "ZZ24-MS-E0034" and bad.report_no is None and pcr.report_no is None
     assert labno.fill_serology(db)["filled"] == 0
+    assert "ZZ: 전체 7장, 자동 5장(번호 4개), 원래 번호 1장, 비어 있음 1장" in labno.serology_state(db)
     assert labno.next_no(db, con.id, "serology", dt.date(2025, 12, 1)) == "ZZ25-SERO-0004"
     db.close()
 
