@@ -16,41 +16,87 @@ const SVG_PROPS = ["fill", "fill-opacity", "stroke", "stroke-width", "stroke-opa
 
 const BLOCKS = ".lr-result, .fh-rhead, .fh-card, .lr-fb, .lr-opinion, .lr-foot, .pt-table tr";
 
-export async function downloadReport(el: HTMLElement, base: string, fmt: "pdf" | "jpg"): Promise<void> {
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** 보이지 않는 틀(iframe)에 밝은 테마로 복사본을 만든다. 지금 화면의 테마·모양은 건드리지 않는다. */
+async function stage(el: HTMLElement): Promise<{ copy: HTMLElement; close: () => void }> {
+  const frame = document.createElement("iframe");
+  frame.setAttribute("aria-hidden", "true");
+  frame.tabIndex = -1;
+  frame.style.cssText = "position:fixed;left:-20000px;top:0;width:1500px;height:1200px;border:0;opacity:0;pointer-events:none;";
+  document.body.appendChild(frame);
+  const close = () => frame.remove();
+  try {
+    const doc = frame.contentDocument;
+    if (!doc) throw new Error("frame");
+    // 문서 형식을 적지 않으면 옛 방식(quirks)으로 그려 줄 높이가 달라진다
+    doc.open();
+    doc.write("<!DOCTYPE html><html><head></head><body></body></html>");
+    doc.close();
+    doc.documentElement.lang = document.documentElement.lang; // data-theme·data-palette는 옮기지 않는다 = 밝은 기본 테마
+    doc.body.className = document.body.className;
+    const loads: Promise<void>[] = [];
+    document.querySelectorAll<HTMLLinkElement | HTMLStyleElement>('link[rel="stylesheet"], style').forEach((n) => {
+      const c = doc.importNode(n, true);
+      if (c.nodeName === "LINK") {
+        (c as HTMLLinkElement).href = (n as HTMLLinkElement).href;
+        loads.push(new Promise((r) => { c.addEventListener("load", () => r()); c.addEventListener("error", () => r()); }));
+      }
+      doc.head.appendChild(c);
+    });
+    const still = doc.createElement("style");
+    still.textContent = "*,*::before,*::after{animation:none!important;transition:none!important}";
+    doc.head.appendChild(still);
+    // 바깥 요소의 class에 기대는 모양이 있어 껍데기만 같은 순서로 감싼다
+    const copy = doc.importNode(el, true);
+    copy.classList.add("lr-capturing");
+    let top: HTMLElement = copy;
+    for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+      const shell = doc.importNode(a, false);
+      shell.style.cssText = "display:block;position:static;width:auto;max-width:none;height:auto;max-height:none;overflow:visible;transform:none;";
+      shell.appendChild(top);
+      top = shell;
+    }
+    const imgs = [...copy.querySelectorAll("img")];
+    imgs.forEach((m) => { m.loading = "eager"; });
+    doc.body.appendChild(top);
+    await Promise.race([Promise.all(loads), wait(8000)]);
+    await Promise.race([Promise.all(imgs.map((m) => m.decode().catch(() => undefined))), wait(15000)]);
+    await Promise.race([doc.fonts.ready, wait(4000)]);
+    return { copy, close };
+  } catch (e) {
+    close();
+    throw e;
+  }
+}
+
+export async function downloadReport(src: HTMLElement, base: string, fmt: "pdf" | "jpg"): Promise<void> {
   const { toCanvas } = await import("html-to-image");
   // 누적 검사를 아직 불러오는 중이면 기다린다 (빠진 채로 나가지 않게)
-  for (let i = 0; i < 100 && el.querySelector("[data-loading]"); i++) await new Promise((r) => setTimeout(r, 150));
-  if (el.querySelector("[data-loading]")) throw new Error("loading");
-  // 화면 테마와 상관없이 흰 바탕 인쇄용 모양으로 (어두운 테마면 잠깐 밝게 바꿔 뜬다)
-  const html = document.documentElement;
-  const theme = html.dataset.theme;
-  const palette = html.dataset.palette;
-  delete html.dataset.theme;
-  delete html.dataset.palette;
-  el.classList.add("lr-capturing");
-  // 그림(svg) 안쪽 색은 CSS로 칠해서 그대로 뜨면 검게 나온다: 계산된 색을 잠깐 직접 적어 둔다
-  const svgKeep: [SVGElement, string | null][] = [];
-  el.querySelectorAll<SVGElement>("svg *").forEach((n) => {
-    const cs = getComputedStyle(n);
-    svgKeep.push([n, n.getAttribute("style")]);
-    for (const p of SVG_PROPS) n.style.setProperty(p, cs.getPropertyValue(p));
-  });
-  // A4로 나눌 때 표·그림 가운데를 자르지 않게, 덩어리가 시작하는 높이를 적어 둔다
-  const top0 = el.getBoundingClientRect().top;
-  const starts = [...el.querySelectorAll<HTMLElement>(BLOCKS)].filter((n) => !n.closest(".lr-noprint") && !n.previousElementSibling?.matches(".fh-key, .fh-rhead")).map((n) => (n.getBoundingClientRect().top - top0) * 2 - 8);
+  for (let i = 0; i < 100 && src.querySelector("[data-loading]"); i++) await wait(150);
+  if (src.querySelector("[data-loading]")) throw new Error("loading");
+  const { copy: el, close } = await stage(src);
   let canvas: HTMLCanvasElement;
+  let starts: number[];
   try {
+    const win = el.ownerDocument.defaultView ?? window;
+    // 그림(svg) 안쪽 색은 CSS로 칠해서 그대로 뜨면 검게 나온다: 계산된 색을 직접 적어 둔다
+    el.querySelectorAll<SVGElement>("svg *").forEach((n) => {
+      const cs = win.getComputedStyle(n);
+      const vals = SVG_PROPS.map((p) => [p, cs.getPropertyValue(p)] as const);
+      vals.forEach(([p, v]) => n.style.setProperty(p, v));
+    });
+    // A4로 나눌 때 표·그림 가운데를 자르지 않게, 덩어리가 시작하는 높이를 적어 둔다
+    const top0 = el.getBoundingClientRect().top;
+    starts = [...el.querySelectorAll<HTMLElement>(BLOCKS)].filter((n) => !n.closest(".lr-noprint") && !n.previousElementSibling?.matches(".fh-key, .fh-rhead")).map((n) => (n.getBoundingClientRect().top - top0) * 2 - 8);
     canvas = await toCanvas(el, {
       pixelRatio: 2,
       backgroundColor: "#ffffff",
       cacheBust: true,
-      filter: (n) => !(n instanceof HTMLElement && n.classList.contains("lr-noprint")),
+      filter: (n) => !n.classList?.contains("lr-noprint"),
     });
   } finally {
-    svgKeep.forEach(([n, v]) => (v === null ? n.removeAttribute("style") : n.setAttribute("style", v)));
-    el.classList.remove("lr-capturing");
-    if (theme) html.dataset.theme = theme;
-    if (palette) html.dataset.palette = palette;
+    close();
   }
   if (fmt === "jpg") {
     const blob: Blob | null = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.92));
