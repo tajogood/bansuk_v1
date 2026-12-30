@@ -5,7 +5,7 @@ import pytest
 
 from app.db import SessionLocal
 from app.lab_kind import guess
-from app.models import Consultancy, Farm, Flock, FlockLocation, House, LabSubmission, User
+from app.models import Consultancy, Farm, Flock, FlockLocation, House, LabLetterhead, LabSubmission, User
 from app.services import flockcode as fc
 from app.services.sero_spread import spread
 from tests.test_lab_desk import H, T, client  # noqa: F401  (fixture)
@@ -155,3 +155,63 @@ def test_trucks_are_not_floors():
     assert out[0]["dates"][0]["cells"] == []
 
 
+
+
+def test_fill_serology_numbers(client):  # noqa: F811
+    from app.services import labno
+
+    db = SessionLocal()
+    con = Consultancy(name="가나연구소")
+    db.add(con)
+    db.flush()
+    f = Farm(name="들녘농장", consultancy_id=con.id)
+    f2 = Farm(name="마루농장", consultancy_id=con.id)
+    db.add_all([f, f2, LabLetterhead(consultancy_id=con.id, numbering={"prefix": "ZZ"})])
+    db.flush()
+
+    def add(day, no=None, farm=f, kind="serology", source="import", **kw):
+        s = LabSubmission(consultancy_id=con.id, farm_id=farm.id, kind=kind, status="issued", source=source, sampled_on=day, report_no=no, **kw)
+        db.add(s)
+        db.flush()
+        return s
+
+    b = add(dt.date(2025, 5, 2))
+    a = add(dt.date(2025, 3, 1), no="5.0")
+    a2 = add(dt.date(2025, 3, 1))
+    c = add(dt.date(2025, 3, 1), farm=f2)
+    d = add(dt.date(2026, 1, 5), no="접수구분")
+    keep = add(dt.date(2025, 1, 1), no="ZZ24-MS-E0034")
+    bad = add(dt.date(2022, 3, 29), placed_on=dt.date(2026, 6, 8))
+    pcr = add(dt.date(2025, 1, 1), kind="pcr")
+    db.commit()
+    r = labno.fill_serology(db)
+    assert r == {"filled": 5, "numbers": 4, "skipped": 1}
+    assert (a.report_no, a2.report_no, c.report_no, b.report_no, d.report_no) == (
+        "ZZ25-SERO-0001", "ZZ25-SERO-0001", "ZZ25-SERO-0002", "ZZ25-SERO-0003", "ZZ26-SERO-0001")
+    assert a.report_no_src == "5.0" and a.report_no_auto and not keep.report_no_auto
+    assert keep.report_no == "ZZ24-MS-E0034" and bad.report_no is None and pcr.report_no is None
+    assert labno.fill_serology(db)["filled"] == 0
+    assert labno.next_no(db, con.id, "serology", dt.date(2025, 12, 1)) == "ZZ25-SERO-0004"
+    db.close()
+
+
+def test_cumulative_tag_and_filter(client):  # noqa: F811
+    c, ids = client, client.ids
+    boss = H(c, "01011111111")
+    got = []
+    for i in range(3):
+        day = T - dt.timedelta(days=60 - 30 * i)
+        d = c.post("/api/lab", headers=boss, json={
+            "farm_id": ids["farm"], "house_id": ids["house"], "kind": "serology", "form": "sero_table", "sampled_on": day.isoformat(),
+            "sero": [{"antigen": "ib_elisa", "counts": [0, 5]}] + ([{"antigen": "nd_hi", "counts": [0, 5]}] if i else [])}).json()
+        c.post(f"/api/lab/{d['id']}/issue", headers=boss)
+        got.append(d["id"])
+    p = c.post("/api/lab", headers=boss, json={"farm_id": ids["farm"], "house_id": ids["house"], "kind": "pcr", "form": "gel", "target": "APV",
+                                               "sampled_on": T.isoformat(), "samples": [{"sample": "1", "result": "negative"}]}).json()
+    items = {x["id"]: x["cum"] for x in c.get("/api/lab", headers=boss).json()["items"]}
+    assert [items[i] for i in got] == [1, 2, 3] and items[p["id"]] == 1
+    ls = lambda **kw: [x["id"] for x in c.get("/api/lab", headers=boss, params=kw).json()["items"]]  # noqa: E731
+    assert ls(cum=2) == [got[2], got[1]] and ls(cum=3) == [got[2]] and ls(cum=2, latest=True) == [got[2]]
+    n = c.get("/api/lab/history", headers=boss, params={"farm_id": ids["farm"], "code": c.get("/api/lab", headers=boss).json()["items"][0]["flock_code"],
+                                                       "report_id": got[2]}).json()
+    assert max(len(a["dates"]) for a in n["spread"]) == items[got[2]]  # 성적서에 실리는 누적과 같은 횟수

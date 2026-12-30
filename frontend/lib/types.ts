@@ -582,6 +582,8 @@ export type LabBrief = {
   flock_id: number | null;
   /** 계군 고유번호 (계사가 여럿이면 ', '로 이음) */
   flock_code?: string | null;
+  /** 이 채취일까지 같은 계군의 같은 검사를 몇 번 했는지 (2부터 누적이 성적서에 실린다) */
+  cum?: number;
   case_id: number | null;
   sampled_on: string | null;
   requested_on?: string | null;

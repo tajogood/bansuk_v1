@@ -421,6 +421,7 @@ def create_order(body: OrderIn, user: User = Depends(current_user), db: Session 
         s.flock_id = o.flock_id
         db.flush()
         s.report_no = labno.for_order(db, o.consultancy_id, s.kind, o.received_on, subs)
+        s.report_no_auto = True
         subs.append(s)
     recompute_due(db, o, subs)
     db.flush()
@@ -469,6 +470,7 @@ def update_order(oid: int, body: OrderIn, user: User = Depends(current_user), db
         s.status, s.age_days, s.flock_id = "requested", o.age_days, o.flock_id
         db.flush()
         s.report_no = labno.for_order(db, o.consultancy_id, s.kind, o.received_on, subs)
+        s.report_no_auto = True
         subs.append(s)
     recompute_due(db, o, subs)
     audit(db, user.id, "lab_order_updated", target_farm_id=o.farm_id, detail={"order_id": o.id})

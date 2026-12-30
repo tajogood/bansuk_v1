@@ -862,6 +862,8 @@ class LabSubmission(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     report_no: Mapped[str | None] = mapped_column(String(40), index=True)  # 접수번호 (예: BS26-PCR-0040)
+    report_no_auto: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # 우리가 자동으로 붙인 번호 (원본 엑셀에는 없음)
+    report_no_src: Mapped[str | None] = mapped_column(String(40))  # 자동 번호로 바꾸기 전 원본에 적힌 값 ('5' 같은 순번)
     kind: Mapped[str] = mapped_column(String(20), default="pcr")
     # requested 접수됨(결과 없음) → draft 입력 중 → ready 입력 완료(발행 결정 대기) → issued 발행
     status: Mapped[str] = mapped_column(String(10), default="draft")

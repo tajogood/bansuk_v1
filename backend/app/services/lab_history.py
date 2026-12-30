@@ -12,7 +12,7 @@ import re
 from sqlalchemy.orm import Session
 
 from ..lab_catalog import ANTIGENS
-from ..models import Farm, FlockLocation, LabSample, LabSubmission, SeroResult
+from ..models import Farm, Flock, FlockLocation, LabSample, LabSubmission, SeroResult
 from . import flockcode
 from .sero_spread import spread
 
@@ -143,3 +143,48 @@ def history(db: Session, farm_id: int, code: str, staff: bool, kind: str | None 
         tout = [t for t in tout if t["key"] == test_key(probe)]
     return {"codes": chain or sorted(want), "placed_on": placed.isoformat() if placed else None, "n": len(rows), "wrong_date": wrong_date, "held": held,
             "series": sout, "spread": spread(sout, en, every=True), "tests": tout}
+
+
+def counts(db: Session, farm_ids) -> dict[int, dict]:
+    """성적서마다 그 채취일까지 같은 계군의 같은 검사를 몇 번 했는지 {id: {"n", "latest"}}. 성적서에 실리는 누적과 같은 기준.
+
+    혈청은 항원이 겹치는 것끼리(가장 많이 쌓인 항원의 채혈 횟수), 그 밖은 같은 검사 이름끼리. latest: 그 계군·검사에서 가장 최근."""
+    ids = [i for i in set(farm_ids) if i]
+    if not ids:
+        return {}
+    S = LabSubmission
+    fid_of = {c: f for f, c in db.query(FlockLocation.flock_id, FlockLocation.code).join(Flock, Flock.id == FlockLocation.flock_id)
+              .filter(Flock.farm_id.in_(ids), FlockLocation.code.isnot(None))}
+    antigens: dict[int, set[str]] = {}
+    for sid, a in db.query(SeroResult.submission_id, SeroResult.antigen).join(S, S.id == SeroResult.submission_id).filter(S.farm_id.in_(ids)).distinct():
+        antigens.setdefault(sid, set()).add(a)
+    # (농장, 계군, 검사) → [(날짜, 성적서, 발행했는지)]
+    lines: dict[tuple, list[tuple]] = {}
+    for s in db.query(S).filter(S.farm_id.in_(ids), S.status != "requested"):
+        day = s.sampled_on or s.requested_on
+        if day is None:
+            continue
+        tests = antigens.get(s.id) or {test_key(s)}
+        for c in ([None] if s.flock_id and not s.flock_code else flockcode.split(s.flock_code)):
+            fid = s.flock_id or fid_of.get(c)
+            placed = _placed_of(c or "")
+            if placed and day < placed - dt.timedelta(days=1):
+                continue
+            who = ("f", fid) if fid else ("c", c)
+            for t in tests:
+                lines.setdefault((s.farm_id, who, t), []).append((day, s.id, s.status == "issued"))
+    out: dict[int, dict] = {}
+    last: dict[tuple, tuple] = {}
+    for (farm, who, t), xs in lines.items():
+        for day, sid, _ in xs:
+            n = len({d for d, i, ok in xs if d <= day and (ok or i == sid)})
+            x = out.setdefault(sid, {"n": 0, "latest": False})
+            x["n"] = max(x["n"], n)
+        if len({d for d, *_ in xs}) > 1:
+            # 최신은 계군 하나에 한 장: 혈청은 항원이 달라도 한 묶음으로
+            k = (farm, who, "sero" if "|" not in t else t)
+            top = max((d, i) for d, i, _ in xs)
+            last[k] = max(last.get(k, top), top)
+    for _, sid in last.values():
+        out[sid]["latest"] = True
+    return out

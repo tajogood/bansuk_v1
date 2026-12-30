@@ -324,7 +324,7 @@ export const HELP: HelpTopic[] = [
       {
         title: l("계군별 누적 추이", "Test history by flock"),
         body: l(
-          "농장과 계군번호를 고르면 같은 검사를 날짜 순으로 이어 봅니다. 왼쪽은 성적서와 같은 모양의 역가군표를 채혈일마다 쌓은 것이고, 오른쪽은 역가군 분포와 평균 흐름입니다. 그 아래 집 그림은 계사 옆모습(왼쪽이 앞, 아래가 1층)입니다. 화살표는 1층 앞에서 맨 위층 뒤까지, 숫자는 두 자리의 역가군 차이입니다. 성적서에는 결과표 바로 다음에 그 채취일까지의 누적이 들어가고, 발행본과 PDF·JPG에도 함께 나갑니다. 발행하지 않은 이전 검사는 넣지 않습니다.",
+          "농장과 계군번호를 고르면 같은 검사를 날짜 순으로 이어 봅니다. 왼쪽은 성적서와 같은 모양의 역가군표를 채혈일마다 쌓은 것이고, 오른쪽은 역가군 분포와 평균 흐름입니다. 그 아래 집 그림은 계사 옆모습(왼쪽이 앞, 아래가 1층)입니다. 화살표는 1층 앞에서 맨 위층 뒤까지, 숫자는 두 자리의 역가군 차이입니다. 성적서에는 결과표 바로 다음에 그 채취일까지의 누적이 들어가고, 발행본과 PDF·JPG에도 함께 나갑니다. 발행하지 않은 이전 검사는 넣지 않습니다. 성적서 목록에는 '누적 n회' 표시가 붙고, '누적 검사만'을 누르면 여러 번 이어서 검사한 것만 볼 수 있습니다.",
           "Choose a farm and flock number to see the same tests in date order. The left side stacks the same titre group table as the report, one block per sampling; the right side shows the distribution and mean over time. The house drawing below it is a side view (left is the front, bottom is tier 1). The arrow runs from tier 1 front to the top tier at the back, and the number is the difference between them. In a report, the history up to its sampling date sits right after the results and goes out with the issued report, PDF and JPG. Earlier tests not yet issued are left out.",
         ),
       },

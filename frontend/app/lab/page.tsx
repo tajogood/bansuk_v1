@@ -153,6 +153,9 @@ function LabList({ session, isBansuk, isStaff }: { session: Session; isBansuk: b
     const q = new URLSearchParams(window.location.search);
     return { q: q.get("q") ?? "", field: q.get("field") ?? "all", dateField: q.get("by") ?? "sampled", from: q.get("from") ?? "", to: q.get("to") ?? "" };
   });
+  // 누적 검사만: 0 끔, 2·3·5 이상. latest: 계군마다 가장 최근 성적서만
+  const [cum, setCum] = useState<number>(() => Number(new URLSearchParams(window.location.search).get("cum")) || 0);
+  const [latest, setLatest] = useState<boolean>(() => new URLSearchParams(window.location.search).get("latest") === "1");
   const [total, setTotal] = useState<{ n: number | null; limit: number }>({ n: null, limit: 200 });
   // 의뢰처·과제 화면에서 '성적서 n건'을 누르고 온 경우
   const [scope] = useState(() => {
@@ -168,21 +171,22 @@ function LabList({ session, isBansuk, isStaff }: { session: Session; isBansuk: b
 
   const load = useCallback(() => {
     labApi
-      .list(session.token, { farm_id: farmId || undefined, kind: kind || undefined, origin: origin || undefined, status: status || undefined, ...scope,
+      .list(session.token, { farm_id: farmId || undefined, kind: kind || undefined, origin: origin || undefined, status: status || undefined, cum: cum || undefined, latest: (cum > 0 && latest) || undefined, ...scope,
         q: search.q.trim() || undefined, field: search.q.trim() ? search.field : undefined,
         date_field: search.from || search.to ? search.dateField : undefined, date_from: search.from || undefined, date_to: search.to || undefined })
       .then((r) => { setItems(r.items); setTotal({ n: r.total, limit: r.limit }); })
       .catch((e) => setError(e.message));
-  }, [session, farmId, kind, origin, status, scope, search]);
+  }, [session, farmId, kind, origin, status, cum, latest, scope, search]);
   // 검색 조건을 주소에 남겨 두면 성적서를 열었다가 돌아와도 그대로
   useEffect(() => {
     const u = new URL(window.location.href);
     const set = (k: string, v: string, dflt = "") => (v && v !== dflt ? u.searchParams.set(k, v) : u.searchParams.delete(k));
     set("q", search.q.trim()); set("field", search.field, "all"); set("by", search.dateField, "sampled"); set("from", search.from); set("to", search.to);
+    set("cum", cum ? String(cum) : ""); set("latest", cum && latest ? "1" : "");
     window.history.replaceState(null, "", u.toString());
-  }, [search]);
+  }, [search, cum, latest]);
   const words = useMemo(() => search.q.trim().split(/\s+/).filter(Boolean), [search.q]);
-  const searching = !!(search.q.trim() || search.from || search.to);
+  const searching = !!(search.q.trim() || search.from || search.to || cum);
   useEffect(() => load(), [load, lang]);
 
   useEffect(() => {
@@ -243,6 +247,17 @@ function LabList({ session, isBansuk, isStaff }: { session: Session; isBansuk: b
           {LAB_KINDS.map((k) => (
             <button key={k.code} type="button" aria-pressed={kind === k.code} onClick={() => setKind(k.code)}>{t(k.label)}</button>
           ))}
+        </div>
+        <div className="lb-chips lb-cumf">
+          <button type="button" aria-pressed={cum > 0} onClick={() => setCum(cum ? 0 : 2)}>{t("누적 검사만")}</button>
+          {cum > 0 && (
+            <>
+              <select value={cum} onChange={(e) => setCum(Number(e.target.value))} aria-label={t("누적 횟수")}>
+                {[2, 3, 5, 8].map((n) => <option key={n} value={n}>{t("{n}번 이상", { n })}</option>)}
+              </select>
+              <label><input type="checkbox" checked={latest} onChange={(e) => setLatest(e.target.checked)} />{t("계군마다 최근 1장만")}</label>
+            </>
+          )}
         </div>
         {isStaff && (
           <>
@@ -315,6 +330,7 @@ function LabList({ session, isBansuk, isStaff }: { session: Session; isBansuk: b
                     </small>
                     {r.hit && <small className="lb-hit"><b>{t(HIT_WHERE[r.hit.where] ?? r.hit.where)}</b> <Hl text={r.hit.text} words={words} /></small>}
                   </span>
+                  {(r.cum ?? 0) > 1 && <span className="lb-cum" title={t("같은 계군의 같은 검사를 이날까지 {n}번 했습니다. 성적서에 누적 추이가 들어 있습니다.", { n: r.cum! })}>{t("누적 {n}회", { n: r.cum! })}</span>}
                   <Badge r={r} />
                 </a>
               </li>

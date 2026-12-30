@@ -3907,4 +3907,10 @@ export const EN: Record<string, string> = {
   "누적 검사를 불러오는 중": "Loading test history",
   "이 계군 전체 추이 보기": "See this flock's full history",
   "아직 발행하지 않은 이전 검사 {n}건은 누적에 넣지 않았습니다.": "{n} earlier tests not yet issued were left out of the history.",
+  "누적 검사만": "With history only",
+  "누적 횟수": "Number of samplings",
+  "{n}번 이상": "{n} or more",
+  "계군마다 최근 1장만": "Latest per flock",
+  "같은 계군의 같은 검사를 이날까지 {n}번 했습니다. 성적서에 누적 추이가 들어 있습니다.": "This flock has had this test {n} times up to this date. The report includes the history.",
+  "누적 {n}회": "{n} in history",
 };

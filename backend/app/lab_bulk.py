@@ -248,7 +248,7 @@ def main(argv: list[str] | None = None) -> int:
                 q = db.query(LabSubmission).filter(LabSubmission.consultancy_id == c.id)
                 if it.get("report_no"):
                     return q.filter(or_(LabSubmission.report_no == it["report_no"], src))
-                return q.filter(or_(and_(LabSubmission.report_no.is_(None), LabSubmission.sheet == it.get("sheet")), src))
+                return q.filter(or_(and_(or_(LabSubmission.report_no.is_(None), LabSubmission.report_no_auto), LabSubmission.sheet == it.get("sheet")), src))
 
             from .models import SeroResult
 
@@ -450,6 +450,9 @@ def main(argv: list[str] | None = None) -> int:
                             print("▶ 성적서 발행 기관 정보", msg)
                             break
                 db.commit()
+                from .services.labno import fill_serology
+
+                fill_serology(db)  # 원본에 번호가 없는 혈청 성적서
         print(f"▶ {'(시험) ' if a.dry_run else ''}접수 {n_orders}건, 성적서 {n_subs}장, 사진 {n_imgs}장"
               f"{', 이미 있어 건너뜀 ' + str(n_skip) + '장' if n_skip else ''}")
         if made_farms:

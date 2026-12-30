@@ -15,7 +15,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from ..audit import audit
@@ -277,6 +277,8 @@ def list_lab(
     client_id: int | None = None,
     project_id: int | None = None,
     origin: Literal["managed", "test_only", "client"] | None = None,
+    cum: int | None = Query(None, ge=2, le=50, description="같은 계군·같은 검사가 이 횟수 이상 쌓인 것만"),
+    latest: bool = Query(False, description="cum과 함께: 계군마다 가장 최근 것만"),
     q: str | None = Query(None, max_length=100, description="검색어 (띄어 쓰면 모두 들어간 것)"),
     field: Literal["all", "title", "content", "farm", "no"] = "all",
     date_field: Literal["sampled", "requested", "issued"] = "sampled",
@@ -321,13 +323,23 @@ def list_lab(
         q = q.filter(col <= date_to)
     for w in words:
         q = q.filter(lab_search.word_filter(db, w, field))
-    total = q.count() if (words or date_from or date_to) else None
+    cums = None
+    if cum:
+        # 누적이 있는 성적서만: 볼 수 있는 농장 전체에서 센 다음 거른다
+        fids = [farm_id] if farm_id else [i for (i,) in q.with_entities(LabSubmission.farm_id).distinct() if i]
+        cums = lab_history.counts(db, fids)
+        keep = [i for i, c in cums.items() if c["n"] >= cum and (c["latest"] or not latest)]
+        q = q.filter(LabSubmission.id.in_(keep or [-1]))
+    total = q.count() if (words or date_from or date_to or cum) else None
     subs = q.order_by(day.desc().nullslast(), LabSubmission.id.desc()).limit(limit).all()
     farms, houses = _names(db, subs)
     names = _other_names(db, subs)
+    if cums is None:
+        cums = lab_history.counts(db, {s.farm_id for s in subs if s.farm_id})
     items = []
     for s in subs:
         b = _brief(db, s, farms, houses, names)
+        b["cum"] = cums.get(s.id, {}).get("n", 0)
         if words and field in ("all", "content"):
             shown = " ".join(str(b.get(k) or "") for k in ("farm", "client", "project", "house", "farm_label", "house_label",
                                                             "title", "target", "method", "report_no"))
@@ -469,6 +481,8 @@ def _apply(db: Session, s: LabSubmission, body: LabIn) -> None:
             raise HTTPException(400, "모르는 항원입니다")
         if any(v < 0 or v > 100000 for v in x.counts):
             raise HTTPException(400, "역가군 마리 수가 올바르지 않습니다")
+    if body.report_no != s.report_no:
+        s.report_no_auto = False  # 사람이 적은 번호
     for k in ("kind", "farm_id", "client_id", "project_id", "house_id", "case_id", "report_no", "requester", "requested_on", "sampled_on",
               "method", "target", "disease", "opinion", "title", "form", "placed_on", "head_count", "status_note",
               "farm_label", "house_label"):
@@ -526,8 +540,7 @@ def create(body: LabIn, user: User = Depends(current_user), db: Session = Depend
     s = LabSubmission(created_by=user.id, source="manual")
     db.add(s)
     _apply(db, s, body)
-    if not s.report_no:
-        s.report_no = labno.next_no(db, s.consultancy_id, s.kind, s.requested_on or s.sampled_on, lock=True)
+    labno.give(db, s)
     audit(db, user.id, "lab_created", target_farm_id=s.farm_id, detail={"lab_id": s.id, "kind": s.kind})
     db.commit()
     return _detail(db, user, s)
@@ -633,8 +646,7 @@ def issue(sid: int, user: User = Depends(current_user), db: Session = Depends(ge
         raise HTTPException(409, "이미 발행한 결과입니다")
     if not _has_rows(db, s):
         raise HTTPException(400, "결과를 한 줄 이상 입력해 주세요")
-    if not s.report_no:  # 번호 없이 가져온 성적서는 발행할 때 붙인다
-        s.report_no = labno.next_no(db, s.consultancy_id, s.kind, s.requested_on or s.sampled_on, lock=True)
+    labno.give(db, s)  # 번호 없이 가져온 성적서는 발행할 때 붙인다
     s.status = "issued"
     s.issued_on = s.issued_on or dt.date.today()
     sero_grade.freeze(db, s)  # 혈청 분포 등급은 발행 시점 기준으로 고정
@@ -1006,18 +1018,18 @@ def _match_house(houses: list[House], label: str | None) -> House | None:
 def _dups(db: Session, it: dict, farm_id: int | None, house_id: int | None) -> list[LabSubmission]:
     """같은 성적서로 보이는 기존 결과: 접수번호+검사가 같거나, (접수번호 없는 누적 혈청표) 농장·계사·채혈일이 같은 혈청 결과."""
     if it.get("report_no"):
-        q = db.query(LabSubmission).filter(LabSubmission.report_no == it["report_no"], LabSubmission.farm_id.in_(_mine_ids(db) or [0]))
+        q = db.query(LabSubmission).filter(or_(LabSubmission.report_no == it["report_no"], LabSubmission.report_no_src == it["report_no"]), LabSubmission.farm_id.in_(_mine_ids(db) or [0]))
         return [x for x in q if _bare(x.target) == _bare(it.get("target")) or _bare(x.title) == _bare(it.get("title"))]
     if it.get("kind") != "serology":
         # 접수번호 없는 예전 PCR 성적서: 같은 시트 이름·검사·의뢰일
-        q = db.query(LabSubmission).filter(LabSubmission.sheet == it.get("sheet"), LabSubmission.report_no.is_(None),
+        q = db.query(LabSubmission).filter(LabSubmission.sheet == it.get("sheet"), or_(LabSubmission.report_no.is_(None), LabSubmission.report_no_auto),
                                            LabSubmission.farm_id.in_(_mine_ids(db) or [0]))
         rq = str(it.get("requested_on") or "")[:10]
         return [x for x in q if _bare(x.target) == _bare(it.get("target")) and (x.requested_on.isoformat() if x.requested_on else "") == rq]
     if not it.get("sampled_on"):
         return []
     d = it["sampled_on"] if isinstance(it["sampled_on"], dt.date) else dt.date.fromisoformat(str(it["sampled_on"])[:10])
-    q = db.query(LabSubmission).filter(LabSubmission.sampled_on == d, LabSubmission.kind == "serology", LabSubmission.report_no.is_(None),
+    q = db.query(LabSubmission).filter(LabSubmission.sampled_on == d, LabSubmission.kind == "serology", or_(LabSubmission.report_no.is_(None), LabSubmission.report_no_auto),
                                        LabSubmission.farm_id.in_(_mine_ids(db) or [0]))
     flab, hlab = _bare(it.get("farm_label") or it.get("farm")), _bare(it.get("house_label") or it.get("house"))
     out = []
