@@ -16,6 +16,7 @@ export function farmMenu(t: T, role: string, fid: number | null | undefined, gro
     { href: "/cases/", label: t("폐사·부검"), group: t("우리 농장"), icon: "case" },
     { href: `/clinic/?farm=${fid}`, label: t("수의사 진료 자료"), group: t("우리 농장"), icon: "report" },
     ...(role !== "farm_worker" ? [{ href: `/shipping/?farm=${fid}`, label: t("출하"), group: t("우리 농장"), icon: "truck" }] : []),
+    ...(manage ? [{ href: `/ventilation/?farm=${fid}`, label: t("환기 시뮬레이션"), group: t("우리 농장"), icon: "farm" }] : []),
     ...(manage ? [{ href: "/upload/", label: t("엑셀 올리기"), group: t("기록"), icon: "upload" }] : []),
     { href: `/records/?farm=${fid}`, label: t("방역·투약 기록"), group: t("기록"), icon: "shield" },
     ...(manage ? [{ href: `/documents/?farm=${fid}`, label: t("점검 서류"), group: t("기록"), icon: "report" }] : []),

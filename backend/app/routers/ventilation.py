@@ -1,0 +1,276 @@
+"""계사 환기 시뮬레이션: 계사·팬·날씨를 넣고 안쪽 온습도를 계산한다. 팬을 직접 움직이지는 않는다."""
+from __future__ import annotations
+
+import datetime as dt
+import logging
+import time
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy.orm import Session
+
+from ..db import get_db
+from ..models import DailyRecord, Farm, User, VentDesign, WeatherDay
+from ..security import current_user, require_manage
+from ..services import stats, ventilation, weather
+from ..services.vaccines import local_today
+
+router = APIRouter(prefix="/api/farms/{farm_id}/ventilation", tags=["ventilation"])
+log = logging.getLogger("bansuk")
+_live: dict[str, tuple[float, list[dict]]] = {}
+LIVE_S = 3 * 3600
+
+# 처음 보여 줄 가상 계사 (화면에 '예시값'이라고 알린다)
+EXAMPLE = {"length": 100, "width": 16, "height": 5, "u_wall": 0.4, "u_roof": 0.35, "tightness": "normal", "birds": 100000, "weight_kg": 1.9, "egg_kg": 0.05, "housing": "cage", "tiers": 8,
+           "heat_adj": 100, "fan_id": "munters-em50n-15", "fan_watts": 1500, "fan_curve": [[0, 42000], [25, 38000], [50, 33000]], "fans": 20, "fan_condition": 90,
+           "inlet": "combi", "tunnel_on": 22, "side_area": 50, "inlet_area": 80, "pad_area": 0, "pad_eff": 75, "pad_on": 28, "free_area": 60,
+           "target": 21, "co2_max": 3000, "rh_max": 75, "dp_target": 20}
+
+
+class Spec(BaseModel):
+    length: float = Field(ge=10, le=300)
+    width: float = Field(ge=5, le=60)
+    height: float = Field(ge=2, le=20)
+    u_wall: float = Field(ge=0.1, le=6)
+    u_roof: float = Field(ge=0.1, le=6)
+    tightness: Literal["tight", "normal", "loose"]
+    birds: int = Field(ge=100, le=500000)
+    weight_kg: float = Field(ge=0.03, le=4)
+    egg_kg: float = Field(ge=0, le=0.08)
+    housing: Literal["cage", "floor"]
+    tiers: int = Field(ge=1, le=14)
+    heat_adj: float = Field(ge=50, le=150)
+    fan_id: str = Field(max_length=40)
+    fan_watts: float = Field(ge=50, le=20000)
+    fan_curve: list[tuple[float, float]] = Field(min_length=2, max_length=12)
+    fans: int = Field(ge=1, le=80)
+    fan_condition: float = Field(ge=30, le=110)
+    inlet: Literal["combi", "end", "side"]
+    tunnel_on: float = Field(ge=0, le=40)
+    side_area: float = Field(ge=0.5, le=500)
+    inlet_area: float = Field(ge=0.5, le=500)
+    pad_area: float = Field(ge=0, le=500)
+    pad_eff: float = Field(ge=20, le=95)
+    pad_on: float = Field(ge=15, le=40)
+    free_area: float = Field(ge=20, le=100)
+    target: float = Field(ge=10, le=34)
+    co2_max: float = Field(ge=1000, le=10000)
+    rh_max: float = Field(ge=40, le=100)
+    dp_target: float = Field(ge=5, le=60)
+
+    @field_validator("fan_curve")
+    @classmethod
+    def _curve(cls, v):
+        if any(b[0] <= a[0] or b[1] >= a[1] for a, b in zip(v, v[1:], strict=False)) or v[0][0] != 0 or v[-1][1] < 0:
+            raise ValueError("풍량표는 정압 0부터 시작하고 정압이 오를수록 풍량이 줄어야 합니다")
+        return v
+
+
+class Control(BaseModel):
+    fans: float = Field(ge=0, le=80)
+    speed: float = Field(default=100, ge=20, le=100)
+    opening: float = Field(default=50, ge=1, le=100)
+    night_fans: float | None = Field(default=None, ge=0, le=80)
+    night_from: int = Field(default=20, ge=0, le=23)
+    night_to: int = Field(default=7, ge=0, le=23)
+
+
+class Wx(BaseModel):
+    kind: Literal["live", "hot", "cold", "swing", "manual"]
+    t_min: float | None = Field(default=None, ge=-35, le=45)
+    t_max: float | None = Field(default=None, ge=-35, le=48)
+    rh: float | None = Field(default=None, ge=5, le=100)  # 최저 기온 때 습도
+
+
+class SimIn(BaseModel):
+    spec: Spec
+    control: Control
+    weather: Wx
+
+
+class CheckIn(BaseModel):
+    spec: Spec
+    sweep: bool = True
+
+
+class DesignIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    house_id: int | None = None
+    spec: Spec
+    control: Control
+
+
+def _farm(db: Session, user: User, farm_id: int) -> Farm:
+    require_manage(db, user, farm_id)
+    return db.get(Farm, farm_id)
+
+
+def _days(db: Session, farm: Farm, today: dt.date) -> list[WeatherDay]:
+    p = weather.point_of(farm)
+    if not p:
+        return []
+    return [w for w in weather.series(db, p[0], today - dt.timedelta(days=730), today + dt.timedelta(days=7)) if None not in (w.t_min, w.t_max, w.dew_mean)]
+
+
+def _row(w: WeatherDay, sun: float = 0) -> dict:
+    return {"date": w.date.isoformat(), "t_min": w.t_min, "t_max": w.t_max, "dew": w.dew_mean, "sun": sun}
+
+
+def _pick(days: list[WeatherDay], kind: str, today: dt.date) -> list[dict]:
+    """지난 2년에서 가장 덥던/춥던/하루 새 가장 크게 바뀐 날을 가운데에 둔 이틀."""
+    past = [w for w in days if w.date < today]
+    if len(past) < 30:
+        return []
+    by = {w.date: w for w in past}
+    one = dt.timedelta(days=1)
+    if kind == "hot":
+        c = max(past, key=lambda w: w.t_max)
+    elif kind == "cold":
+        c = min(past, key=lambda w: w.t_min)
+    else:  # 낮 최고에서 다음 날 새벽까지 가장 크게 떨어진 때
+        c = max((w for w in past if w.date + one in by), key=lambda w: w.t_max - by[w.date + one].t_min, default=past[-1])
+    a = c.date if kind == "swing" else c.date - one
+    return [_row(by.get(a + one * i, c), 800 if kind == "hot" else 500) for i in range(2)]
+
+
+def _live_hours(farm: Farm) -> list[dict]:
+    p = weather.point_of(farm)
+    if not p or not weather.enabled():
+        return []
+    hit = _live.get(p[0])
+    if not hit or time.time() - hit[0] > LIVE_S:
+        try:
+            d = weather._get(weather.FORECAST_URL, {"latitude": p[1], "longitude": p[2], "hourly": "temperature_2m,relative_humidity_2m,shortwave_radiation", "forecast_days": 4,
+                                                    "timezone": "Asia/Seoul"})["hourly"]
+            hrs = [{"at": a, "t": t, "rh": r, "sun": s or 0} for a, t, r, s in
+                   zip(d["time"], d["temperature_2m"], d["relative_humidity_2m"], d["shortwave_radiation"], strict=True) if t is not None and r is not None]
+            _live[p[0]] = hit = (time.time(), hrs)
+        except Exception as e:  # noqa: BLE001 — 못 받으면 모아 둔 하루 값으로 그린다
+            log.warning("시간별 예보 받기 실패: %s", e)
+            return []
+    return hit[1]
+
+
+def _weather(db: Session, farm: Farm, w: Wx) -> tuple[list[dict], str]:
+    """(시간별 날씨, 출처 코드)"""
+    today = local_today()
+    if w.kind == "manual":
+        if w.t_min is None or w.t_max is None or w.rh is None or w.t_max < w.t_min:
+            raise HTTPException(422, "최저·최고 기온과 습도를 확인해 주세요")
+        dew = _dew(w.t_min, w.rh)
+        return ventilation.hourly_curve([{"date": (today + dt.timedelta(days=i)).isoformat(), "t_min": w.t_min, "t_max": w.t_max, "dew": dew, "sun": 600} for i in range(2)]), "manual"
+    if w.kind == "live":
+        hrs = [h for h in _live_hours(farm) if h["at"][:10] >= today.isoformat()]
+        if len(hrs) >= 24:
+            return hrs[:73], "hourly"
+        rows = [_row(x, 500) for x in _days(db, farm, today) if x.date >= today][:3]
+    else:
+        rows = _pick(_days(db, farm, today), w.kind, today)
+    if not rows:
+        raise HTTPException(409, "이 농장의 날씨 자료가 아직 없습니다. 농장 위치를 정하거나 날씨를 직접 넣어 주세요")
+    return ventilation.hourly_curve(rows), "daily"
+
+
+def _dew(t: float, rh: float) -> float:
+    import math
+
+    g = math.log(rh / 100) + 17.625 * t / (243.04 + t)
+    return 243.04 * g / (17.625 - g)
+
+
+@router.get("")
+def options(farm_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    farm = _farm(db, user, farm_id)
+    today = local_today()
+    houses = []
+    for it in stats.current_houses(db, farm, today):
+        recs: list[DailyRecord] = it["recs"]
+        h = it["house"]
+        last = recs[-1] if recs else None
+        body = next((r.body_weight for r in reversed(recs) if r.body_weight), None)
+        week = recs[-7:]
+        eggs = [(sum(getattr(r, f"egg_{g}") or 0 for g in _grades()) / r.bird_count, r.egg_weight) for r in week if r.bird_count and r.egg_weight]
+        known = {"birds": last.bird_count if last else None, "weight_kg": round(body / 1000, 2) if body else None,
+                 "egg_kg": round(sum(a * b for a, b in eggs) / len(eggs) / 1000, 3) if eggs else (0 if h.kind == "rearing" else None),
+                 "housing": None if not h.housing else "cage" if h.housing in ("cage", "aviary") else "floor", "tiers": h.tiers}
+        houses.append({"id": h.id, "name": h.name, "known": {k: v for k, v in known.items() if v is not None}, "area_m2": h.area_m2})
+    days = _days(db, farm, today)
+    wx = {}
+    for k in ("hot", "cold", "swing"):
+        p = _pick(days, k, today)
+        if p:
+            d = p[0] if k == "swing" else p[1]
+            wx[k] = {"date": d["date"], "t_min": p[1]["t_min"] if k == "swing" else d["t_min"], "t_max": d["t_max"]}
+    ex = {**EXAMPLE, "fans": min(80, ventilation.size_fans(EXAMPLE))}
+    return {"farm": {"id": farm.id, "name": farm.name}, "fans": ventilation.FANS, "example": ex, "houses": houses, "weather": wx, "has_live": bool(weather.point_of(farm)),
+            "comfort": ventilation.COMFORT, "hot": ventilation.HOT, "assume": ventilation.ASSUME, "zones": ventilation.ZONES, "designs": _designs(db, farm_id)}
+
+
+def _grades() -> list[str]:
+    from ..settings import EGG_GRADES
+
+    return list(EGG_GRADES)
+
+
+def _spec(s: Spec) -> dict:
+    d = s.model_dump()
+    if d["fan_id"] != "custom" and d["fan_id"] not in {f["id"] for f in ventilation.FANS}:
+        raise HTTPException(422, "모르는 팬입니다")
+    return d
+
+
+@router.post("/simulate")
+def simulate(farm_id: int, body: SimIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    farm = _farm(db, user, farm_id)
+    spec = _spec(body.spec)
+    wx, source = _weather(db, farm, body.weather)
+    return {"mine": ventilation.simulate(spec, wx, body.control.model_dump()), "auto": ventilation.simulate(spec, wx, None), "weather_source": source}
+
+
+@router.post("/check")
+def check(farm_id: int, body: CheckIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """새 계사 점검: 이 지역 지난 2년에서 가장 덥던 날·춥던 날을 버티는지."""
+    farm = _farm(db, user, farm_id)
+    today = local_today()
+    days = _days(db, farm, today)
+    hot, cold = _pick(days, "hot", today), _pick(days, "cold", today)
+    if not hot:
+        raise HTTPException(409, "이 농장의 날씨 자료가 아직 없습니다. 농장 위치를 먼저 정해 주세요")
+    year = [_row(w) for w in days if today - dt.timedelta(days=365) <= w.date < today]
+    out = ventilation.check_design(_spec(body.spec), ventilation.hourly_curve(hot), ventilation.hourly_curve(cold), year, body.sweep)
+    return {**out, "hot_day": hot[1], "cold_day": cold[1]}
+
+
+def _designs(db: Session, farm_id: int) -> list[dict]:
+    return [{"id": d.id, "name": d.name, "house_id": d.house_id, "spec": d.spec, "control": d.control}
+            for d in db.query(VentDesign).filter(VentDesign.farm_id == farm_id).order_by(VentDesign.id)]
+
+
+@router.post("/designs")
+def save(farm_id: int, body: DesignIn, design_id: int | None = None, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    farm = _farm(db, user, farm_id)
+    if body.house_id and body.house_id not in {h.id for h in farm.houses}:
+        raise HTTPException(422, "이 농장의 계사가 아닙니다")
+    if design_id:
+        d = db.query(VentDesign).filter(VentDesign.id == design_id, VentDesign.farm_id == farm_id).one_or_none()
+        if not d:
+            raise HTTPException(404, "설계가 없습니다")
+    else:
+        if db.query(VentDesign).filter(VentDesign.farm_id == farm_id).count() >= 40:
+            raise HTTPException(422, "한 농장에 설계를 40개까지 저장합니다")
+        d = VentDesign(farm_id=farm_id, created_by=user.id)
+        db.add(d)
+    d.name, d.house_id, d.spec, d.control = body.name.strip(), body.house_id, _spec(body.spec), body.control.model_dump()
+    db.commit()
+    return {"id": d.id, "designs": _designs(db, farm_id)}
+
+
+@router.delete("/designs/{design_id}")
+def remove(farm_id: int, design_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _farm(db, user, farm_id)
+    n = db.query(VentDesign).filter(VentDesign.id == design_id, VentDesign.farm_id == farm_id).delete()
+    db.commit()
+    if not n:
+        raise HTTPException(404, "설계가 없습니다")
+    return {"designs": _designs(db, farm_id)}

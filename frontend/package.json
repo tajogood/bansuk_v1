@@ -9,6 +9,7 @@
     "check-i18n": "node scripts/check-i18n.mjs"
   },
   "dependencies": {
+    "@types/three": "^0.188.0",
     "echarts": "^5.6.0",
     "html-to-image": "^1.11.13",
     "jspdf": "^3.0.4",
@@ -16,7 +17,8 @@
     "next": "^15.5.29",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-grid-layout": "^2.4.0"
+    "react-grid-layout": "^2.4.0",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@types/leaflet": "^1.9.23",

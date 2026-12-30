@@ -792,6 +792,37 @@ export const HELP: HelpTopic[] = [
   },
 
   {
+    id: "ventilation",
+    group: G.farm,
+    title: l("계사 환기 시뮬레이션", "House ventilation simulator"),
+    match: (x) => path("/ventilation")(x),
+    summary: l("팬 대수와 입기창을 바꿔 가며, 바깥 날씨에 따라 계사 안 온도·습도·CO₂가 어떻게 되는지 미리 봅니다. 새 계사의 팬 대수와 쿨링패드도 정해 볼 수 있습니다.", "Change fans and inlets and see how temperature, humidity and CO₂ in the house respond to the weather. Also helps size fans and cooling pads for a new house."),
+    sections: [
+      {
+        title: l("지금 계사 점검하기", "Checking a current house"),
+        steps: [
+          l("계사를 고르고 '계사와 설비'에 치수, 팬 모델과 대수, 입기창 넓이를 실제 값으로 넣은 뒤 저장합니다.", "Choose the house, enter its real size, fan model and count and inlet area under House and equipment, then save."),
+          l("바깥 날씨를 고르고 '내 설정'을 지금 농장에서 쓰는 값으로 맞춥니다.", "Pick the weather and set My settings to what the farm uses now."),
+          l("'자동 조절'과 견줘 보고 '시간대별 권장 팬 대수'를 참고합니다.", "Compare with Automatic and use Suggested fans by time as a guide."),
+        ],
+      },
+      {
+        title: l("새 계사 설계하기", "Designing a new house"),
+        steps: [
+          l("'새로 지을 계사'를 고르고 크기와 수수를 넣습니다.", "Choose New house and enter the size and bird count."),
+          l("'설계 점검'을 누르면 이 지역에서 가장 덥던 날과 춥던 날에 팬 대수별로 어떻게 되는지 나옵니다.", "Press Check design to see results by number of fans on the hottest and coldest days here."),
+          l("여러 설계를 이름을 달리해 저장하면 나란히 견줄 수 있습니다.", "Save several designs under different names to compare them side by side."),
+        ],
+      },
+      {
+        title: l("알아 두기", "Good to know"),
+        body: l("계산값이며 실제 팬을 움직이지 않습니다. 실제 계사 온도와 견줘 '닭 발열 보정'과 '팬 상태'를 맞춘 뒤 참고하세요. 설정을 바꿀 때는 계사 안을 직접 확인하면서 조금씩 바꾸세요.", "These are calculations and do not control fans. Calibrate Bird heat adjustment and Fan condition against real house temperatures first, and change settings gradually while checking the house."),
+      },
+    ],
+    related: ["report"],
+  },
+
+  {
     id: "report",
     group: G.analysis,
     title: l("계군 성적 보고서", "Flock performance report"),

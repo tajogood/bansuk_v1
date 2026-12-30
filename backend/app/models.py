@@ -1607,3 +1607,18 @@ class WeatherCase(Base):
     decided_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     decided_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class VentDesign(Base):
+    """환기 시뮬레이션에서 저장한 계사 설계. 실제 계사(house_id)일 수도, 새로 지을 계사일 수도 있다."""
+
+    __tablename__ = "vent_design"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farm.id"), index=True)
+    house_id: Mapped[int | None] = mapped_column(ForeignKey("house.id", ondelete="SET NULL"))
+    name: Mapped[str] = mapped_column(String(80))
+    spec: Mapped[dict] = mapped_column(JSON)
+    control: Mapped[dict] = mapped_column(JSON, default=dict)  # 지금 농장이 쓰는 고정 제어값
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
