@@ -40,26 +40,87 @@ def test_pressure_balance():
     assert V.solve_flow(EXAMPLE, 0.5, 1, None, True)["q"] == pytest.approx(V.solve_flow(EXAMPLE, 1, 1, None, True)["q"] / 2)
 
 
-def test_heat_balance_closes():
-    """날씨가 일정하면 닭이 낸 현열 = 환기로 나간 열 + 벽으로 나간 열."""
-    flat = [{"at": f"2026-04-0{1 + h // 24}T{h % 24:02d}:00", "t": 10.0, "rh": 60, "sun": 0} for h in range(72)]
-    act, V.ACT = V.ACT, 0.0
-    try:
-        for mode in ("side", "end"):
-            sp = {**EXAMPLE, "inlet": mode}
-            x = V.simulate(sp, flat, CTRL)["steps"][-1]
-            heat = sum(V.bird_heat(sp, z, 12)[1] for z in x["zones"]) / V.ZONES
-            vent = x["q"] / 3600 * V.RHO * V.CP * (x["zones"][-1] - 10)
-            wall = V.envelope(sp)["ua"] * (x["mean"] - 10)
-            assert vent + wall == pytest.approx(heat, rel=0.03), mode
-    finally:
-        V.ACT = act
+def _flat(t, rh=60, hours=73, wind=0.0):
+    return [{"at": f"2026-04-{1 + h // 24:02d}T{h % 24:02d}:00", "t": float(t), "rh": rh, "sun": 0, "wind": wind} for h in range(hours)]
 
 
-def test_cigr_total_heat():
-    tot, sens = V.bird_heat({**EXAMPLE, "birds": 1000}, 20, 6 - 0.1 + 12)  # 활동 곡선이 1을 지나는 시각
-    assert tot == pytest.approx(1000 * (6.28 * 1.9 ** 0.75 + 25 * 0.05), rel=0.02) and 0.4 < sens / tot < 0.6
-    assert V.bird_heat(EXAMPLE, 35, 12)[1] < V.bird_heat(EXAMPLE, 10, 12)[1]
+def test_heat_water_and_gas_balance_close(monkeypatch):
+    """날씨가 일정하면 닭이 낸 것 = 팬으로 나간 것 + 벽으로 나간 열. 72칸을 다 더해도 새거나 생기지 않는다."""
+    monkeypatch.setattr(V, "ACT", 0.0)
+    for mode in ("side", "end"):
+        for housing in ("cage", "floor"):
+            sp = {**EXAMPLE, "inlet": mode, "housing": housing}
+            plan = V.schedule(sp, _flat(10), CTRL)
+            r = V.march([sp], [plan], V.shakes(1))
+            T, W, C = (r[k][-1, 0].astype(float) for k in "TWC")
+            tot, sen = V.shares(housing == "cage", T)
+            k = V.base_heat(sp) / V.NX * r["birds"][0]
+            q, e = plan["a"][-1, 7], V.envelope(sp)
+            out = lambda x: (x[-1] * V.COL).sum()  # noqa: E731  끝 칸에서 팬으로 나가는 공기 (줄마다 풍량 몫)
+            wall = ((T - 10) * (e["wall"] * sp["u_wall"] * V.WALLS + e["roof"] * sp["u_roof"] * V.np.array([0, 0, 0, 0, .5, .5]))).sum() / V.NX
+            # 바닥은 72시간 지나면 거의 평형
+            assert q * V.RHO * V.CP * (out(T) - 10) + wall == pytest.approx((k * sen).sum(), rel=0.02), (mode, housing)
+            assert q * V.RHO * V.HFG * (out(W) - V.w_of(10, 60)) == pytest.approx((k * (tot - sen)).sum(), rel=0.02)
+            assert q * (out(C) - V.CO2_OUT) == pytest.approx((k * tot).sum() * 0.185 / 1000 / 3600 * 1e6, rel=0.02)
+
+
+def test_cigr_heat():
+    """CIGR 2002 식 17·26·34·35."""
+    tot, sen = V.bird_heat({**EXAMPLE, "birds": 1000}, 20, 5.9)  # 활동 곡선이 1을 지나는 시각
+    assert tot == pytest.approx(1000 * (6.28 * 1.9 ** 0.75 + 25 * 0.05), rel=0.01) and sen / tot == pytest.approx(0.67 - 9.8e-8 * 20 ** 6 / 1000, abs=1e-6)
+    assert float(V.shares(False, 20)[1]) == pytest.approx(0.64 - 0.24 * 400 / 1000)
+    assert float(V.shares(True, 40)[1]) == pytest.approx(max(0, 0.67 * 0.6 - 9.8e-8 * 40 ** 6 / 1000), abs=1e-6)
+
+
+def test_against_field_data():
+    """Zhao 외 2015 (Poultry Science, PMC4990888): 20만 수 케이지 계사 27개월. 바깥 기온 구간별 CO2와 최대 환기량.
+    논문에 없는 것: 체중 1.65kg·산란 55g, 계사 크기, 목표 온도 24.5℃(보고된 평균 24.6℃)·CO2 상한. 팬은 보고된 최대 환기량(6.0㎥/h·수)에 맞췄다."""
+    sp = {**EXAMPLE, "birds": 200000, "weight_kg": 1.65, "egg_kg": 0.055, "length": 140, "width": 24, "height": 7, "fans": 31, "target": 24.5, "co2_max": 4100, "rh_max": 70, "side_area": 100,
+          "inlet_area": 180, "tunnel_on": 25}
+    for t, ppm in ((-13, 4052), (-4, 3359), (5, 2448), (15, 1402), (22.5, 891), (27, 722)):
+        wx = [{**x, "t": t + 4 * V.math.sin((h - 9) / 12 * V.math.pi), "wind": 3} for h, x in enumerate(_flat(t, 72, 49))]
+        st = V.simulate(sp, wx, None)["steps"]
+        assert sum(x["co2"] for x in st) / len(st) == pytest.approx(ppm, rel=0.10), t
+    assert max(x["q"] for x in st) / sp["birds"] == pytest.approx(6.0, rel=0.12)
+
+
+def test_band_covers_nominal_and_is_repeatable():
+    a, b = (V.simulate(EXAMPLE, _wx(3, 18, 1), CTRL, band=True) for _ in range(2))
+    assert a == b
+    assert all(x["lo"] - 0.6 <= x["mean"] <= x["hi"] + 0.6 and x["lo"] < x["hi"] for x in a["steps"])
+    assert a["summary"]["min_band"][0] < a["summary"]["min"] < a["summary"]["min_band"][1]
+
+
+def test_batch_equals_single():
+    wx = _wx(3, 18, 1)
+    many = V.simulate_many([(EXAMPLE, wx, CTRL), (EXAMPLE, wx, None)], band=False)
+    assert many[0] == V.simulate(EXAMPLE, wx, CTRL) and many[1] == V.simulate(EXAMPLE, wx, None)
+
+
+def test_cold_jet_drops_when_inlets_too_open():
+    """적은 풍량에 입기창을 활짝 열면 느리게 들어온 찬 공기가 벽 쪽 닭에게 떨어진다."""
+    wide, tight = (V.simulate(EXAMPLE, _flat(-5, hours=25), {**CTRL, "fans": 2, "opening": o})["steps"][-1] for o in (100, 5))
+    assert wide["arc"] > 75 > tight["arc"]
+    assert wide["tmax"] - wide["tmin"] > tight["tmax"] - tight["tmin"] + 1
+
+
+def test_effective_temperature():
+    assert float(V.effective_temp(25.0, 50.0, 0.2)) == pytest.approx(25, abs=0.3)  # 기준 조건에서는 기온과 같다
+    assert V.effective_temp(30.0, 50.0, 3.0) < V.effective_temp(30.0, 50.0, 0.5)
+    assert V.effective_temp(30.0, 90.0, 1.0) > V.effective_temp(30.0, 40.0, 1.0)
+
+
+def test_fan_power_follows_maker_table():
+    f = next(x for x in V.FANS if x["id"] == "bd-vc130-3-15")
+    assert V.fan_watts(f, 30) == pytest.approx(43.1 * 36.4) and V.fan_watts(f, 0, 0.5) == pytest.approx(49 * 29.9 / 8)
+
+
+def test_calibrate_recovers_truth():
+    obs = [{"hour": 5, "t_out": t, "rh_out": 60, "fans": n} for t, n in ((-3, 4), (5, 6), (12, 9))]
+    for o in obs:
+        o["t_in"] = V.predict(EXAMPLE, o, 118)[0]
+    r = V.calibrate(EXAMPLE, obs)
+    assert r["heat_adj"] == 118 and r["after"] < 0.1 < r["before"] and not r["edge"]
 
 
 def test_auto_holds_when_weather_swings():
@@ -133,11 +194,13 @@ def test_api(client):
     for k in ("hot", "cold", "swing", "live"):
         r = client.post(client.base + "/simulate", json={"spec": o["example"], "control": CTRL, "weather": {"kind": k}}, headers=h)
         assert r.status_code == 200, r.text
-        assert r.json()["weather_source"] == "daily" and len(r.json()["mine"]["steps"][0]["zones"]) == V.ZONES
+        assert r.json()["weather_source"] == "daily" and len(r.json()["mine"]["steps"][0]["zones"]) == V.NX and len(r.json()["mine"]["steps"][0]["cells"]) == 72
     r = client.post(client.base + "/simulate", json={"spec": o["example"], "control": CTRL, "weather": {"kind": "manual", "t_min": 5, "t_max": 20, "rh": 80}}, headers=h)
     assert r.json()["weather_source"] == "manual"
     c = client.post(client.base + "/check", json={"spec": o["example"]}, headers=h).json()
     assert c["now"]["kwh_year"] > 0 and len(c["sweep"]) >= 5 and c["sweep"][0]["hot_max"] >= c["sweep"][-1]["hot_max"]
+    k = client.post(client.base + "/calibrate", json={"spec": o["example"], "obs": [{"hour": 5, "t_out": 3, "fans": 6, "t_in": 19}]}, headers=h)
+    assert k.status_code == 200 and k.json()["after"] <= k.json()["before"]
     bad = {**o["example"], "fan_id": "custom", "fan_curve": [[0, 100], [10, 200]]}
     assert client.post(client.base + "/simulate", json={"spec": bad, "control": CTRL, "weather": {"kind": "hot"}}, headers=h).status_code == 422
 

@@ -24,8 +24,8 @@ LIVE_S = 3 * 3600
 # 처음 보여 줄 가상 계사 (화면에 '예시값'이라고 알린다)
 EXAMPLE = {"length": 100, "width": 16, "height": 5, "u_wall": 0.4, "u_roof": 0.35, "tightness": "normal", "birds": 100000, "weight_kg": 1.9, "egg_kg": 0.05, "housing": "cage", "tiers": 8,
            "heat_adj": 100, "fan_id": "munters-em50n-15", "fan_watts": 1500, "fan_curve": [[0, 42000], [25, 38000], [50, 33000]], "fans": 20, "fan_condition": 90,
-           "inlet": "combi", "tunnel_on": 22, "side_area": 50, "inlet_area": 80, "pad_area": 0, "pad_eff": 75, "pad_on": 28, "free_area": 60,
-           "target": 21, "co2_max": 3000, "rh_max": 75, "dp_target": 20}
+           "inlet": "combi", "tunnel_on": 22, "side_area": 50, "inlet_area": 80, "pad_area": 0, "pad_eff": 68, "pad_on": 28, "free_area": 60,
+           "target": 21, "co2_max": 3000, "rh_max": 75, "dp_target": 20, "manure": "semiweekly"}
 
 
 class Spec(BaseModel):
@@ -58,6 +58,7 @@ class Spec(BaseModel):
     co2_max: float = Field(ge=1000, le=10000)
     rh_max: float = Field(ge=40, le=100)
     dp_target: float = Field(ge=5, le=60)
+    manure: Literal["daily", "semiweekly"] = "semiweekly"  # 계분벨트를 비우는 주기
 
     @field_validator("fan_curve")
     @classmethod
@@ -89,6 +90,20 @@ class SimIn(BaseModel):
     weather: Wx
 
 
+class Obs(BaseModel):
+    """계사에서 잰 값 하나. 팬 대수가 한 시간 넘게 그대로였을 때 잰 것이어야 한다."""
+    hour: int = Field(ge=0, le=23)
+    t_out: float = Field(ge=-35, le=48)
+    rh_out: float = Field(default=60, ge=5, le=100)
+    fans: float = Field(gt=0, le=80)
+    t_in: float = Field(ge=-20, le=50)
+
+
+class CalIn(BaseModel):
+    spec: Spec
+    obs: list[Obs] = Field(min_length=1, max_length=40)
+
+
 class CheckIn(BaseModel):
     spec: Spec
     sweep: bool = True
@@ -114,7 +129,7 @@ def _days(db: Session, farm: Farm, today: dt.date) -> list[WeatherDay]:
 
 
 def _row(w: WeatherDay, sun: float = 0) -> dict:
-    return {"date": w.date.isoformat(), "t_min": w.t_min, "t_max": w.t_max, "dew": w.dew_mean, "sun": sun}
+    return {"date": w.date.isoformat(), "t_min": w.t_min, "t_max": w.t_max, "dew": w.dew_mean, "sun": sun, "wind": round((w.wind_max or 14) * 0.5 / 3.6, 1)}  # 하루 최대풍속(km/h)의 절반을 평균으로 본다
 
 
 def _pick(days: list[WeatherDay], kind: str, today: dt.date) -> list[dict]:
@@ -141,10 +156,10 @@ def _live_hours(farm: Farm) -> list[dict]:
     hit = _live.get(p[0])
     if not hit or time.time() - hit[0] > LIVE_S:
         try:
-            d = weather._get(weather.FORECAST_URL, {"latitude": p[1], "longitude": p[2], "hourly": "temperature_2m,relative_humidity_2m,shortwave_radiation", "forecast_days": 4,
+            d = weather._get(weather.FORECAST_URL, {"latitude": p[1], "longitude": p[2], "hourly": "temperature_2m,relative_humidity_2m,shortwave_radiation,wind_speed_10m", "forecast_days": 4,
                                                     "timezone": "Asia/Seoul"})["hourly"]
-            hrs = [{"at": a, "t": t, "rh": r, "sun": s or 0} for a, t, r, s in
-                   zip(d["time"], d["temperature_2m"], d["relative_humidity_2m"], d["shortwave_radiation"], strict=True) if t is not None and r is not None]
+            hrs = [{"at": a, "t": t, "rh": r, "sun": s or 0, "wind": (w or 0) / 3.6} for a, t, r, s, w in
+                   zip(d["time"], d["temperature_2m"], d["relative_humidity_2m"], d["shortwave_radiation"], d["wind_speed_10m"], strict=True) if t is not None and r is not None]
             _live[p[0]] = hit = (time.time(), hrs)
         except Exception as e:  # noqa: BLE001 — 못 받으면 모아 둔 하루 값으로 그린다
             log.warning("시간별 예보 받기 실패: %s", e)
@@ -204,7 +219,7 @@ def options(farm_id: int, user: User = Depends(current_user), db: Session = Depe
             wx[k] = {"date": d["date"], "t_min": p[1]["t_min"] if k == "swing" else d["t_min"], "t_max": d["t_max"]}
     ex = {**EXAMPLE, "fans": min(80, ventilation.size_fans(EXAMPLE))}
     return {"farm": {"id": farm.id, "name": farm.name}, "fans": ventilation.FANS, "example": ex, "houses": houses, "weather": wx, "has_live": bool(weather.point_of(farm)),
-            "comfort": ventilation.COMFORT, "hot": ventilation.HOT, "assume": ventilation.ASSUME, "zones": ventilation.ZONES, "designs": _designs(db, farm_id)}
+            "comfort": ventilation.COMFORT, "hot": ventilation.HOT, "assume": ventilation.ASSUME, "zones": ventilation.NX * ventilation.NJ, "designs": _designs(db, farm_id)}
 
 
 def _grades() -> list[str]:
@@ -225,7 +240,15 @@ def simulate(farm_id: int, body: SimIn, user: User = Depends(current_user), db: 
     farm = _farm(db, user, farm_id)
     spec = _spec(body.spec)
     wx, source = _weather(db, farm, body.weather)
-    return {"mine": ventilation.simulate(spec, wx, body.control.model_dump()), "auto": ventilation.simulate(spec, wx, None), "weather_source": source}
+    mine, auto = ventilation.simulate_many([(spec, wx, body.control.model_dump()), (spec, wx, None)])
+    return {"mine": mine, "auto": auto, "weather_source": source}
+
+
+@router.post("/calibrate")
+def calibrate(farm_id: int, body: CalIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """계사에서 잰 온도에 계산을 맞춘다."""
+    _farm(db, user, farm_id)
+    return ventilation.calibrate(_spec(body.spec), [o.model_dump() for o in body.obs])
 
 
 @router.post("/check")
@@ -243,7 +266,7 @@ def check(farm_id: int, body: CheckIn, user: User = Depends(current_user), db: S
 
 
 def _designs(db: Session, farm_id: int) -> list[dict]:
-    return [{"id": d.id, "name": d.name, "house_id": d.house_id, "spec": d.spec, "control": d.control}
+    return [{"id": d.id, "name": d.name, "house_id": d.house_id, "spec": {"manure": "semiweekly", **d.spec}, "control": d.control}
             for d in db.query(VentDesign).filter(VentDesign.farm_id == farm_id).order_by(VentDesign.id)]
 
 

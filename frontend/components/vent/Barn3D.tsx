@@ -1,6 +1,6 @@
 "use client";
 
-/* 3D 계사: 케이지 줄은 칸별 온도 색, 끝 벽의 팬은 켜진 대수만큼 돌고, 알갱이는 공기가 흐르는 길과 빠르기를 보인다.
+/* 3D 계사: 케이지 줄은 72칸(길이 12 × 높이 3 × 벽/가운데)의 온도 색, 끝 벽의 팬은 켜진 대수만큼 돌고, 알갱이는 공기가 흐르는 길과 빠르기를 보인다.
    three.js 는 이 화면에서만 불러온다. 그림을 못 그리는 기기에서는 onFail 로 알려 평면도만 쓴다. */
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
@@ -84,12 +84,13 @@ export default function Barn3D({ spec, step, fanMm, onFail, label }: Props) {
     const count = nz * per * rows * tiers;
     const cages = new THREE.InstancedMesh(keep(new THREE.BoxGeometry(len * 0.93, th * 0.72, cw)), keep(new THREE.MeshStandardMaterial({ roughness: 0.75 })), count);
     const m4 = new THREE.Matrix4();
-    const zoneAt: number[] = [];
+    const zoneAt: [number, number][] = []; // [길이 자리, 층×2+가운데]
     let k = 0;
     for (let i = 0; i < nz * per; i++) for (let r = 0; r < rows; r++) for (let j = 0; j < tiers; j++) {
       m4.makeTranslation(-L * 0.43 + (i + 0.5) * len, 0.25 + th * (j + 0.42), rows === 1 ? 0 : -W / 2 + ((r + 0.5) * W) / rows);
       cages.setMatrixAt(k, m4);
-      zoneAt[k++] = (i + 0.5) / per - 0.5;
+      const lay = cage ? Math.min(2, Math.floor((((j + 0.5) / tiers) * 0.86) * 3)) : 0;
+      zoneAt[k++] = [(i + 0.5) / per - 0.5, lay * 2 + (rows > 2 && r > 0 && r < rows - 1 ? 1 : 0)];
     }
     scene.add(cages);
     own.push(cages);
@@ -133,7 +134,8 @@ export default function Barn3D({ spec, step, fanMm, onFail, label }: Props) {
     const pos = new Float32Array(DOTS * 3), col = new Float32Array(DOTS * 3), aim = new Float32Array(DOTS * 2);
     const lane = () => (cage && rows > 1 ? -W / 2 + (Math.floor(Math.random() * (rows + 1)) * W) / rows + (Math.random() - 0.5) * 0.7 : (Math.random() - 0.5) * W * 0.95);
     const spawn = (i: number, end: boolean, any: boolean) => {
-      aim[i * 2] = 0.3 + Math.random() * H * 0.9;
+      const falls = !end && live.current.step.arc > 75; // 힘없이 든 찬 공기는 벽 쪽 바닥으로
+      aim[i * 2] = falls && Math.random() < 0.7 ? 0.2 + Math.random() * H * 0.25 : 0.3 + Math.random() * H * 0.9;
       aim[i * 2 + 1] = Math.max(-W / 2 + 0.3, Math.min(W / 2 - 0.3, lane()));
       pos[i * 3] = any ? (Math.random() - 0.5) * L : end ? -L / 2 : -L * 0.45 + Math.random() * L * 0.9;
       pos[i * 3 + 1] = end || any ? aim[i * 2] : H * 0.88;
@@ -170,7 +172,7 @@ export default function Barn3D({ spec, step, fanMm, onFail, label }: Props) {
 
     const c3 = new THREE.Color();
     const rgb = (v: number) => { const [r, g, b] = tempRGB(v); return c3.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace); };
-    const tempAt = (z: number[], i: number) => { const a = Math.max(0, Math.min(nz - 1, i)), f = Math.floor(a); return z[f] + ((z[f + 1] ?? z[f]) - z[f]) * (a - f); };
+    const tempAt = (z: number[], i: number, at = (n: number) => z[n]) => { const a = Math.max(0, Math.min(nz - 1, i)), f = Math.floor(a), g = Math.min(nz - 1, f + 1); return at(f) + (at(g) - at(f)) * (a - f); };
     let seen: VentStep | null = null, raf = 0, last = performance.now(), turn = 0;
     const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     const draw = (now: number) => {
@@ -180,7 +182,7 @@ export default function Barn3D({ spec, step, fanMm, onFail, label }: Props) {
       const st = live.current.step;
       if (st !== seen) {
         seen = st;
-        for (let i = 0; i < count; i++) cages.setColorAt(i, rgb(tempAt(st.zones, zoneAt[i])));
+        for (let i = 0; i < count; i++) cages.setColorAt(i, rgb(tempAt(st.zones, zoneAt[i][0], (n) => st.cells[n * 6 + zoneAt[i][1]])));
         if (cages.instanceColor) cages.instanceColor.needsUpdate = true;
         flaps.forEach((o) => { o.rotation.x = st.end ? 0 : (o.position.z > 0 ? 1 : -1) * Math.min(1.1, 0.1 + st.opening / 70); });
         endIn.opacity = st.end ? 0.85 : 0.25;

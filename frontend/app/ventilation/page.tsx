@@ -5,9 +5,10 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import NeedLogin from "@/components/NeedLogin";
+import Tip from "@/components/vent/Tip";
 import TimeChart from "@/components/vent/TimeChart";
 import { TEMP_GRADIENT, tempCss } from "@/components/vent/color";
-import { loadSession, ventApi, type VentCheck, type VentCheckRow, type VentControl, type VentDesign, type VentOptions, type VentRun, type VentSpec, type VentSummary, type VentWx } from "@/lib/api";
+import { loadSession, ventApi, type VentCheck, type VentCheckRow, type VentCal, type VentControl, type VentDesign, type VentObs, type VentOptions, type VentRun, type VentSpec, type VentSummary, type VentWx } from "@/lib/api";
 import { isBansukRole, opsFarms, pickFarm } from "@/lib/currentFarm";
 import { useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
@@ -41,6 +42,8 @@ export default function VentilationPage() {
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [chk, setChk] = useState<VentCheck | null>(null);
+  const [obs, setObs] = useState<VentObs[]>([{ hour: 5, t_out: 0, rh_out: 70, fans: 3, t_in: 18 }]);
+  const [cal, setCal] = useState<VentCal | null>(null);
   const [cmp, setCmp] = useState<Record<string, VentCheckRow> | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const seq = useRef(0);
@@ -55,6 +58,7 @@ export default function VentilationPage() {
   const start = useCallback((opt: VentOptions, key: string) => {
     setPick(key);
     setChk(null);
+    setCal(null);
     setMsg(null);
     const d = opt.designs.find((x) => `d${x.id}` === key);
     if (d) {
@@ -160,6 +164,11 @@ export default function VentilationPage() {
     setBusy("check");
     try { setChk(await ventApi.check(session.token, farmId, spec, true)); setErr(null); } catch (e) { setErr((e as Error).message); } finally { setBusy(null); }
   };
+  const fit = async () => {
+    if (!spec) return;
+    setBusy("cal");
+    try { setCal(await ventApi.calibrate(session.token, farmId, spec, obs)); setErr(null); } catch (e) { setErr((e as Error).message); } finally { setBusy(null); }
+  };
   const compare = async () => {
     if (!o) return;
     setBusy("cmp");
@@ -227,6 +236,7 @@ export default function VentilationPage() {
               <div className="vt-toggle" role="group" aria-label={t("보는 운전")}>
                 <button type="button" aria-pressed={who === "mine"} onClick={() => setWho("mine")}>{t("내 설정")}</button>
                 <button type="button" aria-pressed={who === "auto"} onClick={() => setWho("auto")}>{t("자동 조절")}</button>
+                <Tip k="scene" />
               </div>
               {step ? (
                 <>
@@ -243,11 +253,16 @@ export default function VentilationPage() {
                   </div>
                   <dl className="vt-now">
                     <div><dt>{t("바깥")}</dt><dd>{step.out.toFixed(1)}℃<small>{step.out_rh}%</small></dd></div>
-                    <div className="is-main"><dt>{t("계사 안 평균")}</dt><dd style={{ color: "var(--bs-ink)" }}><i style={{ background: tempCss(step.mean) }} />{step.mean.toFixed(1)}℃<small>{step.rh}%</small></dd></div>
+                    <div className="is-main"><dt>{t("계사 안 평균")}<Tip k="mean" /></dt><dd style={{ color: "var(--bs-ink)" }}><i style={{ background: tempCss(step.mean) }} />{step.mean.toFixed(1)}℃<small>({step.lo.toFixed(0)}~{step.hi.toFixed(0)})</small></dd></div>
+                    <div><dt>{t("자리별 온도")}<Tip k="spot" /></dt><dd>{step.tmin.toFixed(0)}~{step.tmax.toFixed(0)}<small>℃</small></dd></div>
+                    {step.out >= 20 && <div><dt>{t("체감온도")}<Tip k="et" /></dt><dd>{step.et.toFixed(1)}℃</dd></div>}
+                    <div><dt>{t("습도")}</dt><dd>{step.rh}%</dd></div>
                     <div><dt>{t("도는 팬")}</dt><dd>{fansText(step.fans)}</dd></div>
-                    <div><dt>{t("통로 풍속")}</dt><dd>{step.v.toFixed(1)}<small>m/s</small></dd></div>
-                    <div><dt>{t("정압")}</dt><dd>{step.dp.toFixed(0)}<small>Pa</small></dd></div>
-                    <div><dt>CO₂</dt><dd className={step.co2 > spec.co2_max ? "is-bad" : undefined}>{n0(step.co2)}<small>ppm</small></dd></div>
+                    <div><dt>{t("통로 풍속")}<Tip k="v" /></dt><dd>{step.v.toFixed(1)}<small>m/s</small></dd></div>
+                    <div><dt>{t("정압")}<Tip k="dp" /></dt><dd>{step.dp.toFixed(0)}<small>Pa</small></dd></div>
+                    <div><dt>CO₂<Tip k="co2" /></dt><dd className={step.co2 > spec.co2_max ? "is-bad" : undefined}>{n0(step.co2)}<small>ppm</small></dd></div>
+                    <div><dt>{t("암모니아")}<Tip k="nh3" /></dt><dd>{step.nh3.toFixed(0)}<small>ppm</small></dd></div>
+                    {!step.end && step.fans > 0 && <div><dt>{t("찬 공기 흐름")}<Tip k="jet" /></dt><dd className={step.arc > 75 ? "is-bad" : undefined}>{step.arc > 75 ? t("닭 위로 떨어짐") : step.arc > 30 ? t("흔들림") : t("천장을 따라감")}</dd></div>}
                     {spec.pad_area > 0 && <div><dt>{t("쿨링패드")}</dt><dd>{step.pad ? t("켜짐") : t("꺼짐")}</dd></div>}
                   </dl>
                   <div className="vt-legend"><span>-10℃</span><i style={{ background: TEMP_GRADIENT }} /><span>37℃</span></div>
@@ -258,9 +273,9 @@ export default function VentilationPage() {
             <section className="sh-card vt-ctl">
               <h2>{t("내 설정")} <small>{t("이 값으로 계속 돌립니다")}</small></h2>
               <Range label={t("도는 팬")} unit={t("대")} min={0} max={spec.fans} v={Math.min(ctl.fans, spec.fans)} on={(v) => setC({ fans: v })} />
-              <Range label={t("팬 회전수")} unit="%" min={20} max={100} step={5} v={ctl.speed} on={(v) => setC({ speed: v })} />
+              <Range tip="speed" label={t("팬 회전수")} unit="%" min={20} max={100} step={5} v={ctl.speed} on={(v) => setC({ speed: v })} />
               {ctl.speed < 100 && !fan?.vfd && <p className="sh-empty">{t("이 팬은 켜고 끄기만 됩니다. 회전수를 줄이려면 인버터가 있어야 합니다.")}</p>}
-              <Range label={t("입기창 열림")} unit="%" min={1} max={100} v={ctl.opening} on={(v) => setC({ opening: v })} />
+              <Range tip="opening" label={t("입기창 열림")} unit="%" min={1} max={100} v={ctl.opening} on={(v) => setC({ opening: v })} />
               <label className="vt-check"><input type="checkbox" checked={ctl.night_fans !== null} onChange={(e) => setC({ night_fans: e.target.checked ? Math.max(1, Math.round(ctl.fans / 2)) : null })} />{t("밤에는 다르게")}</label>
               {ctl.night_fans !== null && (
                 <>
@@ -280,15 +295,15 @@ export default function VentilationPage() {
               <h2>{t("시간에 따라")} <small>{t("그래프를 누르면 그 시각의 계사를 보여 줍니다")}</small></h2>
               <TimeChart label={t("계사 안 온도")} times={res.mine.steps.map((s) => s.at)} cursor={i} onCursor={(x) => { setPlay(false); setI(x); }} band={o.comfort} unit="℃" digits={1} height={240} lines={[
                 { name: t("바깥"), color: "#8a9a92", values: res.mine.steps.map((s) => s.out), dash: true },
-                { name: t("내 설정"), color: "#d9730d", values: res.mine.steps.map((s) => s.mean) },
-                { name: t("자동 조절"), color: "#2a9d6f", values: res.auto.steps.map((s) => s.mean) },
+                { name: t("내 설정"), color: "#d9730d", values: res.mine.steps.map((s) => s.mean), lo: res.mine.steps.map((s) => s.lo), hi: res.mine.steps.map((s) => s.hi) },
+                { name: t("자동 조절"), color: "#2a9d6f", values: res.auto.steps.map((s) => s.mean), lo: res.auto.steps.map((s) => s.lo), hi: res.auto.steps.map((s) => s.hi) },
               ]} />
-              <p className="vt-cap">{t("초록 띠는 닭에게 알맞은 {a}~{b}℃ (농촌진흥청)", { a: o.comfort[0], b: o.comfort[1] })}. {res.weather_source === "hourly" ? t("시간별 예보로 계산했습니다.") : t("하루 최저·최고 기온으로 시간대 흐름을 그려 계산했습니다.")}</p>
+              <p className="vt-cap">{t("선 둘레의 옅은 폭은 계산이 틀릴 수 있는 범위입니다.")} {t("초록 띠는 닭에게 알맞은 {a}~{b}℃ (농촌진흥청)", { a: o.comfort[0], b: o.comfort[1] })}. {res.weather_source === "hourly" ? t("시간별 예보로 계산했습니다.") : t("하루 최저·최고 기온으로 시간대 흐름을 그려 계산했습니다.")}</p>
               <TimeChart label={t("도는 팬 대수")} times={res.mine.steps.map((s) => s.at)} cursor={i} onCursor={(x) => { setPlay(false); setI(x); }} unit={t("대")} height={150} digits={1} zero lines={[
                 { name: t("내 설정 팬"), color: "#d9730d", values: res.mine.steps.map((s) => s.fans), step: true },
                 { name: t("자동 조절 팬"), color: "#2a9d6f", values: res.auto.steps.map((s) => s.fans), step: true },
               ]} />
-              <h3>{t("시간대별 권장 팬 대수")} <small>{t("목표 {a}℃, CO₂ {b}ppm 이하를 지키는 가장 적은 대수", { a: spec.target, b: n0(spec.co2_max) })}</small></h3>
+              <h3>{t("시간대별 권장 팬 대수")}<Tip k="auto" /> <small>{t("목표 {a}℃, CO₂ {b}ppm 이하를 지키는 가장 적은 대수", { a: spec.target, b: n0(spec.co2_max) })}</small></h3>
               <div className="vt-plan">
                 {plan.map((p, k) => (
                   <div key={p.from} className={k && p.from.slice(0, 10) !== plan[k - 1].from.slice(0, 10) ? "is-day" : undefined}>
@@ -314,20 +329,21 @@ export default function VentilationPage() {
             </div>
             <div className="vt-form">
               <fieldset><legend>{t("계사")}</legend>
-                <F s={spec} k="length" l={t("길이")} u="m" on={set} /><F s={spec} k="width" l={t("폭")} u="m" on={set} /><F s={spec} k="height" l={t("처마 높이")} u="m" step={0.1} on={set} />
+                <F s={spec} k="length" l={t("길이")} u="m" on={set} /><F s={spec} k="width" l={t("폭")} u="m" on={set} /><F tip="height" s={spec} k="height" l={t("처마 높이")} u="m" step={0.1} on={set} />
                 <label>{t("사육 방식")}<select value={spec.housing} onChange={(e) => set("housing", e.target.value as VentSpec["housing"])}><option value="cage">{t("케이지·다단")}</option><option value="floor">{t("평사")}</option></select></label>
                 {spec.housing === "cage" && <F s={spec} k="tiers" l={t("단수")} u={t("단")} on={set} />}
-                <label>{t("단열·틈새")}<select value={spec.tightness} onChange={(e) => set("tightness", e.target.value as VentSpec["tightness"])}><option value="tight">{t("새 건물, 틈새 적음")}</option><option value="normal">{t("보통")}</option><option value="loose">{t("오래됨, 틈새 많음")}</option></select></label>
-                <F s={spec} k="u_wall" l={t("벽 열관류율")} u="W/㎡K" step={0.05} on={set} /><F s={spec} k="u_roof" l={t("지붕 열관류율")} u="W/㎡K" step={0.05} on={set} />
-                <F s={spec} k="free_area" l={t("공기 지나는 단면")} u="%" on={set} />
+                <label><i>{t("단열·틈새")}<Tip k="tight" /></i><select value={spec.tightness} onChange={(e) => set("tightness", e.target.value as VentSpec["tightness"])}><option value="tight">{t("새 건물, 틈새 적음")}</option><option value="normal">{t("보통")}</option><option value="loose">{t("오래됨, 틈새 많음")}</option></select></label>
+                <F tip="u" s={spec} k="u_wall" l={t("벽 열관류율")} u="W/㎡K" step={0.05} on={set} /><F tip="u" s={spec} k="u_roof" l={t("지붕 열관류율")} u="W/㎡K" step={0.05} on={set} />
+                <F tip="free" s={spec} k="free_area" l={t("공기 지나는 단면")} u="%" on={set} />
               </fieldset>
               <fieldset><legend>{t("닭")}</legend>
-                <F s={spec} k="birds" l={t("수수")} u={t("수")} step={1000} on={set} /><F s={spec} k="weight_kg" l={t("체중")} u="kg" step={0.05} on={set} /><F s={spec} k="egg_kg" l={t("수당 산란량")} u={t("kg/일")} step={0.005} on={set} />
-                <F s={spec} k="heat_adj" l={t("닭 발열 보정")} u="%" on={set} />
+                <F s={spec} k="birds" l={t("수수")} u={t("수")} step={1000} on={set} /><F s={spec} k="weight_kg" l={t("체중")} u="kg" step={0.05} on={set} /><F tip="egg" s={spec} k="egg_kg" l={t("수당 산란량")} u={t("kg/일")} step={0.005} on={set} />
+                {spec.housing === "cage" && <label><i>{t("계분 치우기")}<Tip k="manure" /></i><select value={spec.manure} onChange={(e) => set("manure", e.target.value as VentSpec["manure"])}><option value="daily">{t("날마다")}</option><option value="semiweekly">{t("3~4일마다")}</option></select></label>}
+                <F tip="heat" s={spec} k="heat_adj" l={t("닭 발열 보정")} u="%" on={set} />
               </fieldset>
               <fieldset><legend>{t("환기팬")}</legend>
-                <label className="is-wide">{t("팬 모델")}<select value={spec.fan_id} onChange={(e) => set("fan_id", e.target.value)}>{o.fans.map((f) => <option key={f.id} value={f.id}>{f.maker} {f.name}</option>)}<option value="custom">{t("풍량표 직접 입력")}</option></select></label>
-                <F s={spec} k="fans" l={t("설치 대수")} u={t("대")} on={set} /><F s={spec} k="fan_condition" l={t("팬 상태 (새것 100)")} u="%" on={set} />
+                <label className="is-wide"><i>{t("팬 모델")}<Tip k="curve" /></i><select value={spec.fan_id} onChange={(e) => set("fan_id", e.target.value)}>{o.fans.map((f) => <option key={f.id} value={f.id}>{f.maker} {f.name}</option>)}<option value="custom">{t("풍량표 직접 입력")}</option></select></label>
+                <F s={spec} k="fans" l={t("설치 대수")} u={t("대")} on={set} /><F tip="cond" s={spec} k="fan_condition" l={t("팬 상태 (새것 100)")} u="%" on={set} />
                 {spec.fan_id === "custom" ? (
                   <>
                     <F s={spec} k="fan_watts" l={t("소비 전력")} u="W" on={set} />
@@ -336,18 +352,46 @@ export default function VentilationPage() {
                 ) : fan && <p className="is-wide sh-empty">{fan.curve.map(([p, q]) => `${p}Pa ${n0(q)}`).join(", ")}㎥/h. {fan.source}</p>}
               </fieldset>
               <fieldset><legend>{t("입기와 쿨링패드")}</legend>
-                <label className="is-wide">{t("입기 방식")}<select value={spec.inlet} onChange={(e) => set("inlet", e.target.value as VentSpec["inlet"])}><option value="combi">{t("추울 땐 측벽, 더울 땐 터널")}</option><option value="end">{t("언제나 앞쪽 끝에서 (터널)")}</option><option value="side">{t("언제나 측벽에서")}</option></select></label>
+                <label className="is-wide"><i>{t("입기 방식")}<Tip k="inlet" /></i><select value={spec.inlet} onChange={(e) => set("inlet", e.target.value as VentSpec["inlet"])}><option value="combi">{t("추울 땐 측벽, 더울 땐 터널")}</option><option value="end">{t("언제나 앞쪽 끝에서 (터널)")}</option><option value="side">{t("언제나 측벽에서")}</option></select></label>
                 {spec.inlet === "combi" && <F s={spec} k="tunnel_on" l={t("터널로 바꾸는 바깥 기온")} u="℃" on={set} />}
-                {spec.inlet !== "end" && <F s={spec} k="side_area" l={t("측벽 입기창 전체 넓이")} u="㎡" on={set} />}
-                {spec.inlet !== "side" && <F s={spec} k="inlet_area" l={t("앞쪽 입기구 전체 넓이")} u="㎡" on={set} />}
-                {spec.inlet !== "side" && <F s={spec} k="pad_area" l={t("쿨링패드 넓이 (없으면 0)")} u="㎡" on={set} />}
-                {spec.inlet !== "side" && spec.pad_area > 0 && <><F s={spec} k="pad_on" l={t("패드 켜는 기온")} u="℃" on={set} /><F s={spec} k="pad_eff" l={t("패드 효율")} u="%" on={set} /></>}
+                {spec.inlet !== "end" && <F tip="area" s={spec} k="side_area" l={t("측벽 입기창 전체 넓이")} u="㎡" on={set} />}
+                {spec.inlet !== "side" && <F tip="area" s={spec} k="inlet_area" l={t("앞쪽 입기구 전체 넓이")} u="㎡" on={set} />}
+                {spec.inlet !== "side" && <F tip="pad" s={spec} k="pad_area" l={t("쿨링패드 넓이 (없으면 0)")} u="㎡" on={set} />}
+                {spec.inlet !== "side" && spec.pad_area > 0 && <><F s={spec} k="pad_on" l={t("패드 켜는 기온")} u="℃" on={set} /><F tip="padeff" s={spec} k="pad_eff" l={t("패드 효율")} u="%" on={set} /></>}
               </fieldset>
               <fieldset><legend>{t("자동 조절 목표")}</legend>
-                <F s={spec} k="target" l={t("목표 온도")} u="℃" step={0.5} on={set} /><F s={spec} k="co2_max" l={t("CO₂ 상한")} u="ppm" step={100} on={set} /><F s={spec} k="rh_max" l={t("습도 상한")} u="%" on={set} /><F s={spec} k="dp_target" l={t("목표 정압")} u="Pa" on={set} />
+                <F tip="target" s={spec} k="target" l={t("목표 온도")} u="℃" step={0.5} on={set} /><F tip="co2max" s={spec} k="co2_max" l={t("CO₂ 상한")} u="ppm" step={100} on={set} /><F s={spec} k="rh_max" l={t("습도 상한")} u="%" on={set} /><F tip="dpt" s={spec} k="dp_target" l={t("목표 정압")} u="Pa" on={set} />
               </fieldset>
             </div>
           </section>
+
+          {pick !== "new" && (
+            <section className="sh-card fr-gap">
+              <div className="fr-tools">
+                <h2>{t("실제 온도에 맞추기")} <small>{t("팬 대수가 한 시간 넘게 그대로였을 때 잰 값을 넣으세요. 추운 때와 더운 때를 섞어 세 번 이상이면 좋습니다")}</small></h2>
+                <button type="button" className="btn-primary" disabled={!!busy} onClick={fit}>{busy === "cal" ? t("계산 중") : t("맞춰 보기")}</button>
+              </div>
+              <div className="sh-scroll">
+                <table className="vt-obs">
+                  <thead><tr><th>{t("시각")}</th><th>{t("바깥 온도")}</th><th>{t("바깥 습도")}</th><th>{t("도는 팬")}</th><th>{t("계사 안 온도")}</th><th>{t("지금 계산")}</th><th>{t("맞춘 뒤")}</th><th /></tr></thead>
+                  <tbody>
+                    {obs.map((x, k) => {
+                      const ed = (f: keyof VentObs, u: string, step = 1) => <td><input type="number" step={step} value={x[f]} aria-label={f} onChange={(e) => { setCal(null); setObs(obs.map((y, j) => (j === k ? { ...y, [f]: Number(e.target.value) } : y))); }} /> {u}</td>;
+                      return <tr key={k}>{ed("hour", t("시"))}{ed("t_out", "℃", 0.5)}{ed("rh_out", "%")}{ed("fans", t("대"), 0.5)}{ed("t_in", "℃", 0.5)}<td>{cal?.rows[k] ? `${cal.rows[k].before}℃` : "–"}</td><td><b>{cal?.rows[k] ? `${cal.rows[k].after}℃` : "–"}</b></td><td>{obs.length > 1 && <button type="button" className="sh-del" aria-label={t("줄 지우기")} onClick={() => { setCal(null); setObs(obs.filter((_, j) => j !== k)); }}>×</button>}</td></tr>;
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <button type="button" className="btn-ghost" disabled={obs.length >= 40} onClick={() => { setCal(null); setObs([...obs, { ...obs[obs.length - 1] }]); }}>{t("잰 값 더하기")}</button>
+              {cal && (
+                <div className="vt-cal">
+                  <p>{t("닭 발열 보정을 {a}%로 두면 평균 오차가 {b}℃에서 {c}℃로 바뀝니다.", { a: cal.heat_adj, b: cal.before, c: cal.after })} {obs.length < 3 && t("잰 값이 적어 우연히 맞았을 수 있습니다.")}</p>
+                  {(cal.edge || cal.after > 2) && <p className="warn">{t("보정만으로는 맞지 않습니다. 계사 치수, 팬 대수와 상태, 입기창 넓이를 먼저 확인하세요.")}</p>}
+                  {!cal.edge && cal.heat_adj !== spec.heat_adj && <button type="button" className="btn-primary" onClick={() => { set("heat_adj", cal.heat_adj); setMsg(t("보정값을 넣었습니다. 저장을 눌러야 남습니다.")); }}>{t("이 보정값 쓰기")}</button>}
+                </div>
+              )}
+            </section>
+          )}
 
           <section className="sh-card fr-gap">
             <div className="fr-tools">
@@ -369,10 +413,12 @@ export default function VentilationPage() {
 
           <details className="sh-card fr-gap vt-how">
             <summary>{t("어떻게 계산하나요?")}</summary>
-            <p>{t("계사를 길이로 {n}칸 나눠 5분마다 열·습기·CO₂가 들고 나는 양을 맞춥니다. 팬 풍량은 제조사의 정압별 풍량표와 입기창 저항이 만나는 점에서 정합니다. 닭이 내는 열과 습기, CO₂는 국제농업공학회(CIGR) 2002년 식을 씁니다.", { n: o.zones })}</p>
-            <p><b>{t("보여 주지 못하는 것")}</b> {t("구석의 소용돌이, 단마다 다른 온도, 바람 부는 방향은 계산하지 않습니다. 같은 칸 안은 온도가 같다고 봅니다.")}</p>
-            <p><b>{t("맞추는 법")}</b> {t("같은 날씨에 실제 계사 온도가 계산보다 높으면 '닭 발열 보정'을 올리거나 '팬 상태'를 낮추세요. 식은 해외 자료라서 우리 계사에 맞추기 전에는 몇 ℃ 차이가 날 수 있습니다.")}</p>
-            <p><b>{t("근거 자료 없이 가정한 값")}</b> {o.assume.map((a) => `${t(a.label)} ${a.value}${a.unit}`).join(", ")}. {t("산란계 현열 비율은 전용 식이 없어 육계 계사 식을 썼습니다.")}</p>
+            <p>{t("계사를 {n}칸(길이 12 × 높이 3 × 벽 쪽과 가운데)으로 나눠, 칸마다 열·습기·CO₂·암모니아가 들고 나는 양을 15분마다 맞춥니다. 바닥 콘크리트와 케이지가 품는 열, 바람과 온도 차로 새는 공기, 지붕에 드는 햇볕도 넣습니다.", { n: o.zones })}</p>
+            <p><b>{t("현장 자료와 견준 결과")}</b> {t("미국의 20만 수 케이지 계사를 27개월 잰 연구(Zhao 외 2015)와 견줬습니다. 바깥 기온 여섯 구간에서 평균 CO₂가 모두 10% 안으로 맞았습니다. 체중과 계사 크기는 논문에 없어 어림했고, 온도 자체와 우리나라 계사는 아직 견주지 못했습니다.")}</p>
+            <p><b>{t("쓴 자료")}</b> {t("닭의 열·습기·CO₂: 국제농업공학회(CIGR) 2002년 산란계 식. 암모니아: Liang 외 2005, Koerkamp 외 1995. 체감온도: Bjerg 외 2018 산란계 계수. 쿨링패드: Franco 외 2010. 찬 공기 낙하: Randall과 Battams 1979. 팬: 제조사 풍량표.")}</p>
+            <p><b>{t("범위는 어떻게 내나요?")}</b> {t("발열, 팬 풍량, 틈새, 공기 섞임 등 11가지 값을 있을 법한 폭 안에서 바꿔 가며 13번 계산하고, 양 끝 10%씩을 뺀 폭입니다. 날씨 예보가 틀리는 것과 치수를 잘못 넣은 것은 들어 있지 않습니다.")}</p>
+            <p><b>{t("보여 주지 못하는 것")}</b> {t("케이지 한 단 한 단의 온도, 구석의 소용돌이, 바람이 부는 방향, 긴 통로에서 생기는 압력 손실은 계산하지 않습니다.")}</p>
+            <p><b>{t("근거 자료 없이 가정한 값")}</b> {o.assume.map((a) => `${t(a.label)} ${a.value}${t(a.unit)}`).join(", ")}</p>
           </details>
         </>
       )}
@@ -383,31 +429,33 @@ export default function VentilationPage() {
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 type T = ReturnType<typeof useT>;
 
-function Range({ label, unit, min, max, step = 1, v, on }: { label: string; unit: string; min: number; max: number; step?: number; v: number; on: (v: number) => void }) {
-  return <label className="vt-range"><span>{label}<b>{v}{unit}</b></span><input type="range" min={min} max={max} step={step} value={v} onChange={(e) => on(Number(e.target.value))} /></label>;
+function Range({ tip, label, unit, min, max, step = 1, v, on }: { tip?: string; label: string; unit: string; min: number; max: number; step?: number; v: number; on: (v: number) => void }) {
+  return <label className="vt-range"><span><span>{label}{tip && <Tip k={tip} />}</span><b>{v}{unit}</b></span><input type="range" min={min} max={max} step={step} value={v} onChange={(e) => on(Number(e.target.value))} /></label>;
 }
 
 /** 숫자 칸: 적는 동안은 그대로 두고, 숫자로 읽히면 바로 계산에 쓴다 */
-function F({ s, k, l, u, step = 1, on }: { s: VentSpec; k: Num; l: string; u: string; step?: number; on: (k: Num, v: number) => void }) {
+function F({ tip, s, k, l, u, step = 1, on }: { tip?: string; s: VentSpec; k: Num; l: string; u: string; step?: number; on: (k: Num, v: number) => void }) {
   const [txt, setTxt] = useState<string | null>(null);
-  return <label>{l}<span><input type="number" inputMode="decimal" step={step} value={txt ?? s[k]} onChange={(e) => { setTxt(e.target.value); const v = Number(e.target.value); if (e.target.value && Number.isFinite(v)) on(k, v); }} onBlur={() => setTxt(null)} /><em>{u}</em></span></label>;
+  return <label><i>{l}{tip && <Tip k={tip} />}</i><span><input type="number" inputMode="decimal" step={step} value={txt ?? s[k]} onChange={(e) => { setTxt(e.target.value); const v = Number(e.target.value); if (e.target.value && Number.isFinite(v)) on(k, v); }} onBlur={() => setTxt(null)} /><em>{u}</em></span></label>;
 }
 
 function Verdict({ t, a, b, spec, fansText, go }: { t: T; a: VentSummary; b: VentSummary; spec: VentSpec; fansText: (n: number) => string; go: (at: string) => void }) {
   const lines: { bad: boolean; text: string; at?: string }[] = [];
   if (a.cold_h >= 1) lines.push({ bad: a.min < 10, text: t("{w}에 {v}℃까지 식습니다. 팬 {n}가 계속 돌기 때문입니다.", { w: when(a.min_at), v: a.min, n: fansText(a.min_fans) }), at: a.min_at });
-  if (a.hot_h >= 1) lines.push({ bad: true, text: t("30℃ 넘는 시간이 {h}시간입니다. 가장 더운 곳은 {v}℃입니다.", { h: a.hot_h, v: a.max }), at: a.max_at });
+  if (a.hot_h >= 1) lines.push({ bad: true, text: t("30℃ 넘는 시간이 {h}시간입니다. 가장 더운 곳은 {v}℃입니다.", { h: a.hot_h, v: a.spot_max }), at: a.max_at });
   if (a.co2_max > spec.co2_max) lines.push({ bad: true, text: t("환기가 모자라 CO₂가 {v}ppm까지 오릅니다.", { v: n0(a.co2_max) }) });
+  if (a.drop_h >= 1) lines.push({ bad: true, text: t("찬 공기가 벽 쪽 닭 위로 떨어지는 시간이 {h}시간입니다. 도는 팬에 견줘 입기창이 너무 열려 있습니다.", { h: a.drop_h }) });
   if (a.dp_max > 50) lines.push({ bad: false, text: t("정압이 {v}Pa까지 올라 팬이 제 풍량을 못 냅니다. 입기창을 더 여세요.", { v: a.dp_max.toFixed(0) }) });
   if (b.hot_h >= 1 && b.max >= 30) lines.push({ bad: false, text: spec.pad_area > 0 ? t("팬을 모두 돌리고 패드를 켜도 {v}℃까지 오릅니다.", { v: b.max }) : t("팬을 모두 돌려도 {v}℃까지 오릅니다. 팬은 바깥보다 시원하게 만들지 못합니다.", { v: b.max }) });
-  const rows: [string, string, string][] = [
-    [t("가장 낮은 온도"), `${a.min}℃`, `${b.min}℃`], [t("가장 높은 온도"), `${a.max}℃`, `${b.max}℃`], [t("온도 출렁임"), `${a.swing}℃`, `${b.swing}℃`],
-    [t("알맞은 시간"), `${Math.round((a.ok_h / a.hours) * 100)}%`, `${Math.round((b.ok_h / b.hours) * 100)}%`], [t("최고 CO₂"), `${n0(a.co2_max)}`, `${n0(b.co2_max)}`], [t("하루 전력"), `${n0(a.kwh_day)}kWh`, `${n0(b.kwh_day)}kWh`],
+  const band = (x: [number, number]) => `${x[0].toFixed(0)}~${x[1].toFixed(0)}℃`;
+  const rows: [string, string, string, string?][] = [
+    [t("가장 낮은 온도"), `${a.min}℃`, `${b.min}℃`], [t("틀릴 수 있는 범위"), band(a.min_band), band(b.min_band), "mean"], [t("가장 높은 온도"), `${a.max}℃`, `${b.max}℃`], [t("온도 출렁임"), `${a.swing}℃`, `${b.swing}℃`], [t("자리별 차이"), `${a.spread}℃`, `${b.spread}℃`, "spot"],
+    [t("알맞은 시간"), `${Math.round((a.ok_h / a.hours) * 100)}%`, `${Math.round((b.ok_h / b.hours) * 100)}%`, "ok"], [t("최고 CO₂"), `${n0(a.co2_max)}`, `${n0(b.co2_max)}`, "co2"], [t("최고 암모니아"), `${a.nh3_max.toFixed(0)}ppm`, `${b.nh3_max.toFixed(0)}ppm`, "nh3"], [t("하루 전력"), `${n0(a.kwh_day)}kWh`, `${n0(b.kwh_day)}kWh`],
   ];
   return (
     <div className="vt-verdict">
       {lines.length ? <ul>{lines.map((l, k) => <li key={k} className={l.bad ? "is-bad" : undefined}>{l.text}{l.at && <button type="button" onClick={() => go(l.at!)}>{t("그때 보기")}</button>}</li>)}</ul> : <p className="is-ok">{t("이 날씨에서는 내 설정으로도 알맞은 온도를 지킵니다.")}</p>}
-      <table><thead><tr><th /><th>{t("내 설정")}</th><th>{t("자동 조절")}</th></tr></thead><tbody>{rows.map((r) => <tr key={r[0]}><th scope="row">{r[0]}</th><td>{r[1]}</td><td>{r[2]}</td></tr>)}</tbody></table>
+      <table><thead><tr><th /><th>{t("내 설정")}</th><th>{t("자동 조절")}</th></tr></thead><tbody>{rows.map((r) => <tr key={r[0]}><th scope="row">{r[0]}{r[3] && <Tip k={r[3]} />}</th><td>{r[1]}</td><td>{r[2]}</td></tr>)}</tbody></table>
     </div>
   );
 }
@@ -420,12 +468,12 @@ function Check({ t, c, spec, pick }: { t: T; c: VentCheck; spec: VentSpec; pick:
       <p className="vt-line">{t("가장 덥던 {a} ({x}~{y}℃), 가장 춥던 {b} ({p}~{q}℃) 기준입니다.", { a: c.hot_day.date.replaceAll("-", "."), x: c.hot_day.t_min, y: c.hot_day.t_max, b: c.cold_day.date.replaceAll("-", "."), p: c.cold_day.t_min, q: c.cold_day.t_max })}</p>
       <div className="sh-scroll">
         <table className="sh-table ol-table vt-sweep">
-          <thead><tr><th>{t("팬 대수")}</th><th>{t("더운 날 최고")}</th><th>{t("30℃ 넘는 시간")}</th><th>{t("최고 풍속")}</th><th>{t("수당 풍량")}</th><th>{t("정압")}</th><th>{t("추운 날 최저")}</th><th /></tr></thead>
+          <thead><tr><th>{t("팬 대수")}</th><th>{t("더운 날 최고")}</th><th>{t("체감 최고")}<Tip k="et" /></th><th>{t("30℃ 넘는 시간")}</th><th>{t("최고 풍속")}</th><th>{t("수당 풍량")}<Tip k="qbird" /></th><th>{t("정압")}</th><th>{t("추운 날 최저")}</th><th /></tr></thead>
           <tbody>
             {c.sweep.map((r) => (
               <tr key={r.fans} className={r.fans === c.now.fans ? "is-now" : undefined}>
                 <th scope="row">{t("{n}대", { n: r.fans })}{r.fans === c.now.fans && <small>{t("지금 설계")}</small>}</th>
-                <td>{r.hot_max}℃</td><td>{t("{h}시간", { h: r.hot_h })}</td><td>{r.v_max.toFixed(1)}m/s</td><td>{r.q_bird}㎥/h</td><td>{r.dp_max.toFixed(0)}Pa</td><td>{r.cold_min}℃</td>
+                <td>{r.hot_max}℃</td><td>{r.hot_et}℃</td><td>{t("{h}시간", { h: r.hot_h })}</td><td>{r.v_max.toFixed(1)}m/s</td><td>{r.q_bird}㎥/h</td><td>{r.dp_max.toFixed(0)}Pa</td><td>{r.cold_min}℃</td>
                 <td>{r.fans !== c.now.fans && <button type="button" className="btn-ghost" onClick={() => pick(r.fans)}>{t("이걸로")}</button>}</td>
               </tr>
             ))}
@@ -433,7 +481,7 @@ function Check({ t, c, spec, pick }: { t: T; c: VentCheck; spec: VentSpec; pick:
         </table>
       </div>
       <ul className="vt-find">
-        {enough && <li>{enough.fans < c.sweep[c.sweep.length - 1].fans ? t("온도만 보면 {n}대에서 거의 다 내려갑니다. 그보다 늘리면 풍속만 빨라집니다.", { n: enough.fans }) : t("팬을 늘릴수록 온도가 계속 내려갑니다. 더 많은 대수도 넣어 보세요.")}</li>}
+        {enough && <li>{enough.fans < c.sweep[c.sweep.length - 1].fans ? t("기온만 보면 {n}대에서 거의 다 내려갑니다. 그보다 늘리면 바람이 빨라져 체감온도가 {a}℃에서 {b}℃로 내려갑니다.", { n: enough.fans, a: enough.hot_et, b: c.sweep[c.sweep.length - 1].hot_et }) : t("팬을 늘릴수록 온도가 계속 내려갑니다. 더 많은 대수도 넣어 보세요.")}</li>}
         {spec.pad_area <= 0 && c.now.hot_max > c.hot_day.t_max - 1 && <li>{t("가장 더운 날은 바깥이 {t}℃라 팬만으로는 그 아래로 못 내립니다. 쿨링패드 넓이를 넣고 다시 점검해 보세요.", { t: c.hot_day.t_max })}</li>}
         {c.now.cold_min < 16 && <li>{t("가장 추운 날은 최소 환기만 해도 {v}℃까지 내려갑니다. 단열을 높이거나 난방이 필요합니다.", { v: c.now.cold_min })}</li>}
         {c.now.kwh_year != null && <li>{t("지난 1년 날씨로 자동 조절하면 팬 전력은 1년에 약 {v}kWh입니다.", { v: n0(c.now.kwh_year) })}</li>}
