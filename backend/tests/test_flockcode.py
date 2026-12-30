@@ -249,3 +249,17 @@ def test_entered_reports_count_before_issue(client):  # noqa: F811
     for who in (boss, farm):
         assert len(his(who)["spread"][0]["dates"]) == 3 and cum(who)[last] == 3
     assert a not in cum(farm) and c.get(f"/api/lab/{a}", headers=farm).status_code == 404  # 이전 성적서 자체는 발행 전까지 안 보인다
+
+
+def test_sero_patterns_group_same_farm(client):  # noqa: F811
+    """성적서 표기가 달라도 같은 농장이면 한 열쇠로 묶인다."""
+    c, ids = client, client.ids
+    boss = H(c, "01011111111")
+    for i, label in enumerate(("들녘 농장", "들녘농장(주)")):
+        r = c.post("/api/lab", headers=boss, json={
+            "farm_id": ids["farm"], "house_id": ids["house"], "farm_label": label, "kind": "serology", "form": "sero_table",
+            "sampled_on": (T - dt.timedelta(days=30 * i)).isoformat(), "sero": [{"antigen": "ib_elisa", "counts": [0, 5]}]})
+        assert r.status_code == 200, r.text
+    xs = c.get("/api/lab/sero/patterns", headers=boss).json()["tests"]
+    assert len(xs) == 2 and {x["who"] for x in xs} == {f"f{ids['farm']}"} and len({x["who_name"] for x in xs}) == 1
+    assert len({x["farm"] for x in xs}) == 2 and all(x["flock"] for x in xs)

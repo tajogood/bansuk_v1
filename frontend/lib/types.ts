@@ -688,6 +688,8 @@ export type FlockHistoryData = { codes: string[]; placed_on: string | null; n: n
 export type TiterSeries = { antigen: string; points: TiterPoint[] };
 /** 혈청 패턴의 검사 하나 (성적서 × 항원, 층·앞뒤 줄을 합친 분포) */
 export type SeroTest = {
+  /** 농장(또는 기관) 열쇠와 대표 이름. farm은 성적서에 적힌 표기 */
+  who: string; who_name: string; flock: string | null;
   sid: number; antigen: string; farm: string; house: string | null; origin: "managed" | "test_only" | "client";
   sampled_on: string | null; age_days: number | null; status: string;
   counts: number[]; n: number; mean: number | null; sd: number | null; cv: number | null; neg: number | null;

@@ -263,6 +263,7 @@ export const HELP: HelpTopic[] = [
         title: l("화면 읽는 법", "Reading the screen"),
         steps: [
           l("위에서 항원을 고릅니다. 숫자는 그 항원의 검사 건수입니다.", "Pick an antigen at the top; the number is how many tests it has."),
+          l("'모든 농장'을 눌러 농장을 고르면 그 농장만 진하게 보이고 같은 계군은 선으로 이어집니다. 띠와 중앙값은 모든 농장 기준이라 높고 낮음을 바로 견줄 수 있습니다.", "Use All farms to pick one farm: its tests stand out and tests of the same flock are joined. The band and median still cover all farms, so you can compare."),
           l("'일령별 평균 역가군': 점 하나가 검사 하나입니다. 선은 4주 구간의 중앙값, 띠는 가운데 50%로 보통 이 범위에 듭니다.", "Mean titre group by age: one dot per test. The line is the 4-week median and the band the middle 50%."),
           l("'분포가 어떻게 바뀌나': 4주 구간마다 역가군별 닭 비율입니다. 진할수록 그 군에 닭이 많습니다.", "How the distribution changes: share of birds per titre group in each 4-week band; darker means more birds."),
           l("'분포 등급': 구간마다 좋음·보통·나쁨 비율입니다. 나쁨이 많은 일령대는 접종이 고르지 않은 시기입니다.", "Distribution grade: Good/Fair/Poor share per age band. Age bands with many Poor tests are where vaccination is uneven."),

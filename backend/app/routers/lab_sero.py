@@ -122,8 +122,12 @@ def patterns(
             layers.append({"layer": lb, "mean": ls["mean"], "n": ls["n"]})
         f = farms.get(s.farm_id) if s.farm_id else None
         origin = "client" if s.client_id else ("test_only" if f is not None and f.contract_type == "test_only" else "managed")
+        label = s.farm_label or (f.name if f else clients.get(s.client_id, ""))
+        # 농장으로 거를 때 쓰는 열쇠: 성적서마다 표기가 달라도 같은 농장이면 하나로 묶는다
+        who = f"f{f.id}" if f else f"c{s.client_id}" if s.client_id else "n" + "".join(label.split())
         tests.append({
-            "sid": sid, "antigen": ag, "farm": s.farm_label or (f.name if f else clients.get(s.client_id, "")),
+            "who": who, "who_name": (f.name if f else clients.get(s.client_id)) or label, "flock": s.flock_code,
+            "sid": sid, "antigen": ag, "farm": label,
             "house": s.house_label or houses.get(s.house_id), "origin": origin,
             "sampled_on": s.sampled_on.isoformat() if s.sampled_on else None, "age_days": s.age_days, "status": s.status,
             "counts": counts, **st, "grade": _grade_of(s, ag, counts, base), "front": fb.get("front"), "back": fb.get("back"), "layers": layers,
