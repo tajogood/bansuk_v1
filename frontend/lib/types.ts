@@ -683,7 +683,7 @@ export type SpreadAntigen = { antigen: string; dates: SpreadDate[]; notes: { lev
   reach?: { diag: boolean; near_on: string; near_age: number | null; far_on: string | null; far_age: number | null; days: number | null } | null };
 export type LabTestLine = { key: string; kind: LabKind; target: string; points: { submission_id: number; report_no: string | null; sampled_on: string | null; age_days: number | null; n: number; positive: number; suspect: number; ct: number | null }[] };
 /** 한 계군의 누적 검사 */
-export type FlockHistoryData = { codes: string[]; placed_on: string | null; n: number; wrong_date: number; held: number; series: TiterSeries[]; spread: SpreadAntigen[]; tests: LabTestLine[] };
+export type FlockHistoryData = { codes: string[]; placed_on: string | null; n: number; wrong_date: number; held: number; waiting: number; series: TiterSeries[]; spread: SpreadAntigen[]; tests: LabTestLine[] };
 export type TiterSeries = { antigen: string; points: TiterPoint[] };
 /** 혈청 패턴의 검사 하나 (성적서 × 항원, 층·앞뒤 줄을 합친 분포) */
 export type SeroTest = {

@@ -576,7 +576,7 @@ def history(farm_id: int, code: str = Query(min_length=1, max_length=400), kind:
             report_id: int | None = None,
             user: User = Depends(current_user), db: Session = Depends(get_db)):
     """한 계군의 누적 검사: 항원별 역가군 추이와 계사 단면(앞·뒤 × 층), 그 밖의 검사는 같은 검사끼리 양성·음성 흐름.
-    report_id: 그 성적서에 실어 내보낼 누적 (채취일까지, 발행한 검사만)."""
+    report_id: 그 성적서에 실어 내보낼 누적 (채취일까지, 발행했거나 입력을 마친 검사)."""
     require_farm(db, user, farm_id)
     rep = db.get(LabSubmission, report_id) if report_id else None
     if report_id and (rep is None or rep.farm_id != farm_id or (rep.status != "issued" and not _is_staff(user))):
@@ -647,6 +647,7 @@ def issue(sid: int, user: User = Depends(current_user), db: Session = Depends(ge
     if not _has_rows(db, s):
         raise HTTPException(400, "결과를 한 줄 이상 입력해 주세요")
     labno.give(db, s)  # 번호 없이 가져온 성적서는 발행할 때 붙인다
+    lab_history.freeze(db, s)  # 누적에 실은 발행 전 검사를 고정
     s.status = "issued"
     s.issued_on = s.issued_on or dt.date.today()
     sero_grade.freeze(db, s)  # 혈청 분포 등급은 발행 시점 기준으로 고정
@@ -689,6 +690,7 @@ def opinion_guide(sid: int, user: User = Depends(current_user), db: Session = De
 def unissue(sid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     _need_staff(user)
     s = _get(db, user, sid)
+    s.history_with = None
     s.status = "ready"
     s.sero_snapshot = None
     audit(db, user.id, "lab_unissued", target_farm_id=s.farm_id, detail={"lab_id": s.id})

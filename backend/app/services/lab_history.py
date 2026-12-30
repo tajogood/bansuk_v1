@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from ..lab_catalog import ANTIGENS
@@ -17,9 +18,27 @@ from . import flockcode
 from .sero_spread import spread
 
 
-def _subs(db: Session, farm_id: int, staff: bool):
+def _subs(db: Session, farm_id: int, staff: bool, extra: list | None = None):
     q = db.query(LabSubmission).filter(LabSubmission.farm_id == farm_id, LabSubmission.status != "requested")
-    return q if staff else q.filter(LabSubmission.status == "issued")
+    return q if staff else q.filter(or_(LabSubmission.status == "issued", LabSubmission.id.in_(extra or [])))
+
+
+def _carried(rep_status: str, rep_with: list | None, sid: int, status: str) -> bool:
+    """이전 검사(sid)를 성적서의 누적에 싣는지. 발행한 검사는 늘 싣는다.
+
+    발행 전이라도 입력을 마친 검사는 실어 발행하는 사람이 보고 내보낸다. 그때 실은 것을 history_with에 고정하므로
+    이미 나간 발행본에 나중에 입력한 검사가 끼어들지 않는다. 입력 중인 검사는 싣지 않는다."""
+    return status == "issued" or (status == "ready" and (rep_status != "issued" or sid in (rep_with or [])))
+
+
+def freeze(db: Session, s: LabSubmission) -> None:
+    """발행 직전에 부른다: 지금 누적에 실려 있는 발행 전 검사를 고정한다."""
+    ids: set[int] = set()
+    if s.farm_id:
+        for code in flockcode.split(s.flock_code):
+            h = history(db, s.farm_id, code, True, kind=s.kind, target=s.target, report=s)
+            ids |= {p["submission_id"] for x in h["series"] + h["tests"] for p in x["points"]}
+    s.history_with = sorted(i for (i,) in db.query(LabSubmission.id).filter(LabSubmission.id.in_(ids - {s.id}), LabSubmission.status == "ready")) or None
 
 
 def flocks(db: Session, farm_id: int, staff: bool) -> list[dict]:
@@ -62,8 +81,7 @@ def _placed_of(code: str) -> dt.date | None:
 
 def history(db: Session, farm_id: int, code: str, staff: bool, kind: str | None = None, target: str | None = None, en: bool = False,
             report: LabSubmission | None = None) -> dict:
-    """report: 성적서에 넣어 내보낼 누적. 그 성적서의 채취일까지만, 이미 발행한 검사(와 그 성적서)만 넣는다
-    (나중 검사로 발행본이 바뀌거나, 발행 전 결과가 농장에 나가지 않게)."""
+    """report: 성적서에 넣어 내보낼 누적. 그 성적서의 채취일까지, _carried에 맞는 검사만 넣는다."""
     # 농장은 farm_id로 정해지므로 앞 약칭은 실제 것으로 바꿔 찾는다 (이름을 가린 시연 계정은 가린 약칭을 보낸다)
     farm = db.get(Farm, farm_id)
     want = {f"{farm.code}-{c.split('-', 1)[1]}" if "-" in c else c for c in flockcode.split(code)}
@@ -74,9 +92,9 @@ def history(db: Session, farm_id: int, code: str, staff: bool, kind: str | None 
         chain += [c for c in flockcode.codes_of(db, fid) if c not in chain]
     codes = want | set(chain)
     placed = min((p for p in map(_placed_of, codes) if p), default=None)
-    rows, wrong_date, held = [], 0, 0
+    rows, wrong_date, held, waiting = [], 0, 0, 0
     until = (report.sampled_on or report.requested_on) if report else None
-    for s in _subs(db, farm_id, staff):
+    for s in _subs(db, farm_id, staff, report.history_with if report else None):
         mine = set(flockcode.split(s.flock_code)) & codes
         if not mine and s.flock_id not in fids:
             continue
@@ -84,12 +102,13 @@ def history(db: Session, farm_id: int, code: str, staff: bool, kind: str | None 
             day = s.sampled_on or s.requested_on
             if until and (day is None or day > until):
                 continue
-            if s.status != "issued":
+            if not _carried(report.status, report.history_with, s.id, s.status):
                 held += 1
                 continue
         if placed and s.sampled_on and s.sampled_on < placed - dt.timedelta(days=1):
             wrong_date += 1  # 입추 전 날짜: 채취일을 잘못 적은 성적서 (추이에 넣으면 흐름이 틀어진다)
             continue
+        waiting += bool(report) and s.id != report.id and s.status != "issued"
         rows.append((s, mine))
     rows.sort(key=lambda x: ((x[0].sampled_on or x[0].requested_on or dt.date.min), x[0].id))
 
@@ -141,7 +160,7 @@ def history(db: Session, farm_id: int, code: str, staff: bool, kind: str | None 
     if kind and kind != "serology":  # 성적서에서 볼 때는 같은 검사만
         probe = LabSubmission(kind=kind, target=target)
         tout = [t for t in tout if t["key"] == test_key(probe)]
-    return {"codes": chain or sorted(want), "placed_on": placed.isoformat() if placed else None, "n": len(rows), "wrong_date": wrong_date, "held": held,
+    return {"codes": chain or sorted(want), "placed_on": placed.isoformat() if placed else None, "n": len(rows), "wrong_date": wrong_date, "held": held, "waiting": waiting,
             "series": sout, "spread": spread(sout, en, every=True), "tests": tout}
 
 
@@ -158,7 +177,7 @@ def counts(db: Session, farm_ids) -> dict[int, dict]:
     antigens: dict[int, set[str]] = {}
     for sid, a in db.query(SeroResult.submission_id, SeroResult.antigen).join(S, S.id == SeroResult.submission_id).filter(S.farm_id.in_(ids)).distinct():
         antigens.setdefault(sid, set()).add(a)
-    # (농장, 계군, 검사) → [(날짜, 성적서, 발행했는지)]
+    # (농장, 계군, 검사) → [(날짜, 성적서, 상태, 발행할 때 함께 실은 것)]
     lines: dict[tuple, list[tuple]] = {}
     for s in db.query(S).filter(S.farm_id.in_(ids), S.status != "requested"):
         day = s.sampled_on or s.requested_on
@@ -172,18 +191,18 @@ def counts(db: Session, farm_ids) -> dict[int, dict]:
                 continue
             who = ("f", fid) if fid else ("c", c)
             for t in tests:
-                lines.setdefault((s.farm_id, who, t), []).append((day, s.id, s.status == "issued"))
+                lines.setdefault((s.farm_id, who, t), []).append((day, s.id, s.status, s.history_with))
     out: dict[int, dict] = {}
     last: dict[tuple, tuple] = {}
     for (farm, who, t), xs in lines.items():
-        for day, sid, _ in xs:
-            n = len({d for d, i, ok in xs if d <= day and (ok or i == sid)})
+        for day, sid, st, held_with in xs:
+            n = len({d for d, i, other, _ in xs if d <= day and (i == sid or _carried(st, held_with, i, other))})
             x = out.setdefault(sid, {"n": 0, "latest": False})
             x["n"] = max(x["n"], n)
         if len({d for d, *_ in xs}) > 1:
             # 최신은 계군 하나에 한 장: 혈청은 항원이 달라도 한 묶음으로
             k = (farm, who, "sero" if "|" not in t else t)
-            top = max((d, i) for d, i, _ in xs)
+            top = max((d, i) for d, i, *_ in xs)
             last[k] = max(last.get(k, top), top)
     for _, sid in last.values():
         out[sid]["latest"] = True

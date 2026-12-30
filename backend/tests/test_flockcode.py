@@ -216,3 +216,36 @@ def test_cumulative_tag_and_filter(client):  # noqa: F811
     n = c.get("/api/lab/history", headers=boss, params={"farm_id": ids["farm"], "code": c.get("/api/lab", headers=boss).json()["items"][0]["flock_code"],
                                                        "report_id": got[2]}).json()
     assert max(len(a["dates"]) for a in n["spread"]) == items[got[2]]  # 성적서에 실리는 누적과 같은 횟수
+
+
+def test_entered_reports_count_before_issue(client):  # noqa: F811
+    """발행 전이라도 입력을 마친 검사는 누적에 들어가고, 발행본의 누적은 발행할 때 고정된다."""
+    from app.models import LabSubmission as L
+
+    c, ids = client, client.ids
+    boss, farm = H(c, "01011111111"), H(c, "01000000000")
+
+    def add(ago, status):
+        d = c.post("/api/lab", headers=boss, json={
+            "farm_id": ids["farm"], "house_id": ids["house"], "kind": "serology", "form": "sero_table",
+            "sampled_on": (T - dt.timedelta(days=ago)).isoformat(), "sero": [{"antigen": "ib_elisa", "counts": [0, 5]}]}).json()
+        db = SessionLocal()
+        db.get(L, d["id"]).status = status
+        db.commit()
+        db.close()
+        return d["id"], d["flock_code"]
+
+    a, code = add(60, "ready")
+    b, _ = add(30, "ready")
+    typing, _ = add(20, "draft")
+    last, _ = add(0, "draft")
+    cum = lambda h=boss: {x["id"]: x["cum"] for x in c.get("/api/lab", headers=h).json()["items"]}  # noqa: E731
+    his = lambda h=boss: c.get("/api/lab/history", headers=h, params={"farm_id": ids["farm"], "code": code, "report_id": last}).json()  # noqa: E731
+    assert (cum()[a], cum()[b], cum()[last]) == (1, 2, 3)
+    h = his()
+    assert len(h["spread"][0]["dates"]) == 3 and h["waiting"] == 2 and h["held"] == 1
+    c.post(f"/api/lab/{last}/issue", headers=boss)
+    late, _ = add(40, "ready")  # 발행한 뒤 입력을 마친 이전 검사
+    for who in (boss, farm):
+        assert len(his(who)["spread"][0]["dates"]) == 3 and cum(who)[last] == 3
+    assert a not in cum(farm) and c.get(f"/api/lab/{a}", headers=farm).status_code == 404  # 이전 성적서 자체는 발행 전까지 안 보인다

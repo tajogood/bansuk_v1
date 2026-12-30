@@ -182,7 +182,7 @@ function Key({ fb }: { fb: boolean }) {
 
 export default function FlockHistory({ token, farmId, code, kind, target, highlight, antigens, reportId }: {
   token: string; farmId: number; code: string; kind?: string; target?: string | null; highlight?: string | null; antigens?: string[];
-  /** 성적서 안에 싣는 누적: 그 채취일까지 발행한 검사만, 두 번 이상 채혈한 항원만. 없으면 아무것도 그리지 않는다 */
+  /** 성적서 안에 싣는 누적: 그 채취일까지 발행했거나 입력을 마친 검사만, 두 번 이상 채혈한 항원만. 없으면 아무것도 그리지 않는다 */
   reportId?: number;
 }) {
   const t = useT();
@@ -210,7 +210,7 @@ export default function FlockHistory({ token, farmId, code, kind, target, highli
   if (reportId) {
     // 받는 사람도 그대로 보는 자리: 자동 문구·버튼·안내는 화면에만 두고 파일에는 넣지 않는다
     if (!d) return <p className="cs-muted lr-noprint" data-loading={err ? undefined : ""}>{err ?? t("누적 검사를 불러오는 중")}</p>;
-    if (!spread.length && !tests.length) return d.held ? <p className="cs-muted lb-note lr-noprint">{t("아직 발행하지 않은 이전 검사 {n}건은 누적에 넣지 않았습니다.", { n: d.held })}</p> : null;
+    if (!spread.length && !tests.length) return d.held ? <p className="cs-muted lb-note lr-noprint">{t("이전 검사 {n}건은 입력 중이거나 발행 전이라 누적에 넣지 않았습니다.", { n: d.held })}</p> : null;
     return (
       <div className="fh is-report">
         <div className="fh-rhead">
@@ -220,7 +220,8 @@ export default function FlockHistory({ token, farmId, code, kind, target, highli
         {spread.length > 0 && <Key fb={fb} />}
         {spread.map((a) => <AntigenTrack key={a.antigen} a={a} points={d.series.find((x) => x.antigen === a.antigen)?.points ?? []} highlight={highlight} />)}
         {tests.map((x) => <TestTrack key={x.key} x={x} highlight={highlight} />)}
-        {d.held > 0 && <p className="cs-muted lb-note lr-noprint">{t("아직 발행하지 않은 이전 검사 {n}건은 누적에 넣지 않았습니다.", { n: d.held })}</p>}
+        {d.waiting > 0 && <p className="cs-muted lb-note lr-noprint">{t("이전 검사 중 {n}건은 아직 발행 전입니다. 이 성적서를 발행하면 누적으로 함께 전달됩니다.", { n: d.waiting })}</p>}
+        {d.held > 0 && <p className="cs-muted lb-note lr-noprint">{t("이전 검사 {n}건은 입력 중이거나 발행 전이라 누적에 넣지 않았습니다.", { n: d.held })}</p>}
       </div>
     );
   }

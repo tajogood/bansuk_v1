@@ -43,6 +43,11 @@ async def lifespan(_: FastAPI):
         fill_serology(db)  # 번호 없이 가져온 혈청 성적서
         for row in serology_state(db):
             print("혈청 접수번호", row, flush=True)
+        from .models import LabSubmission
+        from .services.lab_history import counts
+
+        cum = [c["n"] for c in counts(db, [i for (i,) in db.query(LabSubmission.farm_id).distinct()]).values()]
+        print(f"누적 검사 성적서 2회 이상 {sum(n >= 2 for n in cum)}장, 3회 이상 {sum(n >= 3 for n in cum)}장", flush=True)
         from .services.input_fit import fit_all
 
         fit_all(db)  # 일보를 올렸는데 아직 입력 화면을 맞추지 않은 농장 (한 번만)

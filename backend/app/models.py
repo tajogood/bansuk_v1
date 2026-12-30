@@ -909,6 +909,8 @@ class LabSubmission(Base):
     house_label: Mapped[str | None] = mapped_column(String(120))  # 성적서에 적힌 계사명 그대로 (예: 3동-1호차(봉산부화장))
     # 발행할 때 고정한 혈청 분포 등급·줄 색 기준 (나중에 비교 기준이 바뀌어도 발행본은 그대로)
     sero_snapshot: Mapped[dict | None] = mapped_column(JSON)
+    # 발행할 때 누적에 함께 실은 발행 전(입력 완료) 검사 id. 나중에 입력된 검사가 발행본에 끼어들지 않게 고정한다
+    history_with: Mapped[list | None] = mapped_column(JSON)
     elisa: Mapped[dict | None] = mapped_column(JSON)  # ELISA 기준: {"cutoff_sp": 0.5, "cutoff_titer": 1076, "op": ">", "ranges": [[g, lo, hi], …]}
     file_key: Mapped[str | None] = mapped_column(String(200))  # 올린 원본 엑셀 저장 위치
     file_name: Mapped[str | None] = mapped_column(String(200))
