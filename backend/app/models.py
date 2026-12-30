@@ -1620,5 +1620,6 @@ class VentDesign(Base):
     name: Mapped[str] = mapped_column(String(80))
     spec: Mapped[dict] = mapped_column(JSON)
     control: Mapped[dict] = mapped_column(JSON, default=dict)  # 지금 농장이 쓰는 고정 제어값
+    quote: Mapped[dict | None] = mapped_column(JSON)  # 팬 추천에 쓴 가격·전기요금·기준
     created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())

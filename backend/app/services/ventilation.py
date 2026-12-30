@@ -576,6 +576,11 @@ def check_design(spec: dict, hot: list[dict], cold: list[dict], year: list[dict]
         full = solve_flow(x, x["fans"], 1.0, None, tunnel(x, 99))
         rows.append({"fans": x["fans"], "hot_max": a["max"], "hot_et": a["et_max"], "hot_h": a["hot_h"], "v_max": a["v_max"], "dp_max": max(a["dp_max"], b["dp_max"]), "cold_min": b["min"], "cold_h": b["cold_h"],
                      "cold_co2": b["co2_max"], "cold_nh3": b["nh3_max"], "q_max": round(full["q"] * 3600), "q_bird": round(full["q"] * 3600 / x["birds"], 1), "kwh_year": _year_kwh(x, year) if x["fans"] == n else None})
+    # 여러 층이면 지붕이 있는 맨 위층이 가장 덥고 춥다: 온도는 맨 위층, 전력은 모든 층을 더한다
+    if int(spec.get("floors", 1)) > 1:
+        for x in rows:
+            if x["kwh_year"] is not None:
+                x["kwh_year"] += (int(spec["floors"]) - 1) * _year_kwh({**spec, "u_roof": 0.0}, year)
     return {"now": next(x for x in rows if x["fans"] == n), "sweep": rows if sweep else []}
 
 

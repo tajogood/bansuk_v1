@@ -216,3 +216,70 @@ def test_designs_and_scope(client):
     assert client.get(client.base, headers=_h(client, "01000000001")).status_code == 403
     assert client.get(client.base, headers=_h(client, "01000000005")).status_code == 403
     assert client.delete(f"{client.base}/designs/{r['id']}", headers=h).json()["designs"] == []
+
+
+# ---------------------------------------------------------------- 팬 추천·층수
+
+from app.services import fan_choice as FC  # noqa: E402
+
+YEAR = [{"date": f"2026-{1 + i // 31 % 12:02d}-01", "t_min": 10 - 14 * V.math.cos(i / 365 * 2 * V.math.pi), "t_max": 20 - 14 * V.math.cos(i / 365 * 2 * V.math.pi), "dew": 3 - 12 * V.math.cos(i / 365 * 2 * V.math.pi), "sun": 0}
+        for i in range(365)]
+HOT = {"date": "2026-08-01", "t_min": 26.0, "t_max": 36.0, "dew": 24.0}
+Q = {"per_bird": 6, "spare": False, "years": 10, "kwh_won": 80, "base_won": 1150, "install": 0}
+
+
+def _fans(**price):
+    return [{**f, "price": price.get(f["id"])} for f in V.FANS]
+
+
+def test_choice_meets_need_with_fewest_fans():
+    r = FC.recommend(EXAMPLE, _fans(**{f["id"]: 1e6 for f in V.FANS}), HOT, YEAR, Q)
+    assert r["best"] == r["rows"][0]["id"] and all(a["total"] <= b["total"] for a, b in zip(r["rows"], r["rows"][1:], strict=False))
+    for x in r["rows"]:
+        f = next(v for v in V.FANS if v["id"] == x["id"])
+        one = 0.9 * V.fan_flow(f["curve"], r["dp"]) * 3600
+        assert x["min_fans"] * one >= r["need_q"] * 0.999 > (x["min_fans"] - 1) * one
+        assert x["total"] == pytest.approx(x["fans"] * 1e6 + x["power"] * 10, abs=20)
+    s = FC.recommend(EXAMPLE, _fans(), HOT, YEAR, {**Q, "spare": True})
+    assert {x["id"]: x["min_fans"] for x in s["rows"]} == {x["id"]: x["min_fans"] + 1 for x in r["rows"]}
+
+
+def test_break_even_price():
+    """가격을 모르는 팬: 알려 준 값을 넣으면 1등과 비용이 같아진다."""
+    p = {"munters-em50n-15": 1.2e6}
+    r = FC.recommend(EXAMPLE, _fans(**p), HOT, YEAR, Q)
+    assert r["best"] == "munters-em50n-15" and [x["id"] for x in r["rows"] if x["total"] is not None] == ["munters-em50n-15"]
+    o = next(x for x in r["rows"] if x["id"] == "bd-vc130-3-15")
+    r2 = FC.recommend(EXAMPLE, _fans(**p, **{o["id"]: o["break_even"]}), HOT, YEAR, Q)
+    t = {x["id"]: x["total"] for x in r2["rows"]}
+    assert t["bd-vc130-3-15"] == pytest.approx(t["munters-em50n-15"], rel=0.002)
+
+
+def test_variable_speed_saves_power():
+    f = next(x for x in V.FANS if x["vfd"])
+    q = 5 * 0.9 * V.fan_flow(f["curve"], 20)
+    assert FC.watts_for(EXAMPLE, f, 20, q, 20) < FC.watts_for(EXAMPLE, {**f, "vfd": False}, 20, q, 20) * 0.8
+
+
+def test_floors_scale_cost_and_roof_matters_only_on_top():
+    one, three = (FC.recommend({**EXAMPLE, "floors": n}, _fans(**{"munters-em50n-15": 1e6}), HOT, YEAR, Q)["rows"][0] for n in (1, 3))
+    assert three["fans"] == one["fans"] and three["buy"] == 3 * one["buy"] and three["kwh"] == pytest.approx(3 * one["kwh"], rel=0.05)
+    cold = _flat(-10, hours=49)
+    top, low = V.simulate({**EXAMPLE, "u_roof": 1.5}, cold, None)["summary"], V.simulate(FC.lower({**EXAMPLE, "u_roof": 1.5}), cold, None)["summary"]
+    assert low["min"] > top["min"] + 1
+
+
+def test_choose_api(client):
+    h = _h(client)
+    o = client.get(client.base, headers=h).json()
+    q = {**o["quote"], "prices": {"munters-em50n-15": o["ref_price"]["munters-em50n-15"]["won"]}, "mine": [{"id": "my-1", "name": "국산 50인치", "curve": [[0, 44000], [25, 37000], [50, 30000]], "watts": 1100}]}
+    r = client.post(client.base + "/choose-fan", json={"spec": {**o["example"], "floors": 2}, "quote": q}, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["best"] == "munters-em50n-15" and any(x["id"] == "my-1" and x["break_even"] > 0 for x in r.json()["rows"])
+    bad = {**q, "mine": [{**q["mine"][0], "curve": [[0, 100], [25, 200]]}]}
+    assert client.post(client.base + "/choose-fan", json={"spec": o["example"], "quote": bad}, headers=h).status_code == 422
+    for fl in ("top", "low"):
+        s = client.post(client.base + "/simulate", json={"spec": {**o["example"], "floors": 3, "u_roof": 1.5}, "control": CTRL, "weather": {"kind": "cold"}, "floor": fl}, headers=h).json()
+        assert s["other"]["mine"]["min"] != s["mine"]["summary"]["min"]
+    d = client.post(client.base + "/designs", json={"name": "3층", "spec": {**o["example"], "floors": 3}, "control": CTRL, "quote": q}, headers=h).json()["designs"][0]
+    assert d["spec"]["floors"] == 3 and d["quote"]["mine"][0]["name"] == "국산 50인치"

@@ -10,14 +10,14 @@ import { cellsOf, colorOf, type Metric } from "./color";
 
 const DOTS = 1400;
 export type Look = { view: "flow" | "heat"; metric: Metric; layer: 0 | 1 | 2; range: [number, number] | null };
-type Props = { spec: VentSpec; step: VentStep; fanMm: number; look: Look; onFail: () => void; label: string };
+type Props = { floor: "top" | "low"; spec: VentSpec; step: VentStep; fanMm: number; look: Look; onFail: () => void; label: string };
 
-export default function Barn3D({ spec, step, fanMm, look, onFail, label }: Props) {
+export default function Barn3D({ floor, spec, step, fanMm, look, onFail, label }: Props) {
   const chip = useRef<HTMLSpanElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const live = useRef({ step, spec, look });
   live.current = { step, spec, look };
-  const shape = [spec.length, spec.width, spec.height, spec.tiers, spec.housing, spec.fans, spec.pad_area > 0, spec.inlet, fanMm].join("|");
+  const shape = [spec.length, spec.width, spec.height, spec.tiers, spec.housing, spec.fans, spec.pad_area > 0, spec.inlet, fanMm, spec.floors, floor].join("|");
 
   useEffect(() => {
     const el = box.current;
@@ -31,17 +31,19 @@ export default function Barn3D({ spec, step, fanMm, look, onFail, label }: Props
     }
     const sp = live.current.spec;
     const { length: L, width: W, height: H } = sp;
+    // 보는 층을 바닥(0)에 두고 다른 층은 위아래로 틀만 그린다
+    const below = floor === "top" ? sp.floors - 1 : 0, above = sp.floors - 1 - below, low = -below * H, top = H * (1 + above);
     gl.setPixelRatio(Math.min(2, window.devicePixelRatio));
     el.appendChild(gl.domElement);
     const scene = new THREE.Scene();
     const cam = new THREE.PerspectiveCamera(50, 2, 1, 2000);
     const ctl = new OrbitControls(cam, gl.domElement);
     // 팬이 있는 끝 벽을 비스듬히 마주 보고, 계사 전체가 들어올 때까지 물러난다
-    const look = new THREE.Vector3(L * 0.2, H * 0.35, 0);
+    const look = new THREE.Vector3(L * 0.2, sp.floors > 1 ? (low + top) / 2 : H * 0.35, 0);
     ctl.target.copy(look);
     ctl.enableDamping = true;
     ctl.enablePan = false;
-    ctl.maxPolarAngle = Math.PI / 2 - 0.04;
+    ctl.maxPolarAngle = Math.PI / 2 - 0.04; // 바닥 밑으로는 못 내려간다
     ctl.minDistance = W;
     ctl.maxDistance = L * 3.2;
     // 휴대폰에서 화면을 내리다 그림에 걸리지 않게: 한 손가락은 스크롤, 두 손가락이 돌리기·확대
@@ -57,7 +59,7 @@ export default function Barn3D({ spec, step, fanMm, look, onFail, label }: Props
 
     // 바닥·벽 틀·지붕선 (앞쪽 벽과 지붕은 비쳐 보이게)
     const slab = keep(new THREE.MeshStandardMaterial({ color: 0xb9c2bc, roughness: 1 }));
-    mesh(new THREE.BoxGeometry(L + 3, 0.3, W + 3), slab, 0, -0.16, 0);
+    mesh(new THREE.BoxGeometry(L + 3, 0.3, W + 3), slab, 0, low - 0.16, 0);
     const wall = keep(new THREE.MeshStandardMaterial({ color: 0xdfe6e1, roughness: 0.9, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }));
     mesh(new THREE.BoxGeometry(L, H, 0.15), wall, 0, H / 2, -W / 2);
     const rise = W * 0.14;
@@ -65,14 +67,22 @@ export default function Barn3D({ spec, step, fanMm, look, onFail, label }: Props
     const pts: number[] = [];
     const seg = (a: number[], b: number[]) => pts.push(...a, ...b);
     for (const x of [-L / 2, L / 2]) {
-      seg([x, 0, -W / 2], [x, H, -W / 2]); seg([x, 0, W / 2], [x, H, W / 2]); seg([x, H, -W / 2], [x, H + rise, 0]); seg([x, H + rise, 0], [x, H, W / 2]); seg([x, 0, -W / 2], [x, 0, W / 2]);
+      seg([x, low, -W / 2], [x, top, -W / 2]); seg([x, low, W / 2], [x, top, W / 2]); seg([x, top, -W / 2], [x, top + rise, 0]); seg([x, top + rise, 0], [x, top, W / 2]);
+      for (let y = low; y < top + 0.1; y += H) if (y < top - 0.1 || above) seg([x, y, -W / 2], [x, y, W / 2]);
     }
-    for (const [y, z] of [[0, W / 2], [H, W / 2], [H, -W / 2], [H + rise, 0]]) seg([-L / 2, y, z], [L / 2, y, z]);
+    const eaves: number[][] = [[top + rise, 0]];
+    for (let y = low; y < top + 0.1; y += H) eaves.push([y, W / 2], [y, -W / 2]);
+    for (const [y, z] of eaves) seg([-L / 2, y, z], [L / 2, y, z]);
     const lg = keep(new THREE.BufferGeometry());
     lg.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
     scene.add(new THREE.LineSegments(lg, line));
     const roof = keep(new THREE.MeshStandardMaterial({ color: 0xcdd8d1, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }));
-    for (const s of [-1, 1]) { const r = mesh(new THREE.PlaneGeometry(L, Math.hypot(W / 2, rise)), roof, 0, H + rise / 2, (s * W) / 4); r.rotation.x = -Math.PI / 2 + s * Math.atan2(rise, W / 2); }
+    for (const s of [-1, 1]) { const r = mesh(new THREE.PlaneGeometry(L, Math.hypot(W / 2, rise)), roof, 0, top + rise / 2, (s * W) / 4); r.rotation.x = -Math.PI / 2 + s * Math.atan2(rise, W / 2); }
+
+    if (sp.floors > 1) for (let f = -below; f <= above; f++) {
+      if (f === 0) { if (below) { const d = mesh(new THREE.PlaneGeometry(L, W), slab, 0, -0.02, 0); d.rotation.x = -Math.PI / 2; } continue; }
+      mesh(new THREE.BoxGeometry(L, H * 0.98, W), roof, 0, H * (f + 0.5), 0);
+    }
 
     // 케이지 줄 (또는 바닥의 닭 무리): 길이로 온도 칸 수만큼 나눠 색을 준다
     const nz = live.current.step.zones.length;
@@ -122,7 +132,7 @@ export default function Barn3D({ spec, step, fanMm, look, onFail, label }: Props
 
     // 팬: 끝 벽을 채우고 남으면 뒤쪽 옆벽으로
     const D = fanMm / 1000, gap = D * 1.12;
-    const cols = Math.max(1, Math.floor((W - 0.6) / gap)), levels = Math.max(1, Math.floor((H + rise * 0.3) / gap));
+    const cols = Math.max(1, Math.floor((W - 0.6) / gap)), levels = Math.max(1, Math.floor((above ? H : H + rise * 0.3) / gap));
     const spots: { x: number; y: number; z: number; ry: number }[] = [];
     for (let y = 0; y < levels; y++) for (let c = 0; c < cols; c++) spots.push({ x: L / 2, y: gap * (y + 0.55), z: (c - (cols - 1) / 2) * gap, ry: Math.PI / 2 });
     const mid = (s: { z: number; y: number }) => Math.abs(s.z) + s.y * 0.9;
@@ -144,6 +154,8 @@ export default function Barn3D({ spec, step, fanMm, look, onFail, label }: Props
       scene.add(g);
       return hub;
     });
+
+    for (let f = -below; f <= above; f++) if (f) for (const s of spots.slice(0, sp.fans)) { const o = new THREE.Mesh(ring, frame); o.position.set(s.x, s.y + f * H, s.z); o.rotation.y = s.ry; scene.add(o); }
 
     // 앞쪽 입기구(쿨링패드)와 측벽 입기창
     const endIn = keep(new THREE.MeshStandardMaterial({ color: sp.pad_area > 0 ? 0x4b86b4 : 0x6d7f76, transparent: true, opacity: 0.8, side: THREE.DoubleSide }));
@@ -188,7 +200,7 @@ export default function Barn3D({ spec, step, fanMm, look, onFail, label }: Props
         cam.lookAt(look);
         cam.updateMatrixWorld();
         let ok = true;
-        for (const x of [-L / 2, L / 2]) for (const y of [0, H * 1.35]) for (const z of [-W / 2, W / 2]) { v.set(x, y, z).project(cam); ok &&= Math.abs(v.x) < 0.94 && Math.abs(v.y) < 0.86; }
+        for (const x of [-L / 2, L / 2]) for (const y of [low, top + H * 0.35]) for (const z of [-W / 2, W / 2]) { v.set(x, y, z).project(cam); ok &&= Math.abs(v.x) < 0.94 && Math.abs(v.y) < 0.86; }
         if (ok) break;
       }
     };

@@ -5,11 +5,12 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import NeedLogin from "@/components/NeedLogin";
+import FanChoice from "@/components/vent/FanChoice";
 import Tip from "@/components/vent/Tip";
 import TimeChart from "@/components/vent/TimeChart";
 import type { Look } from "@/components/vent/Barn3D";
 import { cellsOf, colorOf, css, FULL, legendCss, spanOf, tempCss, type Metric } from "@/components/vent/color";
-import { loadSession, ventApi, type VentCheck, type VentCheckRow, type VentCal, type VentControl, type VentDesign, type VentObs, type VentOptions, type VentRun, type VentSpec, type VentSummary, type VentWx } from "@/lib/api";
+import { loadSession, ventApi, type VentCheck, type VentCheckRow, type VentCal, type VentControl, type VentDesign, type VentObs, type VentOptions, type VentQuote, type VentRun, type VentSpec, type VentSummary, type VentWx } from "@/lib/api";
 import { isBansukRole, opsFarms, pickFarm } from "@/lib/currentFarm";
 import { useT } from "@/lib/i18n";
 import type { Session } from "@/lib/types";
@@ -21,7 +22,7 @@ const Barn3D = dynamic(() => import("@/components/vent/Barn3D"), { ssr: false, l
 const n0 = (v: number | null | undefined) => (v == null ? "–" : Math.round(v).toLocaleString());
 const md = (d: string) => d.slice(5, 10).replace("-", "/");
 const when = (at: string) => `${md(at)} ${at.slice(11, 16)}`;
-type Res = { mine: VentRun; auto: VentRun; weather_source: "hourly" | "daily" | "manual" };
+type Res = { mine: VentRun; auto: VentRun; other: { mine: VentSummary; auto: VentSummary } | null; weather_source: "hourly" | "daily" | "manual" };
 type Num = { [K in keyof VentSpec]: VentSpec[K] extends number ? K : never }[keyof VentSpec];
 
 export default function VentilationPage() {
@@ -32,6 +33,8 @@ export default function VentilationPage() {
   const [o, setO] = useState<VentOptions | null>(null);
   const [spec, setSpec] = useState<VentSpec | null>(null);
   const [ctl, setCtl] = useState<VentControl | null>(null);
+  const [quote, setQuote] = useState<VentQuote | null>(null);
+  const [floor, setFloor] = useState<"top" | "low">("top"); // 여러 층일 때 보는 층
   const [pick, setPick] = useState("new"); // new | h{계사} | d{설계}
   const [name, setName] = useState("");
   const [wx, setWx] = useState<VentWx>({ kind: "live" });
@@ -65,7 +68,9 @@ export default function VentilationPage() {
     setChk(null);
     setCal(null);
     setMsg(null);
+    setFloor("top");
     const d = opt.designs.find((x) => `d${x.id}` === key);
+    setQuote(d?.quote ?? { ...opt.quote, prices: Object.fromEntries(Object.entries(opt.ref_price).map(([id, p]) => [id, p.won])) });
     if (d) {
       setSpec(d.spec);
       setCtl(d.control);
@@ -99,7 +104,7 @@ export default function VentilationPage() {
     if (!session || !spec || !ctl || !o) return;
     const me = ++seq.current;
     const id = setTimeout(() => {
-      ventApi.simulate(session.token, farmId, { spec, control: { ...ctl, fans: Math.min(ctl.fans, spec.fans) }, weather: wx }).then((r) => {
+      ventApi.simulate(session.token, farmId, { spec, control: { ...ctl, fans: Math.min(ctl.fans, spec.fans) }, weather: wx, floor }).then((r) => {
         if (me !== seq.current) return;
         setRes((old) => {
           if (!old || old.mine.steps[0].at !== r.mine.steps[0].at || old.mine.steps.length !== r.mine.steps.length) setI(Math.max(0, r.mine.steps.findIndex((s) => s.at === r.mine.summary.min_at)));
@@ -109,7 +114,7 @@ export default function VentilationPage() {
       }, (e) => { if (me === seq.current) setErr((e as Error).message); });
     }, 220);
     return () => clearTimeout(id);
-  }, [session, farmId, spec, ctl, wx, o]);
+  }, [session, farmId, spec, ctl, wx, o, floor]);
 
   const run = res?.[who];
   const total = run?.steps.length ?? 0;
@@ -140,14 +145,17 @@ export default function VentilationPage() {
   const setC = (p: Partial<VentControl>) => { setCtl((c) => (c ? { ...c, ...p } : c)); setWho("mine"); };
   const fan = o?.fans.find((f) => f.id === spec?.fan_id);
   const fansText = (n: number) => (n > 0 && n < 1 ? t("1대 타이머 {p}%", { p: Math.round(n * 100) }) : n % 1 ? t("{n}대 + 1대 타이머 {p}%", { n: Math.floor(n), p: Math.round((n % 1) * 100) }) : t("{n}대", { n }));
+  const topName = spec ? t("{n}층", { n: spec.floors }) : "", lowName = spec && spec.floors > 2 ? t("1~{n}층", { n: spec.floors - 1 }) : t("{n}층", { n: 1 });
+  // 동 기록에서 가져온 수수는 동 전체이므로 층수를 바꾸면 층마다 나눠 담는다
+  const setFloors = (n: number) => { setSpec((s) => (s ? { ...s, floors: n, birds: pick === "new" ? s.birds : Math.max(100, Math.round((s.birds * s.floors) / n)) } : s)); setChk(null); setFloor("top"); };
   const current = o?.designs.find((d) => `d${d.id}` === pick);
 
   const save = async (asNew: boolean) => {
-    if (!spec || !ctl || !name.trim()) { setErr(t("설계 이름을 적어 주세요")); return; }
+    if (!spec || !ctl || !quote || !name.trim()) { setErr(t("설계 이름을 적어 주세요")); return; }
     setBusy("save");
     try {
       const house = pick.startsWith("h") ? Number(pick.slice(1)) : current?.house_id ?? null;
-      const r = await ventApi.save(session.token, farmId, { name: name.trim(), house_id: house, spec, control: ctl }, asNew ? undefined : current?.id);
+      const r = await ventApi.save(session.token, farmId, { name: name.trim(), house_id: house, spec, control: ctl, quote }, asNew ? undefined : current?.id);
       setO((x) => (x ? { ...x, designs: r.designs } : x));
       setPick(`d${r.id}`);
       setCmp(null);
@@ -244,6 +252,12 @@ export default function VentilationPage() {
                 <button type="button" aria-pressed={who === "mine"} onClick={() => setWho("mine")}>{t("내 설정")}</button>
                 <button type="button" aria-pressed={who === "auto"} onClick={() => setWho("auto")}>{t("자동 조절")}</button>
               </div>
+              {spec.floors > 1 && (
+                <div className="vt-toggle" role="group" aria-label={t("보는 층")}>
+                  <button type="button" aria-pressed={floor === "top"} onClick={() => setFloor("top")}>{topName}</button>
+                  <button type="button" aria-pressed={floor === "low"} onClick={() => setFloor("low")}>{lowName}</button>
+                </div>
+              )}
               {!flat && (
                 <div className="vt-toggle" role="group" aria-label={t("보기 방식")}>
                   <button type="button" aria-pressed={view === "flow"} onClick={() => setView("flow")}>{t("공기 흐름")}</button>
@@ -266,7 +280,7 @@ export default function VentilationPage() {
               </div>
               {step ? (
                 <>
-                  {!flat && <Barn3D spec={spec} step={step} fanMm={fan?.size_mm ?? 1380} look={look} onFail={() => setFlat(true)} label={view === "heat" ? t("계사 안 히트맵") : t("계사 안 온도와 공기 흐름")} />}
+                  {!flat && <Barn3D floor={floor} spec={spec} step={step} fanMm={fan?.size_mm ?? 1380} look={look} onFail={() => setFlat(true)} label={view === "heat" ? t("계사 안 히트맵") : t("계사 안 온도와 공기 흐름")} />}
                   <div className="vt-strip" aria-label={t("앞쪽 끝에서 팬 쪽까지 평균")}>
                     <span>{step.end ? t("입기") : t("앞쪽")}</span>
                     {(metric === "temp" ? step.zones : step.zones.map((_, n) => step.cells_rh.slice(n * 6, n * 6 + 6).reduce((a, b) => a + b, 0) / 6)).map((z, k) => <i key={k} className={colorOf(metric, z, look.range).reduce((a, b) => a + b, 0) > 520 ? "is-pale" : undefined} style={{ background: css(colorOf(metric, z, look.range)) }} title={metric === "temp" ? `${z}℃` : `${z.toFixed(0)}%`}>{(k === 0 || k === step.zones.length - 1 || k === Math.floor(step.zones.length / 2)) && z.toFixed(0)}</i>)}
@@ -312,6 +326,7 @@ export default function VentilationPage() {
                   </p>
                 </>
               )}
+              {res?.other && <p className="vt-other">{t("{a}은 {b}~{c}℃, {d}은 {e}~{f}℃입니다. 지붕이 있는 맨 위층이 바깥 기온과 햇볕을 더 탑니다.", { a: floor === "top" ? topName : lowName, b: res.mine.summary.min, c: res.mine.summary.max, d: floor === "top" ? lowName : topName, e: res.other.mine.min, f: res.other.mine.max })}</p>}
               {res && <Verdict t={t} a={res.mine.summary} b={res.auto.summary} spec={spec} fansText={fansText} go={(at) => { setWho("mine"); setPlay(false); setI(Math.max(0, res.mine.steps.findIndex((s) => s.at === at))); }} />}
             </section>
           </div>
@@ -353,8 +368,10 @@ export default function VentilationPage() {
                 <button type="button" className="btn-primary" disabled={!!busy} onClick={() => save(false)}>{t("저장")}</button>
               </div>
             </div>
+            {spec.floors > 1 && <p className="vt-note">{t("아래 값은 모두 한 층 기준입니다. 건물 전체로는 {a}수, 팬 {b}대입니다.", { a: n0(spec.birds * spec.floors), b: spec.fans * spec.floors })}</p>}
             <div className="vt-form">
               <fieldset><legend>{t("계사")}</legend>
+                <label><i>{t("층수")}<Tip k="floors" /></i><select value={spec.floors} onChange={(e) => setFloors(Number(e.target.value))}>{[1, 2, 3].map((n) => <option key={n} value={n}>{t("{n}층", { n })}</option>)}</select></label>
                 <F s={spec} k="length" l={t("길이")} u="m" on={set} /><F s={spec} k="width" l={t("폭")} u="m" on={set} /><F tip="height" s={spec} k="height" l={t("처마 높이")} u="m" step={0.1} on={set} />
                 <label>{t("사육 방식")}<select value={spec.housing} onChange={(e) => set("housing", e.target.value as VentSpec["housing"])}><option value="cage">{t("케이지·다단")}</option><option value="floor">{t("평사")}</option></select></label>
                 {spec.housing === "cage" && <F s={spec} k="tiers" l={t("단수")} u={t("단")} on={set} />}
@@ -390,6 +407,8 @@ export default function VentilationPage() {
               </fieldset>
             </div>
           </section>
+
+          {quote && <FanChoice token={session.token} farmId={farmId} o={o} spec={spec} quote={quote} onQuote={setQuote} onPick={(p, n) => { setSpec({ ...spec, ...p }); setChk(null); setMsg(t("{n} {c}대를 설계에 넣었습니다. 저장을 눌러야 남습니다.", { n, c: p.fans! })); }} />}
 
           {pick !== "new" && (
             <section className="sh-card fr-gap">
@@ -444,6 +463,7 @@ export default function VentilationPage() {
             <p><b>{t("쓴 자료")}</b> {t("닭의 열·습기·CO₂: 국제농업공학회(CIGR) 2002년 산란계 식. 암모니아: Liang 외 2005, Koerkamp 외 1995. 체감온도: Bjerg 외 2018 산란계 계수. 쿨링패드: Franco 외 2010. 찬 공기 낙하: Randall과 Battams 1979. 팬: 제조사 풍량표.")}</p>
             <p><b>{t("범위는 어떻게 내나요?")}</b> {t("발열, 팬 풍량, 틈새, 공기 섞임 등 11가지 값을 있을 법한 폭 안에서 바꿔 가며 13번 계산하고, 양 끝 10%씩을 뺀 폭입니다. 날씨 예보가 틀리는 것과 치수를 잘못 넣은 것은 들어 있지 않습니다.")}</p>
             <p><b>{t("보여 주지 못하는 것")}</b> {t("케이지 한 단 한 단의 온도, 구석의 소용돌이, 바람이 부는 방향, 긴 통로에서 생기는 압력 손실은 계산하지 않습니다.")}</p>
+            <p><b>{t("여러 층은 어떻게 보나요?")}</b> {t("층마다 공기가 따로 도는 계사로 봅니다. 맨 위층만 지붕으로 열이 드나들고, 층 사이로 열이 오가거나 아래층에서 빠진 공기가 위층으로 다시 들어가는 것은 넣지 않습니다.")}</p>
             <p><b>{t("근거 자료 없이 가정한 값")}</b> {o.assume.map((a) => `${t(a.label)} ${a.value}${t(a.unit)}`).join(", ")}</p>
           </details>
         </>
@@ -518,8 +538,8 @@ function Check({ t, c, spec, pick }: { t: T; c: VentCheck; spec: VentSpec; pick:
 
 function Compare({ t, rows, fans }: { t: T; rows: { d: VentDesign; r: VentCheckRow }[]; fans: VentOptions["fans"] }) {
   const line: [string, (x: { d: VentDesign; r: VentCheckRow }) => string][] = [
-    [t("크기"), ({ d }) => `${d.spec.length}×${d.spec.width}×${d.spec.height}m`], [t("수수"), ({ d }) => n0(d.spec.birds)],
-    [t("팬"), ({ d }) => `${fans.find((f) => f.id === d.spec.fan_id)?.name ?? t("직접 입력")} ${d.spec.fans}`], [t("쿨링패드"), ({ d }) => (d.spec.pad_area ? `${d.spec.pad_area}㎡` : t("없음"))],
+    [t("크기"), ({ d }) => `${d.spec.length}×${d.spec.width}×${d.spec.height}m`], [t("층수"), ({ d }) => t("{n}층", { n: d.spec.floors })], [t("전체 수수"), ({ d }) => n0(d.spec.birds * d.spec.floors)],
+    [t("팬"), ({ d }) => `${fans.find((f) => f.id === d.spec.fan_id)?.name ?? t("직접 입력")} ${d.spec.fans * d.spec.floors}`], [t("쿨링패드"), ({ d }) => (d.spec.pad_area ? `${d.spec.pad_area}㎡` : t("없음"))],
     [t("더운 날 최고"), ({ r }) => `${r.hot_max}℃`], [t("30℃ 넘는 시간"), ({ r }) => t("{h}시간", { h: r.hot_h })], [t("추운 날 최저"), ({ r }) => `${r.cold_min}℃`], [t("수당 풍량"), ({ r }) => `${r.q_bird}㎥/h`], [t("1년 팬 전력"), ({ r }) => (r.kwh_year == null ? "–" : `${n0(r.kwh_year)}kWh`)],
   ];
   return (

@@ -1293,7 +1293,7 @@ export const farmReportsApi = {
 export type VentSpec = {
   length: number; width: number; height: number; u_wall: number; u_roof: number; tightness: "tight" | "normal" | "loose"; birds: number; weight_kg: number; egg_kg: number; housing: "cage" | "floor"; tiers: number; heat_adj: number;
   fan_id: string; fan_watts: number; fan_curve: [number, number][]; fans: number; fan_condition: number; inlet: "combi" | "end" | "side"; tunnel_on: number; side_area: number; inlet_area: number;
-  pad_area: number; pad_eff: number; pad_on: number; free_area: number; target: number; co2_max: number; rh_max: number; dp_target: number; manure: "daily" | "semiweekly";
+  pad_area: number; pad_eff: number; pad_on: number; free_area: number; target: number; co2_max: number; rh_max: number; dp_target: number; manure: "daily" | "semiweekly"; floors: number;
 };
 export type VentControl = { fans: number; speed: number; opening: number; night_fans: number | null; night_from: number; night_to: number };
 export type VentWx = { kind: "live" | "hot" | "cold" | "swing" | "manual"; t_min?: number; t_max?: number; rh?: number };
@@ -1301,11 +1301,17 @@ export type VentStep = { at: string; out: number; out_rh: number; zones: number[
 export type VentSummary = { min: number; min_at: string; min_fans: number; max: number; max_at: string; max_fans: number; cold_h: number; ok_h: number; warm_h: number; hot_h: number; swing: number; spot_min: number; spot_max: number; spread: number; et_max: number; nh3_max: number; drop_h: number; min_band: [number, number]; max_band: [number, number]; co2_high: number; co2_max: number; rh_max: number; dp_max: number; v_max: number; kwh_day: number; hours: number };
 export type VentRun = { steps: VentStep[]; summary: VentSummary };
 export type VentFan = { id: string; maker: string; name: string; size_mm: number; watts: number; curve: [number, number][]; source: string; vfd: boolean };
-export type VentDesign = { id: number; name: string; house_id: number | null; spec: VentSpec; control: VentControl };
+export type VentDesign = { id: number; name: string; house_id: number | null; spec: VentSpec; control: VentControl; quote: VentQuote | null };
+export type VentMyFan = { id: string; name: string; curve: [number, number][]; watts: number; vfd: boolean; size_mm: number };
+export type VentQuote = { per_bird: number; spare: boolean; years: number; kwh_won: number; base_won: number; install: number; prices: Record<string, number>; mine: VentMyFan[] };
+export type VentChoice = {
+  rows: { id: string; fans: number | null; min_fans?: number; kwh?: number; power?: number; buy?: number | null; total?: number | null; break_even?: number; q_bird?: number }[];
+  best: string | null; need_q: number; need_bird: number; by: "bird" | "rise"; dp: number; floors: number; inlet_have: number; inlet_want: number; wall_fit: number; speed: number;
+};
 export type VentOptions = {
   farm: { id: number; name: string }; fans: VentFan[]; example: VentSpec; houses: { id: number; name: string; known: Partial<VentSpec>; area_m2: number | null }[];
   weather: Partial<Record<"hot" | "cold" | "swing", { date: string; t_min: number; t_max: number }>>; has_live: boolean; comfort: [number, number]; hot: number;
-  assume: { key: string; label: string; value: number; unit: string }[]; zones: number; designs: VentDesign[];
+  assume: { key: string; label: string; value: number; unit: string }[]; zones: number; designs: VentDesign[]; quote: VentQuote; ref_price: Record<string, { won: number; low: number; high: number; note: string }>;
 };
 export type VentCheckRow = { fans: number; hot_max: number; hot_et: number; hot_h: number; v_max: number; dp_max: number; cold_min: number; cold_h: number; cold_co2: number; cold_nh3: number; q_max: number; q_bird: number; kwh_year: number | null };
 export type VentCheck = { now: VentCheckRow; sweep: VentCheckRow[]; hot_day: { date: string; t_min: number; t_max: number }; cold_day: { date: string; t_min: number; t_max: number } };
@@ -1316,8 +1322,9 @@ export type VentCal = { heat_adj: number; before: number; after: number; edge: b
 export const ventApi = {
   calibrate: (t: string, f: number, spec: VentSpec, obs: VentObs[]) => request<VentCal>(`/api/farms/${f}/ventilation/calibrate`, sPost({ spec, obs }), t),
   options: (t: string, f: number) => request<VentOptions>(`/api/farms/${f}/ventilation`, {}, t),
-  simulate: (t: string, f: number, b: { spec: VentSpec; control: VentControl; weather: VentWx }) => request<{ mine: VentRun; auto: VentRun; weather_source: "hourly" | "daily" | "manual" }>(`/api/farms/${f}/ventilation/simulate`, sPost(b), t),
+  simulate: (t: string, f: number, b: { spec: VentSpec; control: VentControl; weather: VentWx; floor: "top" | "low" }) => request<{ mine: VentRun; auto: VentRun; other: { mine: VentSummary; auto: VentSummary } | null; weather_source: "hourly" | "daily" | "manual" }>(`/api/farms/${f}/ventilation/simulate`, sPost(b), t),
   check: (t: string, f: number, spec: VentSpec, sweep: boolean) => request<VentCheck>(`/api/farms/${f}/ventilation/check`, sPost({ spec, sweep }), t),
-  save: (t: string, f: number, b: { name: string; house_id: number | null; spec: VentSpec; control: VentControl }, id?: number) => request<{ id: number; designs: VentDesign[] }>(`/api/farms/${f}/ventilation/designs${id ? `?design_id=${id}` : ""}`, sPost(b), t),
+  chooseFan: (t: string, f: number, spec: VentSpec, quote: VentQuote) => request<VentChoice>(`/api/farms/${f}/ventilation/choose-fan`, sPost({ spec, quote }), t),
+  save: (t: string, f: number, b: { name: string; house_id: number | null; spec: VentSpec; control: VentControl; quote: VentQuote }, id?: number) => request<{ id: number; designs: VentDesign[] }>(`/api/farms/${f}/ventilation/designs${id ? `?design_id=${id}` : ""}`, sPost(b), t),
   remove: (t: string, f: number, id: number) => request<{ designs: VentDesign[] }>(`/api/farms/${f}/ventilation/designs/${id}`, { method: "DELETE" }, t),
 };

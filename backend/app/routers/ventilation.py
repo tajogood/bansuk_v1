@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import DailyRecord, Farm, User, VentDesign, WeatherDay
 from ..security import current_user, require_manage
-from ..services import stats, ventilation, weather
+from ..services import fan_choice, stats, ventilation, weather
 from ..services.vaccines import local_today
 
 router = APIRouter(prefix="/api/farms/{farm_id}/ventilation", tags=["ventilation"])
@@ -25,7 +25,7 @@ LIVE_S = 3 * 3600
 EXAMPLE = {"length": 100, "width": 16, "height": 5, "u_wall": 0.4, "u_roof": 0.35, "tightness": "normal", "birds": 100000, "weight_kg": 1.9, "egg_kg": 0.05, "housing": "cage", "tiers": 8,
            "heat_adj": 100, "fan_id": "munters-em50n-15", "fan_watts": 1500, "fan_curve": [[0, 42000], [25, 38000], [50, 33000]], "fans": 20, "fan_condition": 90,
            "inlet": "combi", "tunnel_on": 22, "side_area": 50, "inlet_area": 80, "pad_area": 0, "pad_eff": 68, "pad_on": 28, "free_area": 60,
-           "target": 21, "co2_max": 3000, "rh_max": 75, "dp_target": 20, "manure": "semiweekly"}
+           "target": 21, "co2_max": 3000, "rh_max": 75, "dp_target": 20, "manure": "semiweekly", "floors": 1}
 
 
 class Spec(BaseModel):
@@ -59,6 +59,7 @@ class Spec(BaseModel):
     rh_max: float = Field(ge=40, le=100)
     dp_target: float = Field(ge=5, le=60)
     manure: Literal["daily", "semiweekly"] = "semiweekly"  # 계분벨트를 비우는 주기
+    floors: int = Field(default=1, ge=1, le=3)  # 층수. 다른 값은 모두 한 층 기준
 
     @field_validator("fan_curve")
     @classmethod
@@ -88,6 +89,7 @@ class SimIn(BaseModel):
     spec: Spec
     control: Control
     weather: Wx
+    floor: Literal["top", "low"] = "top"  # 여러 층일 때 자세히 볼 층
 
 
 class Obs(BaseModel):
@@ -109,11 +111,47 @@ class CheckIn(BaseModel):
     sweep: bool = True
 
 
+class MyFan(BaseModel):
+    """직접 넣은 팬 후보."""
+    id: str = Field(min_length=1, max_length=40, pattern="^my-")
+    name: str = Field(min_length=1, max_length=60)
+    curve: list[tuple[float, float]] = Field(min_length=2, max_length=12)
+    watts: float = Field(ge=50, le=20000)
+    vfd: bool = False
+    size_mm: int = Field(default=1380, ge=300, le=2500)
+
+    _c = field_validator("curve")(Spec._curve.__func__)
+
+
+class Quote(BaseModel):
+    per_bird: float = Field(default=6, ge=2, le=16)
+    spare: bool = True
+    years: int = Field(default=10, ge=1, le=25)
+    kwh_won: float = Field(default=fan_choice.KWH_WON, ge=0, le=1000)
+    base_won: float = Field(default=fan_choice.BASE_WON, ge=0, le=20000)
+    install: float = Field(default=0, ge=0, le=10_000_000)  # 대당 시공비
+    prices: dict[str, float] = Field(default_factory=dict)
+    mine: list[MyFan] = Field(default_factory=list, max_length=20)
+
+    @field_validator("prices")
+    @classmethod
+    def _p(cls, v):
+        if any(not 0 < x < 100_000_000 for x in v.values()):
+            raise ValueError("팬 가격을 확인해 주세요")
+        return v
+
+
+class ChooseIn(BaseModel):
+    spec: Spec
+    quote: Quote
+
+
 class DesignIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     house_id: int | None = None
     spec: Spec
     control: Control
+    quote: Quote | None = None
 
 
 def _farm(db: Session, user: User, farm_id: int) -> Farm:
@@ -219,7 +257,7 @@ def options(farm_id: int, user: User = Depends(current_user), db: Session = Depe
             wx[k] = {"date": d["date"], "t_min": p[1]["t_min"] if k == "swing" else d["t_min"], "t_max": d["t_max"]}
     ex = {**EXAMPLE, "fans": min(80, ventilation.size_fans(EXAMPLE))}
     return {"farm": {"id": farm.id, "name": farm.name}, "fans": ventilation.FANS, "example": ex, "houses": houses, "weather": wx, "has_live": bool(weather.point_of(farm)),
-            "comfort": ventilation.COMFORT, "hot": ventilation.HOT, "assume": ventilation.ASSUME, "zones": ventilation.NX * ventilation.NJ, "designs": _designs(db, farm_id)}
+            "comfort": ventilation.COMFORT, "hot": ventilation.HOT, "assume": ventilation.ASSUME, "zones": ventilation.NX * ventilation.NJ, "quote": Quote().model_dump(), "ref_price": fan_choice.REF_PRICE, "designs": _designs(db, farm_id)}
 
 
 def _grades() -> list[str]:
@@ -240,8 +278,32 @@ def simulate(farm_id: int, body: SimIn, user: User = Depends(current_user), db: 
     farm = _farm(db, user, farm_id)
     spec = _spec(body.spec)
     wx, source = _weather(db, farm, body.weather)
-    mine, auto = ventilation.simulate_many([(spec, wx, body.control.model_dump()), (spec, wx, None)])
-    return {"mine": mine, "auto": auto, "weather_source": source}
+    c = body.control.model_dump()
+    if spec["floors"] == 1:
+        mine, auto = ventilation.simulate_many([(spec, wx, c), (spec, wx, None)])
+        return {"mine": mine, "auto": auto, "weather_source": source, "other": None}
+    low = fan_choice.lower(spec)
+    a, b = (spec, low) if body.floor == "top" else (low, spec)
+    mine, auto = ventilation.simulate_many([(a, wx, c), (a, wx, None)])
+    m2, a2 = ventilation.simulate_many([(b, wx, c), (b, wx, None)], band=False)
+    return {"mine": mine, "auto": auto, "weather_source": source, "other": {"mine": m2["summary"], "auto": a2["summary"]}}
+
+
+@router.post("/choose-fan")
+def choose_fan(farm_id: int, body: ChooseIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """팬 모델·대수 추천 (가격과 전기료까지)."""
+    farm = _farm(db, user, farm_id)
+    today = local_today()
+    days = _days(db, farm, today)
+    hot = _pick(days, "hot", today)
+    if not hot:
+        raise HTTPException(409, "이 농장의 날씨 자료가 아직 없습니다. 농장 위치를 먼저 정해 주세요")
+    year = [_row(w) for w in days if today - dt.timedelta(days=365) <= w.date < today]
+    if len(year) < 300:
+        raise HTTPException(409, "지난 1년 날씨가 모자라 전기료를 셈할 수 없습니다. 날씨가 다 모인 뒤 다시 해 주세요")
+    q = body.quote.model_dump()
+    fans = [{**f, "price": q["prices"].get(f["id"])} for f in [*ventilation.FANS, *q["mine"]]]
+    return fan_choice.recommend(_spec(body.spec), fans, hot[1], year, q)
 
 
 @router.post("/calibrate")
@@ -266,7 +328,7 @@ def check(farm_id: int, body: CheckIn, user: User = Depends(current_user), db: S
 
 
 def _designs(db: Session, farm_id: int) -> list[dict]:
-    return [{"id": d.id, "name": d.name, "house_id": d.house_id, "spec": {"manure": "semiweekly", **d.spec}, "control": d.control}
+    return [{"id": d.id, "name": d.name, "house_id": d.house_id, "spec": {"manure": "semiweekly", "floors": 1, **d.spec}, "control": d.control, "quote": d.quote or None}
             for d in db.query(VentDesign).filter(VentDesign.farm_id == farm_id).order_by(VentDesign.id)]
 
 
@@ -285,6 +347,8 @@ def save(farm_id: int, body: DesignIn, design_id: int | None = None, user: User 
         d = VentDesign(farm_id=farm_id, created_by=user.id)
         db.add(d)
     d.name, d.house_id, d.spec, d.control = body.name.strip(), body.house_id, _spec(body.spec), body.control.model_dump()
+    if body.quote:
+        d.quote = body.quote.model_dump()
     db.commit()
     return {"id": d.id, "designs": _designs(db, farm_id)}
 
