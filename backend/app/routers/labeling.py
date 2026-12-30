@@ -14,6 +14,7 @@ import json
 import tempfile
 import zipfile
 from collections import Counter
+from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
@@ -234,14 +235,50 @@ class RegionIn(BaseModel):
     condition: str | None = None  # normal | abnormal | None
 
 
-class LabelIn(BaseModel):
+class MetaIn(BaseModel):
+    """자료 정보. 보낸 것만 바꾼다."""
+    source_group: str | None = Field(default=None, max_length=60)
+    scene_link: str | None = Field(default=None, max_length=60)
+    split: Literal["train", "val", "test"] | None = None
+    filename_hints: list[str] = Field(default_factory=list, max_length=20)
+
+
+class TextIn(BaseModel):
+    """사진 설명. 보내지 않은 칸은 그대로 둔다."""
+    observation: str | None = Field(default=None, max_length=3000)
+    limitations: str | None = Field(default=None, max_length=3000)
+    meta: MetaIn | None = None
+
+
+class LabelIn(TextIn):
     regions: list[RegionIn] = Field(default_factory=list, max_length=120)
     diseases: list[str] = Field(default_factory=list, max_length=10)
     normal: bool = False
     note: str | None = Field(default=None, max_length=300)
-    observation: str | None = Field(default=None, max_length=3000)  # 보내지 않으면 그대로
-    limitations: str | None = Field(default=None, max_length=3000)
     status: str = "done"  # done | todo (임시 저장) | skip (학습에 안 씀: 흐림 등)
+
+
+def _apply_text(p: CasePhoto, body: TextIn) -> None:
+    for k in ("observation", "limitations"):
+        if k in body.model_fields_set:
+            setattr(p, k, (getattr(body, k) or "").strip() or None)
+    if body.meta is not None:
+        new = dict(p.dataset or {})
+        for k in body.meta.model_fields_set:
+            v = getattr(body.meta, k)
+            new[k] = [x.strip()[:60] for x in v if x.strip()] if k == "filename_hints" else ((v or "").strip() or None)
+        if new != (p.dataset or {}) and (p.dataset or any(new.values())):
+            p.dataset = new
+
+
+@router.patch("/photos/{pid}/text")
+def save_text(pid: int, body: TextIn, user: User = Depends(bansuk), db: Session = Depends(get_db)):
+    """설명과 자료 정보만 저장한다. 영역·질병·진행 상태는 건드리지 않아 완료한 사진도 그대로 완료다."""
+    p = _photo(db, pid)
+    _apply_text(p, body)
+    audit(db, user.id, "photo_text_edited", target_farm_id=p.farm_id, detail={"photo_id": p.id, "fields": sorted(body.model_fields_set)})
+    db.commit()
+    return {"observation": p.observation, "limitations": p.limitations, "dataset": p.dataset}
 
 
 @router.put("/photos/{pid}")
@@ -279,6 +316,8 @@ def save_label(pid: int, body: LabelIn, user: User = Depends(bansuk), db: Sessio
         cond = "abnormal" if r.kind == "finding" or real else ("normal" if "normal" in r.lesions else r.condition)
         if r.id and r.id in old:
             o = old[r.id]
+            if "condition" not in r.model_fields_set and not r.lesions and r.kind == "organ":
+                cond = o.condition  # 정상·비정상을 보내지 않으면 그대로 둔다
             o.organ, o.lesions, o.points, o.status, o.updated_by = r.organ, r.lesions, pts, st, user.id
             o.kind, o.label, o.condition = r.kind, lab, cond
             keep.add(o.id)
@@ -300,10 +339,7 @@ def save_label(pid: int, body: LabelIn, user: User = Depends(bansuk), db: Sessio
     p.diseases = list(dict.fromkeys(body.diseases))
     p.normal = body.normal
     p.label_note = (body.note or "").strip() or None
-    if "observation" in body.model_fields_set:
-        p.observation = (body.observation or "").strip() or None
-    if "limitations" in body.model_fields_set:
-        p.limitations = (body.limitations or "").strip() or None
+    _apply_text(p, body)
     p.label_status = body.status
     if body.status != "todo":
         p.labeled_by, p.labeled_at = user.id, dt.datetime.now(dt.UTC).replace(tzinfo=None)

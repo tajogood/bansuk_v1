@@ -384,6 +384,13 @@ export const HELP: HelpTopic[] = [
         ],
       },
       {
+        title: l("설명 고치기", "Editing the text"),
+        body: l(
+          "사진 오른쪽 '학습용 설명'에서 관찰과 해석 한계를 바로 고치고 '설명만 저장'을 누릅니다. 완료한 사진도 완료 상태 그대로 글만 바뀝니다. 묶음·비슷한 장면·학습 구분·파일명 단서는 '자료 정보 고치기'에서 바꿉니다.",
+          "Edit the observation and limitations beside the photo and press Save text only. Finished photos stay finished. Group, similar scene, split and file name hints are under Edit dataset details.",
+        ),
+      },
+      {
         title: l("자동 표시", "Automatic outlines"),
         body: l(
           "장기마다 확인된 영역이 충분히 모이면 자동 인식을 켤 수 있습니다. 자동 표시는 '맞음'으로 확인하거나 '틀림'으로 지워야 완료됩니다.",

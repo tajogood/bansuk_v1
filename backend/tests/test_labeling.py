@@ -217,3 +217,31 @@ def test_onnx_detector_end_to_end(client, tmp_path, monkeypatch):
     pid = client.get("/api/labeling/photos?status=todo", headers=v).json()["items"][0]["id"]
     r = client.post(f"/api/labeling/photos/{pid}/auto", headers=v).json()
     assert r["added"] == 1 and r["regions"][0]["source"] == "auto" and r["auto_model"] == "fake-onnx"
+
+
+def test_edit_text_meta_and_condition(client):
+    c = client
+    v, o = H(c, "01011111111"), H(c, "01000000000")
+    c.post("/api/labeling/upload", headers=v, files=[("files", ("a.jpg", jpeg(), "image/jpeg"))])
+    pid = c.get("/api/labeling/photos?status=todo", headers=v).json()["items"][0]["id"]
+    url = f"/api/labeling/photos/{pid}"
+    tri = [[0.1, 0.1], [0.5, 0.1], [0.3, 0.5]]
+    d = c.put(url, headers=v, json={"status": "done", "observation": "간이 큼", "regions": [{"organ": "liver", "points": tri, "condition": "normal"}]}).json()
+    assert d["regions"][0]["condition"] == "normal"
+    # 설명·자료 정보만 저장: 완료 상태와 영역은 그대로
+    assert c.patch(url + "/text", headers=o, json={"observation": "x"}).status_code == 403
+    r = c.patch(url + "/text", headers=v, json={"limitations": " 반사광 ", "meta": {"source_group": "G1", "split": "val", "filename_hints": ["간", " "]}})
+    assert r.status_code == 200, r.text
+    g = c.get(url, headers=v).json()
+    assert (g["observation"], g["limitations"], g["status"], len(g["regions"])) == ("간이 큼", "반사광", "done", 1)
+    assert g["dataset"]["source_group"] == "G1" and g["dataset"]["split"] == "val" and g["dataset"]["filename_hints"] == ["간"]
+    c.patch(url + "/text", headers=v, json={"observation": "", "meta": {"scene_link": "S2"}})
+    g = c.get(url, headers=v).json()
+    assert g["observation"] is None and g["dataset"]["scene_link"] == "S2" and g["dataset"]["split"] == "val"
+    assert c.patch(url + "/text", headers=v, json={"meta": {"split": "etc"}}).status_code == 422
+    # 정상·비정상을 보내지 않은 저장(예전 화면)은 값을 지우지 않는다
+    rid = g["regions"][0]["id"]
+    g = c.put(url, headers=v, json={"status": "done", "regions": [{"id": rid, "organ": "liver", "points": tri}]}).json()
+    assert g["regions"][0]["condition"] == "normal"
+    g = c.put(url, headers=v, json={"status": "done", "regions": [{"id": rid, "organ": "liver", "points": tri, "condition": None}]}).json()
+    assert g["regions"][0]["condition"] is None

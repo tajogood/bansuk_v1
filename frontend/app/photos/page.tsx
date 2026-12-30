@@ -256,6 +256,7 @@ function Editor({ session, id, queue }: { session: Session; id: number; queue: s
         photo={photo}
         busy={busy}
         modelEnabled={modelEnabled}
+        onSaveText={(b) => labelingApi.saveText(session.token, photo.id, b)}
         onAuto={async () => {
           setBusy(true);
           try {

@@ -701,7 +701,10 @@ export const epidemicApi = {
 
 export type LabelSaveBody = {
   regions: PhotoRegionItem[]; diseases: string[]; normal: boolean; note: string | null; status: "done" | "todo" | "skip";
+} & LabelText;
+export type LabelText = {
   observation?: string | null; limitations?: string | null;
+  meta?: { source_group: string | null; scene_link: string | null; split: string | null; filename_hints: string[] };
 };
 export const labelingApi = {
   summary: (t: string) => request<LabelSummary>("/api/labeling/summary", {}, t),
@@ -722,10 +725,14 @@ export const labelingApi = {
         regions: b.regions.map((r) => ({
           id: r.id, key: r.key, organ: r.organ, lesions: r.lesions, points: r.points, status: r.status,
           kind: r.kind ?? "organ", label: r.label ?? null, parent_key: r.parent_key ?? null,
+          condition: r.condition ?? null,
         })),
       }),
       t,
     ),
+  /** 설명·자료 정보만 저장 (영역·질병·완료 상태는 그대로) */
+  saveText: (t: string, id: number, b: LabelText) =>
+    request<Pick<LabelPhoto, "observation" | "limitations" | "dataset">>(`/api/labeling/photos/${id}/text`, json("PATCH", b), t),
   auto: (t: string, id: number) => request<LabelPhoto & { added: number }>(`/api/labeling/photos/${id}/auto`, { method: "POST" }, t),
   autoPending: (t: string) => request<{ queued: number }>("/api/labeling/auto-pending", { method: "POST" }, t),
   remove: (t: string, id: number) => request<{ ok: boolean }>(`/api/labeling/photos/${id}`, { method: "DELETE" }, t),

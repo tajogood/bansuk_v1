@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DISEASES, LESIONS, ORGANS, label } from "@/lib/cases";
 import { tr, useT } from "@/lib/i18n";
-import type { LabelSaveBody } from "@/lib/api";
+import type { LabelSaveBody, LabelText } from "@/lib/api";
 import type { LabelPhoto, PhotoRegionItem, Pt } from "@/lib/types";
 
 /** 장기마다 다른 색 (이름 표시를 같이 하므로 색만으로 구분하지 않는다) */
@@ -71,15 +71,32 @@ const isFinding = (r: PhotoRegionItem) => r.kind === "finding";
 const nameOf = (r: PhotoRegionItem) => r.label || label(ORGANS, r.organ);
 const colorOf = (r: PhotoRegionItem) => (isFinding(r) ? FINDING : organColor(r.organ));
 
+type Meta = { group: string; scene: string; split: string; hints: string };
+const metaOf = (d: LabelPhoto["dataset"]): Meta =>
+  ({ group: d?.source_group ?? "", scene: d?.scene_link ?? "", split: d?.split ?? "", hints: (d?.filename_hints ?? []).join(", ") });
+
+/** 글 길이만큼 늘어나는 입력칸 (긴 설명도 스크롤 없이 보고 고친다) */
+function GrowText({ value, onChange, min, placeholder }: { value: string; onChange: (v: string) => void; min: number; placeholder: string }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight + 4}px`;
+  }, [value]);
+  return <textarea ref={ref} rows={min} value={value} maxLength={3000} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />;
+}
+
 type Props = {
   photo: LabelPhoto;
   busy: boolean;
   modelEnabled: boolean;
   onSave: (b: LabelSaveBody) => void;
+  onSaveText: (b: LabelText) => Promise<Pick<LabelPhoto, "observation" | "limitations" | "dataset">>;
   onAuto: () => void;
 };
 
-export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto }: Props) {
+export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onSaveText, onAuto }: Props) {
   const t = useT();
   const [regions, setRegions] = useState<PhotoRegionItem[]>([]);
   const [diseases, setDiseases] = useState<string[]>([]);
@@ -87,6 +104,9 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
   const [note, setNote] = useState("");
   const [obs, setObs] = useState("");
   const [lim, setLim] = useState("");
+  const [meta, setMeta] = useState<Meta>(() => metaOf(photo.dataset));
+  const [textBusy, setTextBusy] = useState(false);
+  const [textMsg, setTextMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [showOrgans, setShowOrgans] = useState(true);
   const [showFindings, setShowFindings] = useState(true);
   const [pendKind, setPendKind] = useState<"organ" | "finding">("organ");
@@ -108,8 +128,8 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
   const lastTap = useRef<{ i: number; at: number } | null>(null);
   // 저장한 상태 (변경 여부·모두 되돌리기)
   const base = useRef("");
-  const snap = (rs: PhotoRegionItem[], ds: string[], nm: boolean, nt: string, ob: string, li: string) =>
-    JSON.stringify({ r: rs.map(({ key: _k, ...r }) => r), ds, nm, nt, ob, li });
+  const snap = (rs: PhotoRegionItem[], ds: string[], nm: boolean, nt: string) =>
+    JSON.stringify({ r: rs.map(({ key: _k, ...r }) => r), ds, nm, nt });
 
   const load = useCallback(() => {
     const rs = photo.regions.map((r) => ({ ...r, key: r.id ? `r${r.id}` : newKey() }));
@@ -119,6 +139,8 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
     setNote(photo.note ?? "");
     setObs(photo.observation ?? "");
     setLim(photo.limitations ?? "");
+    setMeta(metaOf(photo.dataset));
+    setTextMsg(null);
     setSel(null);
     setDraft([]);
     setPending(null);
@@ -126,7 +148,7 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
     setRedraw(false);
     editBackup.current = null;
     setDrawing(photo.regions.length === 0);
-    base.current = snap(rs, photo.diseases, photo.normal, photo.note ?? "", photo.observation ?? "", photo.limitations ?? "");
+    base.current = snap(rs, photo.diseases, photo.normal, photo.note ?? "");
   }, [photo]);
   useEffect(load, [load]);
 
@@ -318,10 +340,34 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
     ].filter(Boolean);
   }, [photo.case]);
 
-  const dirty = snap(regions, diseases, normal, note, obs, lim) !== base.current;
+  const metaDirty = JSON.stringify(meta) !== JSON.stringify(metaOf(photo.dataset));
+  const textDirty = obs !== (photo.observation ?? "") || lim !== (photo.limitations ?? "") || metaDirty;
+  const dirty = snap(regions, diseases, normal, note) !== base.current || textDirty;
+  const textBody = (): LabelText => ({
+    observation: obs.trim() || null, limitations: lim.trim() || null,
+    ...(metaDirty ? { meta: { source_group: meta.group.trim() || null, scene_link: meta.scene.trim() || null, split: meta.split || null,
+      filename_hints: meta.hints.split(",").map((x) => x.trim()).filter(Boolean) } } : {}),
+  });
+  const saveText = async () => {
+    setTextBusy(true);
+    setTextMsg(null);
+    try {
+      const r = await onSaveText(textBody());
+      // 저장된 글을 기준으로 삼는다. 사진을 다시 열지 않으므로 그리던 영역은 그대로 남는다
+      Object.assign(photo, r);
+      setObs(r.observation ?? "");
+      setLim(r.limitations ?? "");
+      setMeta(metaOf(r.dataset));
+      setTextMsg({ ok: true, text: t("설명을 저장했습니다.") });
+    } catch (e) {
+      setTextMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setTextBusy(false);
+    }
+  };
   const editing = !!editKey;
   const save = (status: "done" | "todo" | "skip") =>
-    onSave({ regions, diseases, normal, note: note.trim() || null, status, observation: obs.trim() || null, limitations: lim.trim() || null });
+    onSave({ regions, diseases, normal, note: note.trim() || null, status, ...textBody() });
   const shown = (r: PhotoRegionItem) => (isFinding(r) ? showFindings : showOrgans);
   const organRegions = regions.filter((r) => !isFinding(r));
   const sugg = photo.label_suggestions ?? { organ: [], finding: [] };
@@ -574,7 +620,7 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
         )}
 
         <section className="pl-box">
-          <h3>{t("학습용 설명")} <small className="cs-muted">{t("고칠 수 있음 · 저장하면 학습 자료에 반영")}</small></h3>
+          <h3>{t("학습용 설명")} <small className="cs-muted">{t("눌러서 바로 고칠 수 있습니다")}</small></h3>
           {(photo.ext_id || ds) && (
             <p className="cs-muted pl-meta">
               {[photo.ext_id, ds?.source_group && t("묶음 {g}", { g: ds.source_group }), ds?.split && SPLIT[ds.split], ds?.scene_link && t("비슷한 장면 {s}", { s: ds.scene_link })].filter(Boolean).join(" · ")}
@@ -583,14 +629,31 @@ export default function PhotoLabeler({ photo, busy, modelEnabled, onSave, onAuto
           {!!ds?.filename_hints?.length && (
             <p className="cs-muted pl-meta">{t("파일명 단서 (미검증)")}: {ds.filename_hints.join(", ")}{ds.files?.length ? ` · ${ds.files[0]}` : ""}</p>
           )}
+          <details className="pl-more">
+            <summary>{t("자료 정보 고치기")}{metaDirty && <em className="pl-changed"> · {t("고침")}</em>}</summary>
+            <label className="pl-note">{t("묶음 이름")}<input value={meta.group} maxLength={60} onChange={(e) => setMeta({ ...meta, group: e.target.value })} /></label>
+            <label className="pl-note">{t("비슷한 장면")}<input value={meta.scene} maxLength={60} onChange={(e) => setMeta({ ...meta, scene: e.target.value })} /></label>
+            <label className="pl-note">{t("학습 구분")}
+              <select value={meta.split} onChange={(e) => setMeta({ ...meta, split: e.target.value })}>
+                <option value="">{t("정하지 않음")}</option>
+                {Object.entries(SPLIT).map(([c, n]) => <option key={c} value={c}>{n}</option>)}
+              </select>
+            </label>
+            <label className="pl-note">{t("파일명 단서 (쉼표로 나눔)")}<input value={meta.hints} onChange={(e) => setMeta({ ...meta, hints: e.target.value })} /></label>
+            <p className="cs-muted pl-meta">{t("같은 묶음의 사진은 학습 구분도 같아야 시험 결과가 부풀려지지 않습니다.")}</p>
+          </details>
           <label className="pl-note">
             {t("관찰")}{obs !== (photo.observation ?? "") && <em className="pl-changed"> · {t("고침")}</em>}
-            <textarea rows={4} value={obs} onChange={(e) => setObs(e.target.value)} maxLength={3000} placeholder={t("사진에 보이는 것을 위치·색·모양으로 적습니다")} />
+            <GrowText min={4} value={obs} onChange={setObs} placeholder={t("사진에 보이는 것을 위치·색·모양으로 적습니다")} />
           </label>
           <label className="pl-note">
             {t("해석 한계")}{lim !== (photo.limitations ?? "") && <em className="pl-changed"> · {t("고침")}</em>}
-            <textarea rows={3} value={lim} onChange={(e) => setLim(e.target.value)} maxLength={3000} placeholder={t("반사광·절개 흔적처럼 판단을 흐리는 것, 확정하지 못한 것")} />
+            <GrowText min={3} value={lim} onChange={setLim} placeholder={t("반사광·절개 흔적처럼 판단을 흐리는 것, 확정하지 못한 것")} />
           </label>
+          <div className="pl-textsave">
+            <button type="button" disabled={!textDirty || textBusy || busy} onClick={saveText}>{textBusy ? t("저장 중") : t("설명만 저장")}</button>
+            {textMsg && !(textMsg.ok && textDirty) && <span role="status" className={textMsg.ok ? "cs-muted" : "pl-changed"}>{textMsg.text}</span>}
+          </div>
         </section>
 
         <section className="pl-box">

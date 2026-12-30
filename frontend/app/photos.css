@@ -273,8 +273,8 @@
 }
 @media (min-width: 980px) {
   .pl-stage {
-    width: auto;
-    height: min(78vh, calc((100vw - 420px) / var(--ar, 0.75)));
+    width: min(100%, calc(78vh * var(--ar, 0.75))); /* 메뉴를 뺀 칸 폭 안에서, 세로 78vh까지 */
+    height: auto;
   }
 }
 .pl-stage img {
@@ -497,3 +497,9 @@
 .pl-seg.is-cond button[aria-pressed="true"] { font-weight: 700; }
 .pl-dirty { margin: 0 0 6px; color: #c96a4a; font-size: 13px; font-weight: 600; }
 .pl-changed { color: #c96a4a; font-style: normal; font-size: 12px; }
+.pl-note textarea { overflow: hidden; min-height: 76px; }
+.pl-more { margin: 4px 0 2px; font-size: 13px; }
+.pl-more summary { cursor: pointer; padding: 6px 0; font-weight: 700; color: var(--ink-3); }
+.pl-textsave { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 10px; font-size: 13px; }
+.pl-textsave button { min-height: 40px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--bs-accent, #17614a); background: var(--bs-accent, #17614a); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.pl-textsave button:disabled { background: none; border-color: var(--line); color: var(--ink-3); cursor: default; }
