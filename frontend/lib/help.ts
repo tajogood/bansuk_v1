@@ -506,6 +506,13 @@ export const HELP: HelpTopic[] = [
     ),
     sections: [
       {
+        title: l("한눈에 표와 내려받기", "One-page table and downloads"),
+        body: l(
+          "프로그램을 열고 '한눈에 표'를 누르면 하루 접종이 한 줄로 합쳐져 나옵니다. 같은 접종을 되풀이하는 구간도 한 줄입니다. 'PDF 받기'·'JPG 받기'를 누르면 보이는 표 그대로 받습니다. 접종 하나하나의 종류와 메모는 '일정표'에서 봅니다.",
+          "Open a program and choose One-page table to see each day on a single line. Repeated vaccinations are folded into one line too. Download PDF or JPG saves the table exactly as shown. Use Schedule for each vaccine's type and notes.",
+        ),
+      },
+      {
         title: l("버전 보기", "Viewing versions"),
         steps: [
           l("왼쪽 목록에서 프로그램을 고르면 버전이 v1, v2…로 나옵니다.", "Choose a program on the left to see its versions v1, v2…"),

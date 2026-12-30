@@ -14,7 +14,7 @@ function save(blob: Blob, name: string) {
 
 const SVG_PROPS = ["fill", "fill-opacity", "stroke", "stroke-width", "stroke-opacity", "stroke-dasharray", "stroke-linecap", "stroke-linejoin", "font-size", "font-weight", "opacity", "paint-order"];
 
-const BLOCKS = ".lr-result, .fh-rhead, .fh-card, .lr-fb, .lr-opinion, .lr-foot";
+const BLOCKS = ".lr-result, .fh-rhead, .fh-card, .lr-fb, .lr-opinion, .lr-foot, .pt-table tr";
 
 export async function downloadReport(el: HTMLElement, base: string, fmt: "pdf" | "jpg"): Promise<void> {
   const { toCanvas } = await import("html-to-image");

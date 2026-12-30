@@ -6,6 +6,8 @@ import { ApiError, vaccinesApi } from "@/lib/api";
 import { k, tr, useLang, useT } from "@/lib/i18n";
 import type { AdviceItem, CompareSide, Coverage, DiffRow, HistoryRow, LineageVersion, ProgramHistory } from "@/lib/types";
 import ProgramTimeline from "./ProgramTimeline";
+import ProgramSheet from "./ProgramSheet";
+import { useProgramView } from "./programView";
 import { DiffChips, RuleTag, ScheduleTable, ValidationList, fmtDate } from "./parts";
 
 function fmtTime(iso: string | null) {
@@ -76,7 +78,7 @@ export default function Lineage({
   const [hist, setHist] = useState<ProgramHistory | null>(null);
   const [sel, setSel] = useState<number | null>(null);
   const [mode, setMode] = useState<"version" | "history" | "compare">("version");
-  const [view, setView] = useState<"timeline" | "table">("timeline");
+  const [view, setView] = useProgramView();
   const [openRev, setOpenRev] = useState<{ id: number; items: AdviceItem[] } | null>(null);
   const [cmpA, setCmpA] = useState<string>("");
   const [cmpB, setCmpB] = useState<string>("");
@@ -233,12 +235,17 @@ export default function Lineage({
                   <button type="button" aria-pressed={view === "timeline"} onClick={() => setView("timeline")}>
                     {t("타임라인")}
                   </button>
+                  <button type="button" aria-pressed={view === "sheet"} onClick={() => setView("sheet")}>
+                    {t("한눈에 표")}
+                  </button>
                   <button type="button" aria-pressed={view === "table"} onClick={() => setView("table")}>
                     {t("일정표")}
                   </button>
                 </div>
               </div>
-              {view === "timeline" ? <ProgramTimeline items={v.items} diff={v.diff} validation={v.validation} /> : <ScheduleTable items={v.items} diff={v.diff} placedOn={v.ref_date} />}
+              {view === "timeline" ? <ProgramTimeline items={v.items} diff={v.diff} validation={v.validation} />
+                : view === "sheet" ? <ProgramSheet title={data.name} version={`v${v.version}${v.status === "draft" ? ` (${t("초안")})` : ""}`} sub={v.farm} items={v.items} diff={v.diff} placedOn={v.ref_date} fileName={`${data.name}_v${v.version}`} />
+                : <ScheduleTable items={v.items} diff={v.diff} placedOn={v.ref_date} />}
               {v.diff.length > 0 && (
                 <>
                   <h3 className="ad-h3">{t("이전 버전과 달라진 곳")}</h3>

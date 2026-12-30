@@ -596,3 +596,37 @@ html[data-theme="dark"] .vp-opt.st-good.is-hi { background: rgb(95 174 63 / 0.22
 .er-sentence { margin: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--bs-barn); font-size: 14px; line-height: 1.55; }
 .er-sentence b { margin-right: 6px; color: var(--bs-barn); }
 @media (max-width: 640px) { .er-guide-ex { grid-template-columns: 1fr; } }
+
+/* 한눈에 보는 표 (하루 한 줄). PDF·JPG도 이 모양 그대로 */
+.pt-actions { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
+.pt-wrap { min-width: 0; }
+.ln-grid > *, .ad-preview { min-width: 0; }
+.pt-scroll { overflow-x: auto; }
+@media (max-width: 760px) { .ln-grid { grid-template-columns: minmax(0, 1fr); } }
+.pt-sheet { --pt-line: #aebbb7; min-width: 660px; color: var(--bs-ink); }
+.pt-head { margin-bottom: 8px; }
+.pt-head h3 { margin: 0; font-size: 17px; font-weight: 800; }
+.pt-head h3 span { margin-left: 8px; font-weight: 600; color: var(--bs-ink-3); }
+.pt-head p { margin: 3px 0 0; font-size: 12.5px; color: var(--bs-ink-2); line-height: 1.45; }
+.pt-table { width: 100%; border-collapse: collapse; font-size: 13.5px; line-height: 1.4; border: 2px solid var(--pt-line); }
+.pt-table th, .pt-table td { padding: 6px 9px; border: 1px solid var(--pt-line); text-align: left; vertical-align: middle; }
+.pt-table th { background: var(--bs-barn-soft, #e0f1ee); color: var(--bs-ink); font-size: 12.5px; font-weight: 700; text-align: center; white-space: nowrap; }
+.pt-table td.pt-age, .pt-table td.pt-day { text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pt-table td.pt-age b { font-size: 15px; }
+.pt-table td.pt-age small { margin-left: 5px; color: var(--bs-ink-3); font-size: 11.5px; }
+.pt-vac { font-weight: 650; }
+.pt-vac i { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 50%; vertical-align: 1px; }
+.pt-vac em { font-style: normal; font-weight: 400; color: var(--bs-ink-3); }
+.pt-vac small { font-weight: 400; color: var(--bs-ink-2); }
+.pt-group > span { display: inline-block; margin-right: 8px; white-space: nowrap; }
+.pt-group > span:last-child { margin-right: 14px; }
+.pt-table th.pt-memo { width: 25%; }
+.pt-table th.pt-way { width: 17%; }
+html[data-theme="dark"] .pt-sheet { --pt-line: #4a5d66; }
+.pt-vac .is-changed, .pt-foot mark { background: var(--bs-yolk-soft, #fdf0c9); color: inherit; border-radius: 4px; box-shadow: 0 0 0 2px var(--bs-yolk-soft, #fdf0c9); }
+.pt-table td.pt-way { font-size: 13px; }
+.pt-table td.pt-memo { font-size: 12.5px; color: var(--bs-ink-2); }
+.pt-memo span { display: block; }
+.pt-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 7px; font-size: 12px; color: var(--bs-ink-3); }
+/* 내려받을 때: A4 세로에 맞춘 폭 */
+.pt-sheet.lr-capturing { width: 860px; padding: 4px; background: #fff; }

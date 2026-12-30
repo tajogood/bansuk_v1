@@ -9,6 +9,8 @@ import { ApiError, vaccinesApi } from "@/lib/api";
 import { k, useLang, useT } from "@/lib/i18n";
 import type { Advice, AdviceItem, AdviceSignal, AdviceSuggestion, DiffRow, PlanTarget, ProgramSummary, Validation } from "@/lib/types";
 import { ageWeeks } from "@/lib/vaccines";
+import ProgramSheet from "./ProgramSheet";
+import { useProgramView } from "./programView";
 import ProgramTimeline from "./ProgramTimeline";
 import { DiffChips, RuleTag, ScheduleTable, ValidationList, fmtDate } from "./parts";
 
@@ -53,7 +55,7 @@ export default function AdviceWorkbench({
   const [accepted, setAccepted] = useState<Set<string>>(new Set());
   const [preview, setPreview] = useState<{ items: AdviceItem[]; validation: Validation[]; diff: DiffRow[] } | null>(null);
   const [showInfo, setShowInfo] = useState(true);
-  const [view, setView] = useState<"timeline" | "table">("timeline");
+  const [view, setView] = useProgramView();
   const [reason, setReason] = useState("");
   const [newName, setNewName] = useState("");
   const [assign, setAssign] = useState(true);
@@ -343,6 +345,9 @@ export default function AdviceWorkbench({
                 <button type="button" aria-pressed={view === "timeline"} onClick={() => setView("timeline")}>
                   {t("타임라인")}
                 </button>
+                <button type="button" aria-pressed={view === "sheet"} onClick={() => setView("sheet")}>
+                  {t("한눈에 표")}
+                </button>
                 <button type="button" aria-pressed={view === "table"} onClick={() => setView("table")}>
                   {t("일정표")}
                 </button>
@@ -350,6 +355,9 @@ export default function AdviceWorkbench({
             </div>
             {view === "timeline" ? (
               <ProgramTimeline items={items} diff={diff} currentAge={ctx?.current_age ?? null} validation={validation} />
+            ) : view === "sheet" ? (
+              <ProgramSheet title={ctx?.program?.name ?? t("새 프로그램")} version={accepted.size ? t("제안 {n}건 반영 (저장 전)", { n: accepted.size }) : ctx?.program ? `v${ctx.program.version}` : undefined}
+                items={items} diff={diff} placedOn={ctx?.flock?.placed_on ?? ctx?.as_of} fileName={ctx?.program?.label ?? "program"} />
             ) : (
               <ScheduleTable items={items} diff={diff} placedOn={ctx?.flock?.placed_on ?? ctx?.as_of} />
             )}
