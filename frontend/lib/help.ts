@@ -762,7 +762,7 @@ export const HELP: HelpTopic[] = [
       {
         title: l("계정", "Accounts"),
         steps: [
-          l("'계정 만들기'에서 이름, 로그인 아이디(영문 또는 이메일), 휴대폰 번호(연락처, 선택), 종류(농장주·수의사·연구원·관리자), 볼 수 있는 농장을 정합니다.", "In Create account set name, login ID (letters or an email), phone number (contact, optional), type (farm, vet, researcher, admin) and accessible farms."),
+          l("'계정 만들기'에서 이름, 로그인 아이디(영문 또는 이메일), 휴대폰 번호(연락처, 선택), 역할(농장·연구원·수의사·직원·관리자)을 정합니다. 농장 계정이면 볼 수 있는 농장을 찾아서 고릅니다.", "In Create account set name, login ID (letters or an email), phone number (contact, optional), role (farm, researcher, vet, staff, admin). For farm accounts, search and pick the farms they can see."),
           l("저장하면 임시 비밀번호(6자리)가 한 번 나옵니다. '안내 문구 복사'로 전달하세요.", "Saving shows a 6-digit temporary password once. Use Copy instructions to send it."),
           l("잠긴 계정은 '잠금 풀기', 비밀번호를 잊으면 '비밀번호 초기화'를 씁니다. '사용'을 끄면 바로 로그아웃됩니다.", "Use Unlock for locked accounts and Reset password for forgotten ones. Turning off Active signs the user out immediately."),
         ],

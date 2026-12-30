@@ -20,7 +20,7 @@ import "../app/palettes.css";
 import ThemePicker, { PALETTES, type Mode, type Palette } from "./ThemePicker";
 
 const BANSUK = new Set(["bansuk_vet", "bansuk_staff", "admin", "lab_researcher"]);
-const ROLE: Record<string, string> = { admin: "반석 관리자", bansuk_vet: "수의사", bansuk_staff: "반석 연구원", lab_researcher: "연구원", platform_admin: "플랫폼 관리자" };
+const ROLE: Record<string, string> = { admin: "관리자", bansuk_vet: "수의사", bansuk_staff: "직원 (운영)", lab_researcher: "연구원 (검사실)", platform_admin: "플랫폼 관리자" };
 
 type Item = { href: string; label: string; group: string; icon: string; hide?: boolean };
 

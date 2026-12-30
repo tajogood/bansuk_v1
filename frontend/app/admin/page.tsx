@@ -15,11 +15,42 @@ import NeedLogin from "@/components/NeedLogin";
 const ROLE_ORDER: Role[] = ["farm_owner", "lab_researcher", "bansuk_vet", "bansuk_staff", "admin"];
 const ROLE_HELP: Record<Role, string> = {
   farm_owner: k("고른 농장만 보고 입력합니다"),
-  lab_researcher: k("검사 접수함·결과 입력·성적서, 농장 목록(일령·특이사항). 생산 자료는 안 봄"),
-  bansuk_vet: k("모든 농장, 보고서 발행, 분석기"),
-  bansuk_staff: k("모든 농장, 보고서 발행, 분석기"),
-  admin: k("위 권한 + 계정·농장 관리"),
+  lab_researcher: k("검사 접수, 결과 입력, 성적서 발행. 농장 생산 자료는 보지 않고 소견도 쓰지 않습니다"),
+  bansuk_vet: k("직원이 하는 일 전부와 기상 위험 규칙, 전체 현황의 기본 화면 배치"),
+  bansuk_staff: k("모든 농장 현황, 컨설팅, 백신, 부검, 검사 소견·발행, 분석"),
+  admin: k("모든 권한. 계정과 농장을 만들고 고칩니다"),
 };
+const ROLE_NAME: Record<Role, string> = {
+  farm_owner: k("농장"), lab_researcher: k("연구원 (검사실)"), bansuk_vet: k("수의사"), bansuk_staff: k("직원 (운영)"), admin: k("관리자"),
+};
+
+/** 농장 고르기: 고른 농장은 위에 모이고, 아래에서 이름·지역으로 찾아 더한다 */
+function FarmPicker({ farms, value, onChange }: { farms: AdminFarm[]; value: number[]; onChange: (ids: number[]) => void }) {
+  const t = tr;
+  const [find, setFind] = useState("");
+  const picked = value.map((id) => farms.find((f) => f.id === id)).filter((f): f is AdminFarm => !!f);
+  const w = find.trim().toLowerCase();
+  const rest = farms.filter((f) => f.active && !value.includes(f.id) && (!w || `${f.name} ${f.region ?? ""}`.toLowerCase().includes(w)));
+  return (
+    <div className="ad-farms">
+      {picked.length > 0 ? (
+        <ul className="ad-picked" aria-label={t("고른 농장")}>
+          {picked.map((f) => (
+            <li key={f.id}><button type="button" onClick={() => onChange(value.filter((x) => x !== f.id))} aria-label={t("{name} 빼기", { name: f.name })}>{f.name}<span aria-hidden>×</span></button></li>
+          ))}
+        </ul>
+      ) : <p className="an-muted">{t("아직 고른 농장이 없습니다.")}</p>}
+      <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder={t("농장 이름이나 지역으로 찾기")} aria-label={t("농장 이름이나 지역으로 찾기")}
+        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (w && rest.length === 1) { onChange([...value, rest[0].id]); setFind(""); } } }} />
+      <ul className="ad-farmlist">
+        {rest.map((f) => (
+          <li key={f.id}><button type="button" onClick={() => onChange([...value, f.id])}><span>{f.name}</span><small>{f.region}</small></button></li>
+        ))}
+        {!rest.length && <li className="an-muted">{t("찾는 농장이 없습니다.")}</li>}
+      </ul>
+    </div>
+  );
+}
 const STATUS: Record<AccountStatus, string> = {
   active: k("사용 중"),
   temp: k("첫 로그인 전"),
@@ -247,7 +278,7 @@ export default function AdminPage() {
   if (session.user.role !== "admin")
     return (
       <main className="an-wrap">
-        <p className="an-pad">{t("반석 관리자 계정에서만 쓸 수 있습니다.")}</p>
+        <p className="an-pad">{t("관리자 계정에서만 쓸 수 있습니다.")}</p>
       </main>
     );
 
@@ -287,7 +318,7 @@ export default function AdminPage() {
                 {(
                   [
                     ["all", t("전체")],
-                    ["bansuk", t("반석")],
+                    ["bansuk", t("컨설팅사")],
                     ["farm", t("농장")],
                   ] as const
                 ).map(([k, l]) => (
@@ -478,7 +509,7 @@ export default function AdminPage() {
             <label>
               {t("로그인 아이디 (영문 또는 이메일)")}
               <input type="text" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={userDraft.email}
-                onChange={(e) => setUserDraft({ ...userDraft, email: e.target.value })} placeholder={t("예: bansuk 또는 name@example.com")} required={!userDraft.id} />
+                onChange={(e) => setUserDraft({ ...userDraft, email: e.target.value })} placeholder={t("예: hong 또는 name@example.com")} required={!userDraft.id} />
               {userDraft.id && !userDraft.email && <small className="an-muted">{t("비워 두면 본인이 다음 로그인 때 직접 등록합니다")}</small>}
             </label>
             <label>
@@ -491,7 +522,7 @@ export default function AdminPage() {
                 <label key={r} className="ad-radio">
                   <input type="radio" name="role" checked={userDraft.role === r} onChange={() => setUserDraft({ ...userDraft, role: r })} />
                   <span>
-                    <b>{{ farm_owner: t("농장"), lab_researcher: t("연구원"), bansuk_vet: t("수의사"), bansuk_staff: t("반석 직원"), admin: t("반석 관리자") }[r]}</b>
+                    <b>{t(ROLE_NAME[r])}</b>
                     <small>{t(ROLE_HELP[r])}</small>
                   </span>
                 </label>
@@ -500,25 +531,7 @@ export default function AdminPage() {
             {userDraft.role === "farm_owner" && (
               <fieldset>
                 <legend>{t("볼 수 있는 농장")}</legend>
-                <div className="an-checks">
-                  {farms
-                    .filter((f) => f.active || userDraft.farm_ids.includes(f.id))
-                    .map((f) => (
-                      <label key={f.id} className="an-check">
-                        <input
-                          type="checkbox"
-                          checked={userDraft.farm_ids.includes(f.id)}
-                          onChange={(e) =>
-                            setUserDraft({
-                              ...userDraft,
-                              farm_ids: e.target.checked ? [...userDraft.farm_ids, f.id] : userDraft.farm_ids.filter((x) => x !== f.id),
-                            })
-                          }
-                        />
-                        {f.name}
-                      </label>
-                    ))}
-                </div>
+                {farms.length > 0 && <FarmPicker farms={farms} value={userDraft.farm_ids} onChange={(farm_ids) => setUserDraft({ ...userDraft, farm_ids })} />}
                 {!farms.length && <p className="an-muted">{t("먼저 농장 탭에서 농장을 만들어 주세요.")}</p>}
               </fieldset>
             )}

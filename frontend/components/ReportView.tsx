@@ -1,5 +1,5 @@
 import LayCurveChart from "./LayCurveChart";
-import { k, locale, tr as t, useT } from "@/lib/i18n";
+import { k, locale, tr as t, useT, orgName } from "@/lib/i18n";
 import type { FlockReport, MetricRow } from "@/lib/types";
 
 const METRIC: Record<string, { label: string; unit: string; digits: number }> = {
@@ -71,7 +71,7 @@ export default function ReportView({ r }: { r: FlockReport }) {
     <article className="report">
       <header className="r-head">
         <div>
-          <p className="r-org">{t("반석엘티씨 · 반석가금진료연구소")}</p>
+          <p className="r-org">{r.meta.issuer?.name ?? orgName()}</p>
           <h1>{t("계군 산란 성적 보고서")}</h1>
         </div>
         <dl className="r-id">
@@ -280,7 +280,7 @@ export default function ReportView({ r }: { r: FlockReport }) {
       </section>
 
       <footer className="r-foot">
-        {t("반석엘티씨 / 반석가금진료연구소 · 충청북도 음성군 대소면 대금로 54번길 8 · 본 보고서는 기록된 생산 자료에 근거한 분석이며, 기록되지 않은 사양·환경 요인은 반영하지 않았습니다.")}
+        {[r.meta.issuer?.name ?? orgName(), r.meta.issuer?.address].filter(Boolean).join(" · ")} · {t("본 보고서는 기록된 생산 자료에 근거한 분석이며, 기록되지 않은 사양·환경 요인은 반영하지 않았습니다.")}
       </footer>
     </article>
   );

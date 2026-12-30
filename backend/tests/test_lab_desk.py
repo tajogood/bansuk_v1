@@ -52,7 +52,7 @@ def H(c, phone):
 def test_researcher_sees_only_lab_work(client):
     c, ids = client, client.ids
     r = H(c, "01044444444")
-    assert c.get("/api/me", headers=r).json()["user"]["role_label"] == "연구원"
+    assert c.get("/api/me", headers=r).json()["user"]["role_label"] == "연구원 (검사실)"
     # 생산 자료·대시보드는 막힌다
     for url in (f"/api/farms/{ids['farm']}/daily", "/api/bansuk/overview", f"/api/farms/{ids['farm']}/economics", "/api/epidemic", "/api/cases"):
         assert c.get(url, headers=r).status_code == 403, url

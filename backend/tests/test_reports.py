@@ -88,7 +88,8 @@ def test_issue_requires_bansuk_and_freezes_result(client):
     r = client.post(f"/api/reports/flocks/{fid}/issue", headers=vet, json={"reviewer_note": "검토 완료"})
     assert r.status_code == 200
     no = r.json()["meta"]["report_no"]
-    assert no.startswith(f"BS{TODAY:%y}-RPT-")
+    assert no.startswith(f"{TODAY:%y}-RPT-")  # 기관 약자를 정하지 않은 컨설팅사
+    assert "issuer" in r.json()["meta"]
 
     got = client.get(f"/api/reports/issued/{no}", headers=owner).json()  # 농장주도 자기 농장 발행본은 열람
     assert got["meta"]["data_changed_since_issue"] is False
@@ -113,3 +114,23 @@ def test_csv_and_dashboard(client):
     assert len(lines) == 61
     d = client.get(f"/api/farms/{client.ids['farm']}/dashboard", headers=h).json()
     assert d["houses"][0]["house"]["name"] == "1동"
+
+
+def test_report_issuer_follows_consultancy(client):
+    """보고서의 기관 이름·주소·번호는 그 농장의 컨설팅사 것을 쓴다."""
+    from app.models import Consultancy, LabLetterhead
+
+    db = SessionLocal()
+    c = Consultancy(name="가나컨설팅")
+    db.add(c)
+    db.flush()
+    db.add(LabLetterhead(consultancy_id=c.id, name="가나컨설팅 연구소", address="어느 시 어느 길 1", numbering={"prefix": "GN"}))
+    db.get(Farm, client.ids["farm"]).consultancy_id = c.id
+    for u in db.query(User).filter(User.consultancy_id.isnot(None) | User.role.in_(["admin", "bansuk_vet", "bansuk_staff"])):
+        u.consultancy_id = c.id
+    db.commit()
+    db.close()
+    vet = auth(client, "01011111111")
+    m = client.post(f"/api/reports/flocks/{client.ids['target']}/issue", headers=vet, json={}).json()["meta"]
+    assert m["report_no"] == f"GN{TODAY:%y}-RPT-0001"
+    assert m["issuer"] == {"name": "가나컨설팅 연구소", "address": "어느 시 어느 길 1"}

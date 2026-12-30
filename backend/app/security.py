@@ -39,10 +39,10 @@ FARM_ROLES = {"farm_owner", "farm_manager", "farm_worker", "farm_viewer"}
 FARM_STAFF_ROLES = {"farm_manager", "farm_worker", "farm_viewer"}
 ROLE_LABELS = {
     "platform_admin": "플랫폼 관리자",
-    "admin": "컨설팅사 관리자",
+    "admin": "관리자",
     "bansuk_vet": "수의사",
-    "lab_researcher": "연구원",
-    "bansuk_staff": "컨설팅사 직원",
+    "lab_researcher": "연구원 (검사실)",
+    "bansuk_staff": "직원 (운영)",
     "farm_owner": "농장주",
     "farm_manager": "관리인",
     "farm_worker": "동 담당",

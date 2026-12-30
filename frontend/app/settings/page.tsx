@@ -286,7 +286,7 @@ function Staff({ d, token, farmId, done, fail }: Common) {
       <section className="sh-card sh-form">
         <h2>{t("직원 계정 만들기")}</h2>
         <label>{t("이름")}<input value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} /></label>
-        <label>{t("로그인 아이디 (영문 또는 이메일)")}<input type="text" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} placeholder={t("예: bansuk 또는 name@example.com")} /></label>
+        <label>{t("로그인 아이디 (영문 또는 이메일)")}<input type="text" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} placeholder={t("예: hong 또는 name@example.com")} /></label>
         <label>{t("휴대폰 번호 (연락처, 선택)")}<input inputMode="tel" value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} placeholder="010-0000-0000" /></label>
         <div className="sh-seg st-seg3" role="radiogroup" aria-label={t("권한")}>
           {Object.entries(d.labels.staff_roles).map(([k, l]) => (

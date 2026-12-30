@@ -18,8 +18,9 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import DailyRecord, Farm, Flock, FlockLocation, House, IssuedReport, User
+from ..models import Consultancy, DailyRecord, Farm, Flock, FlockLocation, House, IssuedReport, LabLetterhead, User
 from ..security import BANSUK_ROLES, current_user, require_farm
+from ..services import labno
 from ..services.analysis import flock_csv_rows, flock_report, house_trends
 
 router = APIRouter(prefix="/api", tags=["reports"])
@@ -80,6 +81,13 @@ def dashboard(
     return {"farm": {"id": farm.id, "name": farm.name}, "date": end.isoformat(), "houses": house_trends(db, farm_id, end, days)}
 
 
+def _issuer(db: Session, cid: int | None) -> dict:
+    """보고서에 적는 발행 기관: 그 농장 컨설팅사의 성적서 발행 기관 정보, 없으면 컨설팅사 이름만."""
+    lh = db.query(LabLetterhead).filter(LabLetterhead.consultancy_id == cid).first() if cid else None
+    c = db.get(Consultancy, cid) if cid else None
+    return {"name": (lh.name if lh else None) or (c.name if c else None), "address": lh.address if lh else None}
+
+
 def _build(db: Session, flock: Flock, age_from, age_to, baseline) -> dict:
     try:
         rep = flock_report(db, flock.id, age_from, age_to, baseline)
@@ -112,7 +120,8 @@ def preview(
 ):
     flock = _flock_checked(db, user, flock_id)
     rep = _build(db, flock, age_from, age_to, baseline)
-    rep["meta"] = {"status": "preview", "generated_at": dt.datetime.now().isoformat(timespec="seconds")}
+    rep["meta"] = {"status": "preview", "generated_at": dt.datetime.now().isoformat(timespec="seconds"),
+                   "issuer": _issuer(db, db.get(Farm, flock.farm_id).consultancy_id)}
     return rep
 
 
@@ -130,13 +139,16 @@ def issue(flock_id: int, body: IssueIn, user: User = Depends(current_user), db: 
     flock = _flock_checked(db, user, flock_id)
     rep = _build(db, flock, body.age_from, body.age_to, body.baseline)
     today = dt.date.today()
-    seq = db.query(IssuedReport).filter(IssuedReport.report_no.like(f"BS{today:%y}-RPT-%")).count() + 1
-    report_no = f"BS{today:%y}-RPT-{seq:04d}"
+    cid = db.get(Farm, flock.farm_id).consultancy_id
+    head = f"{labno.settings(db, cid)['prefix']}{today:%y}-RPT-"  # 검사 접수번호와 같은 기관 약자
+    seq = db.query(IssuedReport).filter(IssuedReport.report_no.like(f"{head}%")).count() + 1
+    report_no = f"{head}{seq:04d}"
     rep["meta"] = {
         "status": "issued",
         "report_no": report_no,
         "issued_at": dt.datetime.now().isoformat(timespec="seconds"),
         "issued_by": user.name,
+        "issuer": _issuer(db, cid),
         "reviewer_note": body.reviewer_note,
     }
     db.add(
@@ -162,6 +174,8 @@ def get_issued(report_no: str, user: User = Depends(current_user), db: Session =
         raise HTTPException(404, "발행된 보고서를 찾을 수 없습니다")
     require_farm(db, user, r.farm_id)
     payload = dict(r.payload)
+    if not (payload.get("meta") or {}).get("issuer"):  # 발행 기관을 담기 전에 발행한 보고서
+        payload["meta"] = {**(payload.get("meta") or {}), "issuer": _issuer(db, db.get(Farm, r.farm_id).consultancy_id)}
     # 발행 후 원자료가 바뀌었는지 알려준다 (보고서 내용 자체는 발행 당시 그대로)
     if r.flock_id:
         now = flock_report(db, r.flock_id, r.params.get("age_from"), r.params.get("age_to"), r.params.get("baseline", "past"))

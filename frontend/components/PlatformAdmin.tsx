@@ -207,7 +207,7 @@ export default function PlatformAdmin({ token, embedded = false }: { token: stri
             <label>
               {t("로그인 아이디 (영문 또는 이메일)")}
               <input type="text" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={adminDraft.email}
-                onChange={(e) => setAdminDraft({ ...adminDraft, email: e.target.value })} placeholder={t("예: bansuk 또는 name@example.com")} required />
+                onChange={(e) => setAdminDraft({ ...adminDraft, email: e.target.value })} placeholder={t("예: hong 또는 name@example.com")} required />
             </label>
             <label>
               {t("휴대폰 번호 (연락처, 선택)")}

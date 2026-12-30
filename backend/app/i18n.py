@@ -112,6 +112,7 @@ EXACT: dict[str, str] = {
     "왕란": "Jumbo", "특란": "Extra large", "대란": "Large", "중란": "Medium", "소란": "Small",
     "쌍란": "Double yolk", "무대": "Mudae", "무중": "Mujung", "크랙": "Cracked", "파란": "Broken",
     # 역할·상태·기록
+    "관리자": "Admin", "직원 (운영)": "Staff (operations)", "연구원 (검사실)": "Researcher (lab)",
     "컨설팅사 관리자": "Consultancy admin", "수의사·연구원": "Vet / researcher", "컨설팅사 직원": "Consultancy staff", "농장": "Farm",
     "시스템": "System",
     "초기 관리자 생성": "First admin created", "계정 생성": "Account created", "계정 수정": "Account updated",

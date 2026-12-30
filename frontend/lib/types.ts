@@ -121,6 +121,7 @@ export type FlockReport = {
     issued_by?: string;
     reviewer_note?: string | null;
     data_changed_since_issue?: boolean;
+    issuer?: { name: string | null; address: string | null };
   };
 };
 
