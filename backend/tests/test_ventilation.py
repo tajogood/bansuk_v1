@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Farm, House, UserFarm, WeatherDay  # noqa: E402
-from app.routers.ventilation import EXAMPLE  # noqa: E402
+from app.routers.ventilation import EXAMPLE as _EXAMPLE  # noqa: E402
 from app.services import ventilation as V  # noqa: E402
 from app.services import weather  # noqa: E402
 from app.services.vaccines import local_today  # noqa: E402
@@ -18,6 +18,8 @@ from tests.helpers import em, make_user  # noqa: E402
 
 T = local_today()
 CTRL = {"fans": 10, "speed": 100, "opening": 50, "night_fans": None, "night_from": 20, "night_to": 7}
+
+EXAMPLE = {**_EXAMPLE, "floor_kind": "sealed"}
 
 
 def _wx(lo, hi, dew, sun=0):
@@ -316,3 +318,14 @@ def test_empty_floor():
     assert t(run([n, n // 2, n]))[1] < t(full)[1] + 0.5
     s = [f["steps"][-1]["bc"] for f in top]
     assert s[2][5] == pytest.approx(s[2][6] + max(0, s[2][10]), rel=0.01)  # 올라온 공기는 틈으로 빠져나간다
+
+
+def test_shared_storeys():
+    """한 공간인 여러 층: 위가 더 따뜻하지만 막힌 층보다 훨씬 고르다. 풍량은 1층 계사 셋만큼이다."""
+    run = lambda **k: [f["steps"][-1] for f in V.building({**EXAMPLE, "floors": 3, **k}, _flat(-5, hours=49), None, band=False)]  # noqa: E731
+    gap = lambda r: r[2]["mean"] - r[0]["mean"]  # noqa: E731
+    sealed, open_, side = run(floor_kind="sealed"), run(floor_kind="walk"), run(floor_kind="side", void_width=2)
+    assert 0 < gap(open_) < gap(sealed) and 0 < gap(side) < gap(sealed)
+    assert open_[0]["fans"] == open_[2]["fans"] and open_[0]["q"] == pytest.approx(3 * V.building(EXAMPLE, _flat(-5, hours=49), None, band=False)[0]["steps"][-1]["q"], rel=0.2)
+    lone = run(floor_birds=[0, 0, EXAMPLE["birds"]])
+    assert lone[0]["mean"] < lone[2]["mean"] and lone[0]["mean"] > 0

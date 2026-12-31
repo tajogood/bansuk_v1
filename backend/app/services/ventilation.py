@@ -3,7 +3,7 @@
 공간: 길이 NX=12칸 × 높이 3층(아래·가운데·위) × 가로 2(벽 쪽·가운데) = 72칸. 공기는 몇 분이면 갈리므로 15분마다 그때의 평형을 풀고(열은 뉴턴법),
 느린 것(바닥 콘크리트, 케이지·급이 설비)은 열용량을 가진 덩어리로 시간에 따라 이어 푼다. 공기는 앞에서 뒤로만 흐르므로 길이 칸을 차례로 6×6 연립으로 푼다.
 며칠을 빠르게 훑는 계산이다. 한 시각의 공기 흐름은 화면의 CFD 풀이기(frontend/components/vent/cfd.ts)가 여기서 낸 경계조건(bc)으로 푼다.
-여러 층(building): 층마다 이 계산을 하고, 층 사이 구멍(계단·계란·계분 벨트 자리)으로 굴뚝효과가 밀어 올리는 공기와 콘크리트 바닥을 지나는 열로 잇는다.
+여러 층(building) 가운데 바닥이 막힌 구조(sealed): 층마다 이 계산을 하고, 층 사이 구멍(계단·계란·계분 벨트 자리)으로 굴뚝효과가 밀어 올리는 공기와 콘크리트 바닥을 지나는 열로 잇는다.
   구멍 압력차 = g·층높이·(바깥 밀도 − 안 밀도). 안이 바깥보다 따뜻하면 위로, 차가우면 아래로 흐른다.
 
 출처
@@ -347,9 +347,9 @@ def schedule(spec: dict, wx: list[dict], control: dict | None) -> dict:
         area = (spec["inlet_area"] if end else spec["side_area"]) * cur["opening"] / 100
         jet = 0.0
         if not end and cur["n"] > 0:  # 보정 아르키메데스 수에서 (Ts−T0) 를 뺀 앞부분: 입기창 하나 몫
-            bays = 2 * spec["length"] / JET_BAY
+            bays = 2 * spec["length"] / JET_BAY * spec.get("levels", 1)
             qb = max(1e-4, (cur["q"] / min(1.0, cur["n"])) * (1 - cur["leak_share"]) / bays)
-            B, H = JET_BAY, spec["height"]
+            B, H = JET_BAY, spec["height"] / spec.get("levels", 1)
             jet = G * CD * area / bays * (B + H) * B * H / qb ** 2
         rows.append((to, rh, tsa, hour, ts, ws, float(w_of(to, rh)), q, leak, 1.0 if end else 0.0, jet, sun, cur["n"], cur["opening"], cur["dp"], float(cur["n"] * fan_watts(fan, cur["dp"], speed) / 1000),
                      1.0 if padded else 0.0) + (0.0,) * 12)
@@ -388,7 +388,7 @@ def march(specs: list[dict], plans: list[dict], shake: list[dict]) -> dict:
     L, W, H = arr(lambda x: x["length"]), arr(lambda x: x["width"]), arr(lambda x: x["height"])
     cage = np.array([x["housing"] == "cage" for x in specs])[:, None]
     base = arr(base_heat) * sk["heat"] / NX
-    layer = np.array([[1, 1, 0.58] if c else [1, 0, 0] for c in cage[:, 0]])
+    layer = np.array([x.get("layer_w") or ([1, 1, 0.58] if x["housing"] == "cage" else [1, 0, 0]) for x in specs])
     birds = np.repeat(layer / layer.sum(1, keepdims=True) / NW, NW, axis=1)  # 칸마다 닭의 몫 (E,6)
     nh3 = arr(nh3_rate) * sk["nh3"] / NX
     wall = np.array([e["wall"] for e in env]) * arr(lambda x: x["u_wall"]) / NX * sk["ua"]
@@ -412,7 +412,8 @@ def march(specs: list[dict], plans: list[dict], shake: list[dict]) -> dict:
     out["store"] = np.zeros((n, E, 2))  # 바닥·설비가 공기에 주는 열 W
     eye = np.eye(NJ)
     pairs = [(j, j + NW, 0) for j in range(NJ - NW)] + [(j * NW, j * NW + 1, 1) for j in range(NL)]  # 위아래, 벽-가운데
-    pl = PLUME * sk["plume"]
+    gate = np.array([(x.get("rise") or [1.0, 1.0]) * NL for x in specs])  # 위아래로 통하는 몫: 층 바닥이 가리는 만큼 줄어든다 (벽 쪽, 가운데)
+    pl = PLUME * sk["plume"][:, None] * gate
     for s in range(-WARM, n):
         kf_, ks_ = (kf, ks) if s >= 0 else (kf * 0, ks * 0)
         to, _rh, tsa, hour, ts, ws, wo, q0, leak, end, jet = A[max(0, s)].T[:11]
@@ -444,7 +445,7 @@ def march(specs: list[dict], plans: list[dict], shake: list[dict]) -> dict:
             mv = (MIX0 + MIXV * vel) * sk["mix"]
             M = (thru * COL + give + out_j)[:, :, None] * eye - move
             for a, b, side in pairs:
-                m = mv * (dx * H / NL if side else dx * W / NW)
+                m = mv * (dx * H / NL if side else dx * W / NW * gate[:, a])
                 M[:, a, a] += m; M[:, b, b] += m; M[:, a, b] -= m; M[:, b, a] -= m  # noqa: E702
             qu = up_q * COL
             # 열: 닭의 현열이 온도에 따라 바뀌므로 두 번 고쳐 푼다
@@ -456,12 +457,12 @@ def march(specs: list[dict], plans: list[dict], shake: list[dict]) -> dict:
                 s0 = shares(cage, t)[1] * sk["sens"][:, None]
                 d = (shares(cage, t + 0.5)[1] * sk["sens"][:, None] - s0) / 0.5
                 stay = np.ones((E, NJ))
-                stay[:, :NJ - NW] -= pl[:, None]
+                stay[:, :NJ - NW] -= pl[:, :NJ - NW]
                 J = (kb * d * stay)[:, :, None] * eye
                 src = kb * (s0 - d * t) * stay
                 for j in range(NJ - NW):  # 위층으로 오르는 몫
-                    J[:, j + NW, j] += pl * kb[:, j] * d[:, j]
-                    src[:, j + NW] += pl * kb[:, j] * (s0 - d * t)[:, j]
+                    J[:, j + NW, j] += pl[:, j] * kb[:, j] * d[:, j]
+                    src[:, j + NW] += pl[:, j] * kb[:, j] * (s0 - d * t)[:, j]
                 t = np.linalg.solve(K - J, (rhs + src)[:, :, None])[:, :, 0]
             tot, sen = shares(cage, t)
             lat = kb * np.maximum(0.05, tot - sen * sk["sens"][:, None]) / HFG / RHO
@@ -487,9 +488,43 @@ def march(specs: list[dict], plans: list[dict], shake: list[dict]) -> dict:
     return out
 
 
+def shared(spec: dict) -> bool:
+    """여러 층이 한 공간인지 (층 바닥이 복도에만 있거나 가운데가 뚫렸거나)."""
+    return int(spec.get("floors", 1)) > 1 and spec.get("floor_kind", "sealed") != "sealed"
+
+
+def whole(spec: dict) -> dict:
+    """한 공간인 여러 층을 높은 계사 하나로. 층 바닥은 위아래로 섞이고 오르는 것을 가리는 몫(rise)으로 들어간다."""
+    n = int(spec["floors"])
+    hens = (list(spec.get("floor_birds") or []) + [spec["birds"]] * n)[:n]
+    W = spec["width"]
+    if spec["floor_kind"] == "side":  # 양옆 바닥, 가운데 뚫림
+        gap = min(W, spec.get("void_width", 3.0))
+        rise = [max(0.0, gap - W / 2) / (W / 2), min(1.0, gap / (W / 2))]
+    else:  # 케이지 사이 복도에만 바닥 (구멍 난 판)
+        rows = max(1, round((W - 1.2) / 2.9))
+        aisle = 1 - rows * min(1.7, (W - 1.2) / rows - 1) / W
+        rise = [1 - aisle * (1 - spec.get("deck_open", 40) / 100)] * 2
+    share = [[max(0.0, min((f + 1) / n, (j + 1) / NL) - max(f / n, j / NL)) for j in range(NL)] for f in range(n)]
+    lw = [sum(hens[f] * share[f][j] for f in range(n)) for j in range(NL)]
+    return {**spec, **{k: spec[k] * n for k in ("height", "tiers", "fans", "side_area", "inlet_area", "pad_area")}, "birds": sum(hens), "places": spec["birds"] * n, "floors": 1, "levels": n,
+            "rise": rise, "layer_w": lw if sum(lw) else [1, 1, 1], "share": share, "hens": hens}
+
+
 def building(spec: dict, wx: list[dict], control: dict | None, band: bool = True) -> list[dict]:
     """1층부터 맨 위층까지. 층 사이로 오가는 공기와 열은 앞서 푼 이웃 층 온도로 정하고 되풀이해 맞춘다.
     floor_birds 로 층마다 수수를 달리 둘 수 있다. 0 이면 빈 층: 팬을 끄고 입기창을 닫으며, 공기는 벽 틈과 층 사이 구멍으로만 드나든다."""
+    if shared(spec):
+        sp = whole(spec)
+        n = sp["levels"]
+        c = control and {**control, "fans": control["fans"] * n, "night_fans": None if control["night_fans"] is None else control["night_fans"] * n}
+        plan, sh = schedule(sp, wx, c), shakes() if band else shakes(1)
+        r = march([sp] * len(sh), [plan] * len(sh), sh)
+        out = []
+        for f in range(n):  # 층마다 그 높이의 칸만 모아 본다. 팬·풍량·전력은 건물 전체 값
+            w = np.repeat(np.array(sp["share"][f]) * n, NW) / NW
+            out.append({**_pack(sp, plan, {**{k: v for k, v in r.items() if k != "birds"}, "birds": w}), "empty": sp["hens"][f] <= 0})
+        return out
     n = int(spec.get("floors", 1))
     specs = [{**spec, "u_roof": spec["u_roof"] if f == n - 1 else 0.0} for f in range(n)]
     hens = (list(spec.get("floor_birds") or []) + [spec["birds"]] * n)[:n]
@@ -650,11 +685,12 @@ def check_design(spec: dict, hot: list[dict], cold: list[dict], year: list[dict]
     rows = []
     for i, x in enumerate(sp):
         a, b = r[2 * i], r[2 * i + 1]
-        full = solve_flow(x, x["fans"], 1.0, None, tunnel(x, 99))
+        y = whole(x) if shared(x) else x
+        full = solve_flow(y, y["fans"], 1.0, None, tunnel(y, 99))
         rows.append({"fans": x["fans"], "hot_max": a["max"], "hot_et": a["et_max"], "hot_h": a["hot_h"], "v_max": a["v_max"], "dp_max": max(a["dp_max"], b["dp_max"]), "cold_min": b["min"], "cold_h": b["cold_h"],
-                     "cold_co2": b["co2_max"], "cold_nh3": b["nh3_max"], "q_max": round(full["q"] * 3600), "q_bird": round(full["q"] * 3600 / x["birds"], 1), "kwh_year": _year_kwh(x, year) if x["fans"] == n else None})
+                     "cold_co2": b["co2_max"], "cold_nh3": b["nh3_max"], "q_max": round(full["q"] * 3600), "q_bird": round(full["q"] * 3600 / max(1, y["birds"]), 1), "kwh_year": _year_kwh(y, year) if x["fans"] == n else None})
     # 전력은 모든 층을 더한다
-    if int(spec.get("floors", 1)) > 1:
+    if int(spec.get("floors", 1)) > 1 and not shared(spec):
         for x in rows:
             if x["kwh_year"] is not None:
                 x["kwh_year"] += (int(spec["floors"]) - 1) * _year_kwh({**spec, "u_roof": 0.0}, year)

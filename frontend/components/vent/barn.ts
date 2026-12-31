@@ -20,10 +20,37 @@ export function fanSpots(s: Size, fanMm: number): Spot[] {
   return out;
 }
 
-export function cageRows(s: VentSpec) {
-  const cage = s.housing === "cage", rows = cage ? Math.max(1, Math.round((s.width - 1.2) / 2.9)) : 1;
-  const wide = cage ? Math.min(1.7, (s.width - 1.2) / rows - 1) : s.width - 1;
-  return { rows, wide, at: Array.from({ length: rows }, (_, r) => ((r + 0.5) * s.width) / rows), y0: cage ? 0.25 : 0, y1: cage ? 0.25 + s.height * 0.82 : 0.35, x0: s.length * 0.07, x1: s.length * 0.93, tiers: cage ? s.tiers : 1 };
+/** 한 공간인 여러 층을 높은 계사 하나로 본 것. levels: 층수, hens: 층마다 수수, deck: 층 바닥의 모양 */
+export type Barn = VentSpec & { levels: number; hens: number[]; deck: "none" | "walk" | "side" };
+export const isShared = (s: VentSpec) => s.floors > 1 && s.floor_kind !== "sealed";
+export function barnOf(s: VentSpec): Barn {
+  if (!isShared(s)) return { ...s, levels: 1, hens: [s.birds], deck: "none" };
+  const n = s.floors, hens = Array.from({ length: n }, (_, f) => s.floor_birds?.[f] ?? s.birds);
+  return { ...s, height: s.height * n, fans: s.fans * n, side_area: s.side_area * n, inlet_area: s.inlet_area * n, pad_area: s.pad_area * n, birds: hens.reduce((a, b) => a + b, 0), floors: 1, levels: n, hens, deck: s.floor_kind === "side" ? "side" : "walk" };
+}
+
+/** 층이 여럿이면 층마다 고르게 달고, 켜는 차례는 층을 돌아가며 */
+export function spotsOf(s: Barn, fanMm: number): Spot[] {
+  if (s.levels === 1) return fanSpots(s, fanMm);
+  const h = s.height / s.levels, one = fanSpots({ ...s, height: h, fans: s.fans / s.levels }, fanMm);
+  return one.flatMap((p) => Array.from({ length: s.levels }, (_, f) => ({ ...p, y: p.y + f * h })));
+}
+
+/** 케이지 줄과 높이. bands: 층마다 [아래, 위]. 양옆 바닥 구조면 가운데를 비우고 양옆에만 둔다 */
+export function cageRows(s: Barn) {
+  const cage = s.housing === "cage", W = s.width, h = s.height / s.levels, gap = s.deck === "side" ? Math.min(W - 2, s.void_width) : 0;
+  const lay = (from: number, w: number) => { const n = cage ? Math.max(1, Math.round((w - (gap ? 0.6 : 1.2)) / 2.9)) : 1, wide = cage ? Math.max(0.6, Math.min(1.7, (w - (gap ? 0.6 : 1.2)) / n - 1)) : w - (gap ? 0.4 : 1); return { wide, at: Array.from({ length: n }, (_, r) => from + ((r + 0.5) * w) / n) }; };
+  const side = (W - gap) / 2, parts = gap ? [lay(0, side), lay(W - side, side)] : [lay(0, W)];
+  const at = parts.flatMap((p) => p.at), wide = parts[0].wide;
+  return { at, wide, side, gap, bands: Array.from({ length: s.levels }, (_, f): [number, number] => (cage ? [f * h + 0.25, f * h + 0.25 + h * 0.82] : [f * h, f * h + 0.35])), x0: s.length * 0.07, x1: s.length * 0.93, tiers: cage ? s.tiers : 1 };
+}
+
+/** 층 바닥이 폭 방향 [a,b] 구간을 얼마나 뚫어 두는지 (0 막힘 ~ 1 없음) */
+export function deckOpen(s: Barn, a: number, b: number): number {
+  const g = cageRows(s), w = b - a;
+  if (s.deck === "side") return over(a, b, g.side, s.width - g.side) / w;
+  const cages = g.at.reduce((x, z) => x + over(a, b, z - g.wide / 2, z + g.wide / 2), 0) / w; // 케이지는 층을 지나 이어지고 바닥은 복도에만
+  return cages + (1 - cages) * (s.deck_open / 100);
 }
 
 const RHO = 1.2, CP = 1006, HFG = 2.45e6, CO2 = 0.185;
@@ -39,18 +66,18 @@ export function readBc(b: number[]) {
   return { to: b[0], wo: b[1], ts: b[2], ws: b[3], tsa: b[4], q: b[5], leak: b[6], base: b[7], floorW: b[8], steelW: b[9], low: { q: b[10], t: b[11], w: b[12], c: b[13] }, top: { q: b[14], t: b[15], w: b[16], c: b[17] }, heatLow: b[18], heatTop: b[19] };
 }
 
-export type House = { flow: Flow; feed: () => void; until: number; gap: () => number };
+export type House = { flow: Flow; feed: () => void; until: number; levels: number; gap: () => number };
 
 /** 해석 해상도. fine: 길이 1m 을 1 로 본 촘촘함, wall: 벽 쪽을 얼마나 더 잘게 나누는지 */
 export const GRIDS = [{ fine: 0.7, wall: 0.4 }, { fine: 1, wall: 0.7 }, { fine: 1.4, wall: 0.9 }, { fine: 2, wall: 1 }] as const;
-export function meshOf(s: { length: number; width: number; height: number }, level: number): [number[], number[], number[]] {
+export function meshOf(s: Barn, level: number): [number[], number[], number[]] {
   const { fine, wall } = GRIDS[level], bays = Math.max(4, Math.round(s.length / 3));
-  return [even(Math.round(bays * 3 * fine), s.length), graded(Math.max(8, Math.round((s.height / 0.28) * fine)), s.height, wall), graded(Math.max(10, Math.round((s.width / 0.5) * fine)), s.width, wall)];
+  return [even(Math.round(bays * 3 * fine), s.length), Array.from({ length: s.levels }, () => graded(Math.max(8, Math.round((s.height / s.levels / 0.28) * fine)), s.height / s.levels, wall)).flat(), graded(Math.max(10, Math.round((s.width / 0.5) * fine)), s.width, wall)];
 }
 
 /** 격자와 경계조건을 세운다. roof: 이 층 위가 지붕인지. from: 이어 받을 앞선 결과 (다른 격자여도 된다), same: 그 결과가 같은 조건의 것인지 */
-export function house(s: VentSpec, st: VentStep, roof: boolean, fanMm: number, level = 1, model: Model = "rng", from?: Flow, same = false): House {
-  const { length: L, width: W, height: H } = s, b = readBc(st.bc), cage = s.housing === "cage", side = !st.end;
+export function house(one: VentSpec, st: VentStep, roof: boolean, fanMm: number, level = 1, model: Model = "rng", from?: Flow, same = false): House {
+  const s = barnOf(one), { length: L, width: W, height: H } = s, tall = H / s.levels, storeys = Array.from({ length: s.levels }, (_, q) => q * tall), b = readBc(st.bc), cage = s.housing === "cage", side = !st.end;
   const f = new Flow(...meshOf(s, level)), { nx, ny, nz, dx, dy, dz, ex, ey, ez, cx, cy, cz } = f;
   f.model = model;
   const vol = new Float32Array(f.n);
@@ -59,8 +86,11 @@ export function house(s: VentSpec, st: VentStep, roof: boolean, fanMm: number, l
   // 케이지: 칸에서 케이지가 차지하는 몫만큼 저항과 열을 준다
   const g = cageRows(s), fill = new Float32Array(f.n);
   let sum = 0;
-  const fx = dx.map((d, i) => over(ex[i], ex[i + 1], g.x0, g.x1) / d), fy = dy.map((d, j) => over(ey[j], ey[j + 1], g.y0, g.y1) / d), fz = dz.map((d, k) => g.at.reduce((a, z) => a + over(ez[k], ez[k + 1], z - g.wide / 2, z + g.wide / 2), 0) / d);
-  for (let k = 0, c = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++, c++) { const v = fx[i] * fy[j] * fz[k]; f.drag[c] = 0.5 * v; fill[c] = v * vol[c]; sum += fill[c]; }
+  const most = Math.max(1, ...s.hens), fx = dx.map((d, i) => over(ex[i], ex[i + 1], g.x0, g.x1) / d), part = (j: number, q: number) => over(ey[j], ey[j + 1], ...g.bands[q]) / dy[j];
+  const fy = dy.map((_, j) => g.bands.reduce((a, _b, q) => a + part(j, q), 0)), hy = dy.map((_, j) => g.bands.reduce((a, _b, q) => a + (part(j, q) * s.hens[q]) / most, 0)), // 자리와 닭(층마다 수수에 견줘)
+     fz = dz.map((d, k) => g.at.reduce((a, z) => a + over(ez[k], ez[k + 1], z - g.wide / 2, z + g.wide / 2), 0) / d);
+  for (let k = 0, c = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++, c++) { const v = fx[i] * fy[j] * fz[k]; f.drag[c] = 0.5 * v; fill[c] = fx[i] * hy[j] * fz[k] * vol[c]; sum += fill[c]; }
+  for (const y of storeys.slice(1)) f.deck(ey.findIndex((e) => Math.abs(e - y) < 1e-6 * H + 1e-6), dz.map((_, k) => deckOpen(s, ez[k], ez[k + 1])));
 
   // 벽과 지붕으로 드나드는 열
   const wall = (c: number, u: number, area: number, t: number) => { const h = (u * area) / (RHO * CP * vol[c]); if (h <= 0) return; f.tw[c] = (f.tw[c] * f.ua[c] + t * h) / (f.ua[c] + h); f.ua[c] += h; };
@@ -105,17 +135,17 @@ export function house(s: VentSpec, st: VentStep, roof: boolean, fanMm: number, l
   if (shut) for (const w of [4, 5]) hole(w, [0, L], [0, H], -b.q / 2);
   else if (side) {
     // 측벽 입기창: 3m 마다 하나 (폭 1.2m), 처마 바로 아래에서 천장 쪽으로 비스듬히. 열린 틈은 칸보다 좁으므로 실제 분출 속도의 운동량을 싣는다
-    const bays = Math.max(4, Math.round(L / 3)), area = Math.max(0.05, (s.side_area * st.opening) / 100), v = main / (0.62 * area), gap = Math.max(0.02, area / (2 * bays) / 1.2);
-    for (let n = 0; n < bays; n++) for (const w of [4, 5]) { const x = ((n + 0.5) * L) / bays; hole(w, [x - 0.6, x + 0.6], [0.88 * H - 0.15, 0.88 * H + 0.15], main / (2 * bays), { ...fresh, u: [0, v * 0.26, v * (w === 4 ? 0.966 : -0.966)], size: gap }); }
-  } else hole(0, [0, W], [H * 0.06, H * 0.88], main, { ...fresh, u: [Math.max(main / (W * H * 0.82), main / (0.62 * Math.max(1, (s.inlet_area * st.opening) / 100))), 0, 0], size: 1 });
+    const bays = Math.max(4, Math.round(L / 3)), area = Math.max(0.05, (s.side_area * st.opening) / 100), v = main / (0.62 * area), cut = 1 / s.levels, gap = Math.max(0.02, (area * cut) / (2 * bays) / 1.2);
+    for (const y of storeys) for (let n = 0; n < bays; n++) for (const w of [4, 5]) { const x = ((n + 0.5) * L) / bays; hole(w, [x - 0.6, x + 0.6], [y + 0.88 * tall - 0.15, y + 0.88 * tall + 0.15], (main * cut) / (2 * bays), { ...fresh, u: [0, v * 0.26, v * (w === 4 ? 0.966 : -0.966)], size: gap }); }
+  } else for (const y of storeys) hole(0, [0, W], [y + tall * 0.06, y + tall * 0.88], main / s.levels, { ...fresh, u: [Math.max(main / (W * H * 0.82), main / (0.62 * Math.max(1, (s.inlet_area * st.opening) / 100))), 0, 0], size: 1 });
   // 도는 팬: 날개 지름과 넓이가 같은 네모
-  const on = fanSpots(s, fanMm).slice(0, Math.ceil(st.fans)), r = (fanMm / 1000) * 0.443;
+  const on = spotsOf(s, fanMm).slice(0, Math.ceil(st.fans)), r = (fanMm / 1000) * 0.443;
   for (const p of on) { const a = p.wall === "end" ? p.z : p.x, lim = p.wall === "end" ? W : L; hole(p.wall === "end" ? 1 : p.wall === "left" ? 4 : 5, [Math.max(0, a - r), Math.min(lim, a + r)], [Math.max(0, p.y - r), Math.min(H, p.y + r)], -b.q / on.length); }
 
   const unit = 1 / (RHO * CP), feed = () => {
     const t = f.f[3];
     for (let c = 0; c < f.n; c++) {
-      const v = fill[c] / sum / vol[c];
+      const v = sum ? fill[c] / sum / vol[c] : 0;
       if (!v) { f.heat[c] = 0; continue; }
       const [tot, sen] = shares(cage, t[c]);
       f.heat[c] = (b.base * sen + b.steelW) * v * unit;
@@ -129,15 +159,15 @@ export function house(s: VentSpec, st: VentStep, roof: boolean, fanMm: number, l
   const heatOut = () => { const t = f.averaged ? f.mean[3] : f.f[3]; let a = 0; for (let c = 0; c < f.n; c++) a += (f.ua[c] * vol[c] * (t[c] - f.tw[c])) / unit; for (const o of f.outs) a += RHO * CP * o.q * t[o.cell]; for (const o of f.inflows) a -= RHO * CP * o.q * o.t; return a; };
   // 든 열과 나간 열의 차이. 닭이 없는 층은 든 열이 거의 없으므로 ㎡당 20W 를 가장 작은 잣대로 둔다
   const gap = () => { const a = heatIn(); return Math.abs(heatOut() - a) / Math.max(Math.abs(a), 20 * L * W); };
-  return { flow: f, feed, gap, until: Math.max(100, Math.min(240, (1.2 * L * W * H) / Math.max(1, b.q))) };
+  return { flow: f, feed, gap, levels: s.levels, until: Math.max(100, Math.min(240, (1.2 * L * W * H) / Math.max(1, b.q))) };
 }
 
 /** 그림에 쓰는 값의 격자. 고른 칸으로 다시 나눠 둔다. 값은 칸 가운데 */
 export type Field = { nx: number; ny: number; nz: number; temp: Float32Array; rh: Float32Array; speed: Float32Array; co2: Float32Array; u: Float32Array; v: Float32Array; w: Float32Array; real: boolean };
-export type Report = { key: string; field: Field; progress: number; done: boolean; cells: number; lo: number; hi: number; avg: number; gap: number; left: number };
+export type Report = { floors: [number, number, number][]; key: string; field: Field; progress: number; done: boolean; cells: number; lo: number; hi: number; avg: number; gap: number; left: number };
 
-export function fieldOf(h: House): { field: Field; lo: number; hi: number; avg: number } {
-  const f = h.flow, m = f.averaged ? f.mean : f.f, nx = Math.min(180, f.nx), ny = Math.min(28, Math.round(f.ny * 1.4)), nz = Math.min(60, Math.round(f.nz * 1.3)), n = nx * ny * nz, z = () => new Float32Array(n);
+export function fieldOf(h: House): { field: Field; lo: number; hi: number; avg: number; floors: [number, number, number][] } {
+  const f = h.flow, m = f.averaged ? f.mean : f.f, nx = Math.min(180, f.nx), ny = Math.min(28 * Math.max(1, Math.round(f.ny / 40)), Math.round(f.ny * 1.4)), nz = Math.min(60, Math.round(f.nz * 1.3)), n = nx * ny * nz, z = () => new Float32Array(n);
   const o: Field = { nx, ny, nz, temp: z(), rh: z(), speed: z(), co2: z(), u: z(), v: z(), w: z(), real: true };
   const w = (c: number[], len: number, k: number) => Array.from({ length: k }, (_, q) => { const x = ((q + 0.5) * len) / k; let i = 0; while (i < c.length - 2 && c[i + 1] < x) i++; return [i, Math.max(0, Math.min(1, (x - c[i]) / (c[i + 1] - c[i])))] as const; });
   const X = w(f.cx, f.ex[f.nx], nx), Y = w(f.cy, f.ey[f.ny], ny), Z = w(f.cz, f.ez[f.nz], nz), sy = f.nx, sz = f.nx * f.ny, into = [o.u, o.v, o.w, o.temp, o.rh, o.co2];
@@ -151,12 +181,12 @@ export function fieldOf(h: House): { field: Field; lo: number; hi: number; avg: 
   }
   for (let c = 0; c < n; c++) { o.rh[c] = rhOf(o.temp[c], o.rh[c]); o.speed[c] = Math.sqrt(o.u[c] ** 2 + o.v[c] ** 2 + o.w[c] ** 2); }
   // 닭이 있는 칸: 부피로 무게를 주고 양 끝 1%를 뺀다
-  const birds: [number, number][] = [];
+  const birds: [number, number, number][] = [], lv = h.levels;
   let all = 0, sum = 0;
-  for (let c = 0; c < f.n; c++) if (f.drag[c] > 0.2) { const v = f.vol(c); birds.push([m[3][c], v]); all += v; sum += v * m[3][c]; }
+  for (let c = 0; c < f.n; c++) if (f.drag[c] > 0.2) { const v = f.vol(c); birds.push([m[3][c], v, Math.floor((f.cy[Math.floor(c / f.nx) % f.ny] / f.ey[f.ny]) * lv)]); all += v; sum += v * m[3][c]; }
   birds.sort((a, b) => a[0] - b[0]);
-  const cut = (p: number) => { let a = 0; for (const [t, v] of birds) if ((a += v) >= all * p) return t; return birds.length ? birds[birds.length - 1][0] : 0; };
-  return { field: o, lo: cut(0.01), hi: cut(0.99), avg: sum / Math.max(1e-9, all) };
+  const cut = (p: number, q = -1) => { const at = q < 0 ? birds : birds.filter((b) => b[2] === q), full = at.reduce((a, b) => a + b[1], 0); let a = 0; for (const [t, v] of at) if ((a += v) >= full * p) return t; return at.length ? at[at.length - 1][0] : 0; };
+  return { field: o, floors: Array.from({ length: lv }, (_, q): [number, number, number] => { const at = birds.filter((b) => b[2] === q), v = at.reduce((a, b) => a + b[1], 0); return [cut(0.01, q), cut(0.99, q), at.reduce((a, b) => a + b[0] * b[1], 0) / Math.max(1e-9, v)]; }), lo: cut(0.01), hi: cut(0.99), avg: sum / Math.max(1e-9, all) };
 }
 
 /** CFD 가 끝나기 전이나 재생하는 동안 쓰는 72칸 값 */

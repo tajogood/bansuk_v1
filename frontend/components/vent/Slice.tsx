@@ -2,13 +2,12 @@
 
 /* 자른 면을 펴서 크게: CFD 칸마다의 값을 색으로, 바람을 화살표로. 케이지 자리는 옅은 테두리. */
 import { useEffect, useRef, useState } from "react";
-import type { VentSpec } from "@/lib/api";
-import { cageRows, type Field } from "./barn.ts";
+import { cageRows, type Barn, type Field } from "./barn.ts";
 import { colorOf, show, type Metric, type Range } from "./color";
 
 export type Plane = "flat" | "long" | "cross";
 
-export default function Slice({ spec, field, plane, pos, metric, range, label }: { spec: VentSpec; field: Field; plane: Plane; pos: number; metric: Metric; range: Range; label: string }) {
+export default function Slice({ spec, field, plane, pos, metric, range, label }: { spec: Barn; field: Field; plane: Plane; pos: number; metric: Metric; range: Range; label: string }) {
   const cv = useRef<HTMLCanvasElement>(null);
   const [tip, setTip] = useState<{ x: number; y: number; s: string } | null>(null);
   const [size, setSize] = useState(0);
@@ -40,9 +39,18 @@ export default function Slice({ spec, field, plane, pos, metric, range, label }:
     c.drawImage(small, 0, 0, w, h);
     const g = cageRows(spec), X = plane === "cross" ? w / W : w / L, Y = plane === "flat" ? h / W : h / H;
     c.strokeStyle = "rgba(10,20,16,.38)"; c.lineWidth = 1;
-    if (plane === "cross") g.at.forEach((z) => { for (let t = 0; t < g.tiers; t++) { const th = (g.y1 - g.y0) / g.tiers, y = g.y0 + th * t; c.strokeRect((z - g.wide / 2) * X, h - (y + th * 0.86) * Y, g.wide * X, th * 0.78 * Y); } });
-    else if (plane === "flat") { if (pos * H < g.y1) g.at.forEach((z) => c.strokeRect(g.x0 * X, (z - g.wide / 2) * Y, (g.x1 - g.x0) * X, g.wide * Y)); }
-    else c.strokeRect(g.x0 * X, h - g.y1 * Y, (g.x1 - g.x0) * X, (g.y1 - g.y0) * Y);
+    if (plane === "cross") g.bands.forEach(([y0, y1]) => g.at.forEach((z) => { for (let t = 0; t < g.tiers; t++) { const th = (y1 - y0) / g.tiers, y = y0 + th * t; c.strokeRect((z - g.wide / 2) * X, h - (y + th * 0.86) * Y, g.wide * X, th * 0.78 * Y); } }));
+    else if (plane === "flat") { if (g.bands.some(([a, b]) => pos * H >= a && pos * H < b)) g.at.forEach((z) => c.strokeRect(g.x0 * X, (z - g.wide / 2) * Y, (g.x1 - g.x0) * X, g.wide * Y)); }
+    else g.bands.forEach(([y0, y1]) => c.strokeRect(g.x0 * X, h - y1 * Y, (g.x1 - g.x0) * X, (y1 - y0) * Y));
+    // 층 바닥: 막힌 곳은 굵은 선, 구멍 난 판은 점선
+    if (plane !== "flat") for (let q = 1; q < spec.levels; q++) {
+      const y = h - ((H * q) / spec.levels) * Y;
+      c.save(); c.strokeStyle = "#16211c"; c.lineWidth = 3;
+      if (spec.deck === "walk" && spec.deck_open >= 3) c.setLineDash([5, 4]);
+      const z0 = pos * W, edges = spec.deck === "side" ? [[0, g.side], [W - g.side, W]] : [0, ...g.at.flatMap((z) => [z - g.wide / 2, z + g.wide / 2]), W].reduce<number[][]>((a, v, i, l) => (i % 2 ? a : [...a, [v, l[i + 1]]]), []);
+      for (const [a, b] of edges) { if (plane === "long" && !(z0 >= a && z0 <= b)) continue; c.beginPath(); c.moveTo(plane === "cross" ? a * X : 0, y); c.lineTo(plane === "cross" ? b * X : w, y); c.stroke(); }
+      c.restore();
+    }
     if (!field.real) return;
     // 바람: 화살표 길이는 빠르기의 제곱근 (느린 곳도 보이게)
     const gx = Math.max(1, Math.round(cols / (w / 26))), gy = Math.max(1, Math.round(rows / (h / 17)));

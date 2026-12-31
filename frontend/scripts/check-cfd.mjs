@@ -47,7 +47,21 @@ for (const [model, lo, hi] of [["zero", 0.05, 0.2], ["ke", 0.26, 0.4], ["rng", 0
   for (let j = 0; f.cy[j] < 1.5; j++) m = Math.max(m, -f.mean[0][f.at(i, j, 0)] / u0);
   say(m > lo && m < hi, `방 ${model} 바닥 되돌이 바람`, m.toFixed(3), "실험 약 0.32");
 }
-const spec = { length: 24, width: 10, height: 3.6, u_wall: 0.35, u_roof: 0.3, housing: "cage", tiers: 5, fans: 6, shaft_area: 2, side_area: 20, inlet_area: 30 };
+// 층 바닥: 막힌 판은 공기가 못 지나고, 구멍이 작을수록 위아래 온도 차가 크다 (아래 가열, 위 냉각)
+const deck = (open) => {
+  const nx = 20, nz = 12, f = new Flow(even(nx, 4), [...even(8, 2), ...even(8, 2)], even(nz, 3));
+  Object.assign(f, { model: "rng", beta: 0, tref: 20 }); f.f[3].fill(20); f.seed(0.2, 1); f.deck(8, Array(nz).fill(open));
+  for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) { const c = f.at(i, 15, k); f.heat[f.at(i, 0, k)] = 0.05; f.ua[c] = 0.05; f.tw[c] = 15; }
+  while (f.time < 120) f.step(0.5);
+  let gap = 0, v = 0;
+  for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) { for (let j = 0; j < 16; j++) gap += ((j < 8 ? 1 : -1) * f.f[3][f.at(i, j, k)]) / (nx * nz * 8); v = Math.max(v, Math.abs(f.V[i + nx * (8 + (f.ny + 1) * k)])); }
+  return { gap, v, mass: f.leakiness() };
+};
+const [free, holed, shut] = [1, 0.4, 0].map(deck);
+say(shut.v === 0, "막힌 층 바닥을 지나는 바람", shut.v, "m/s");
+say(free.gap < holed.gap && holed.gap < shut.gap, "층 바닥 구멍 100·40·0% 의 위아래 온도 차", [free, holed, shut].map((x) => x.gap.toFixed(2)).join(" < "), "℃");
+say(shut.mass < 5e-3, "층 바닥이 있을 때 칸마다 남는 질량", shut.mass.toExponential(1), "/s");
+const spec = { length: 24, width: 10, height: 3.6, u_wall: 0.35, u_roof: 0.3, housing: "cage", tiers: 5, fans: 6, shaft_area: 2, floors: 1, birds: 20000, side_area: 20, inlet_area: 30 };
 const barn = (level, end, model) => {
   const st = { bc: [end ? 30 : 0, 0.003, end ? 30 : 0, 0.003, end ? 30 : 0, end ? 45 : 5, 0.3, 1.2e5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], cells: Array(72).fill(end ? 31 : 15), cells_rh: Array(72).fill(60), co2: 1500, mean: end ? 31 : 15, rh: 60, end, opening: end ? 100 : 15, fans: end ? 5 : 1 };
   const h = house(spec, st, true, 1380, level, model), f = h.flow, stop = h.until * (end ? 1.5 : 3); // 어림한 온도에서 시작하므로 오래 돌린다
