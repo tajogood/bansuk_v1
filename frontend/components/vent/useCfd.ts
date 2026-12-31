@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import type { VentSpec, VentStep } from "@/lib/api";
 import type { Report } from "./barn.ts";
-import type { Job } from "./cfd.worker.ts";
+import type { Job, Setup } from "./cfd.worker.ts";
 
 /** 층마다 일꾼 하나. steps 가 null 이면 (재생 중) 쉰다. 조건이 바뀌고 잠깐 뒤에 시작한다. */
-export function useCfd(spec: VentSpec | null, steps: VentStep[] | null, fanMm: number, fine: number): { reports: (Report | null)[]; failed: boolean } {
+export function useCfd(spec: VentSpec | null, steps: VentStep[] | null, fanMm: number, setup: Setup): { reports: (Report | null)[]; failed: boolean } {
   const [got, setGot] = useState<Record<number, Report>>({});
   const [failed, setFailed] = useState(false);
   const pool = useRef<Worker[]>([]);
   const n = steps?.length ?? 0;
-  const keys = (steps ?? []).map((s) => JSON.stringify([s.bc, s.fans, s.opening, s.end, spec, fanMm, fine]));
+  const keys = (steps ?? []).map((s) => JSON.stringify([s.bc, s.fans, s.opening, s.end, spec, fanMm, setup]));
   const all = keys.join("|");
   useEffect(() => () => { pool.current.forEach((w) => w.terminate()); pool.current = []; }, []);
   useEffect(() => {
@@ -23,7 +23,7 @@ export function useCfd(spec: VentSpec | null, steps: VentStep[] | null, fanMm: n
           pool.current.push(w);
         }
         while (pool.current.length > n) pool.current.pop()!.terminate();
-        steps.forEach((step, f) => pool.current[f].postMessage({ key: keys[f], spec, step, roof: f === n - 1, fanMm, fine } satisfies Job));
+        steps.forEach((step, f) => pool.current[f].postMessage({ key: keys[f], spec, step, roof: f === n - 1, fanMm, setup } satisfies Job));
       } catch { setFailed(true); }
     }, 450);
     return () => clearTimeout(id);

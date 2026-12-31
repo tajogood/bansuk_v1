@@ -1,6 +1,6 @@
 /* 계사 한 층의 모양: 케이지 줄, 팬 자리, 칸 나누기. 3D 그림과 CFD 가 같은 것을 쓴다. 좌표는 앞 끝 x=0, 바닥 y=0, 왼벽 z=0. */
 import type { VentSpec, VentStep } from "@/lib/api";
-import { Flow } from "./cfd.ts";
+import { even, Flow, graded, type Model } from "./cfd.ts";
 
 export type Spot = { x: number; y: number; z: number; wall: "end" | "left" | "right" };
 type Size = Pick<VentSpec, "length" | "width" | "height" | "fans">;
@@ -41,103 +41,123 @@ export function readBc(b: number[]) {
 
 export type House = { flow: Flow; feed: () => void; until: number; heatIn: () => number; heatOut: () => number };
 
-/** 격자와 경계조건을 세운다. roof: 이 층 위가 지붕인지. fine: 칸 크기 배수 (1 = 길이 1m × 높이 0.28m × 폭 0.5m 안팎) */
-export function house(s: VentSpec, st: VentStep, roof: boolean, fanMm: number, fine = 1, from?: Flow): House {
-  const { length: L, width: W, height: H } = s, b = readBc(st.bc), cage = s.housing === "cage";
-  const bays = Math.max(4, Math.round(L / 3)), nx = Math.round(bays * 3 * fine), ny = Math.max(8, Math.round((H / 0.28) * fine)), nz = Math.max(10, Math.round((W / 0.5) * fine));
-  const f = new Flow({ nx, ny, nz, L, H, W }), { dx, dy, dz, vol } = f;
-  const [, , , T, X, C] = f.f, side = !st.end;
+/** 해석 해상도. fine: 길이 1m 을 1 로 본 촘촘함, wall: 벽 쪽을 얼마나 더 잘게 나누는지 */
+export const GRIDS = [{ fine: 0.7, wall: 0.4 }, { fine: 1, wall: 0.7 }, { fine: 1.4, wall: 0.9 }, { fine: 2, wall: 1 }] as const;
+export function meshOf(s: { length: number; width: number; height: number }, level: number): [number[], number[], number[]] {
+  const { fine, wall } = GRIDS[level], bays = Math.max(4, Math.round(s.length / 3));
+  return [even(Math.round(bays * 3 * fine), s.length), graded(Math.max(8, Math.round((s.height / 0.28) * fine)), s.height, wall), graded(Math.max(10, Math.round((s.width / 0.5) * fine)), s.width, wall)];
+}
+
+/** 격자와 경계조건을 세운다. roof: 이 층 위가 지붕인지. from: 이어 받을 앞선 결과 (다른 격자여도 된다), same: 그 결과가 같은 조건의 것인지 */
+export function house(s: VentSpec, st: VentStep, roof: boolean, fanMm: number, level = 1, model: Model = "rng", from?: Flow, same = false): House {
+  const { length: L, width: W, height: H } = s, b = readBc(st.bc), cage = s.housing === "cage", side = !st.end;
+  const f = new Flow(...meshOf(s, level)), { nx, ny, nz, dx, dy, dz, ex, ey, ez, cx, cy, cz } = f;
+  f.model = model;
+  const vol = new Float32Array(f.n);
+  for (let k = 0, c = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++, c++) vol[c] = dx[i] * dy[j] * dz[k];
 
   // 케이지: 칸에서 케이지가 차지하는 몫만큼 저항과 열을 준다
   const g = cageRows(s), fill = new Float32Array(f.n);
   let sum = 0;
-  const fx = Array.from({ length: nx }, (_, i) => over(i * dx, (i + 1) * dx, g.x0, g.x1) / dx), fy = Array.from({ length: ny }, (_, j) => over(j * dy, (j + 1) * dy, g.y0, g.y1) / dy);
-  const fz = Array.from({ length: nz }, (_, k) => g.at.reduce((a, z) => a + over(k * dz, (k + 1) * dz, z - g.wide / 2, z + g.wide / 2), 0) / dz);
-  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const c = f.at(i, j, k), v = fx[i] * fy[j] * fz[k]; fill[c] = v; sum += v; f.drag[c] = 0.5 * v; }
+  const fx = dx.map((d, i) => over(ex[i], ex[i + 1], g.x0, g.x1) / d), fy = dy.map((d, j) => over(ey[j], ey[j + 1], g.y0, g.y1) / d), fz = dz.map((d, k) => g.at.reduce((a, z) => a + over(ez[k], ez[k + 1], z - g.wide / 2, z + g.wide / 2), 0) / d);
+  for (let k = 0, c = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++, c++) { const v = fx[i] * fy[j] * fz[k]; f.drag[c] = 0.5 * v; fill[c] = v * vol[c]; sum += fill[c]; }
 
   // 벽과 지붕으로 드나드는 열
-  const wall = (c: number, u: number, area: number, t: number) => { const h = (u * area) / (RHO * CP * vol); if (h <= 0) return; f.tw[c] = (f.tw[c] * f.ua[c] + t * h) / (f.ua[c] + h); f.ua[c] += h; };
-  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) { wall(f.at(0, j, k), s.u_wall, dy * dz, b.to); wall(f.at(nx - 1, j, k), s.u_wall, dy * dz, b.to); }
-  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { wall(f.at(i, j, 0), s.u_wall, dx * dy, b.to); wall(f.at(i, j, nz - 1), s.u_wall, dx * dy, b.to); }
-  if (roof) for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) wall(f.at(i, ny - 1, k), s.u_roof, dx * dz, b.tsa);
+  const wall = (c: number, u: number, area: number, t: number) => { const h = (u * area) / (RHO * CP * vol[c]); if (h <= 0) return; f.tw[c] = (f.tw[c] * f.ua[c] + t * h) / (f.ua[c] + h); f.ua[c] += h; };
+  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) { wall(f.at(0, j, k), s.u_wall, dy[j] * dz[k], b.to); wall(f.at(nx - 1, j, k), s.u_wall, dy[j] * dz[k], b.to); }
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { wall(f.at(i, j, 0), s.u_wall, dx[i] * dy[j], b.to); wall(f.at(i, j, nz - 1), s.u_wall, dx[i] * dy[j], b.to); }
+  if (roof) for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) wall(f.at(i, ny - 1, k), s.u_roof, dx[i] * dz[k], b.tsa);
 
-  // 시작: 빠른 계산의 72칸 값 (평균이 처음부터 맞아 자리 잡는 시간이 짧다)
-  if (from && from.n === f.n) for (let q = 0; q < 6; q++) f.f[q].set(from.f[q]);
-  const was = from && from.n === f.n;
-  let shift = [0, 0, 0];
-  if (was) { let m = 0, h = 0; for (let c = 0; c < f.n; c++) { m += T[c] / f.n; h += X[c] / f.n; } shift = [st.cells.reduce((a, x) => a + x, 0) / 72 - m, wOf(st.mean, st.rh) - h, 0]; for (let c = 0; c < f.n; c++) { T[c] += shift[0]; X[c] = Math.max(0, X[c] + shift[1]); } } else {
-    for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-      const c = f.at(i, j, k), e = Math.min(1, 2 * Math.min((k + 0.5) / nz, 1 - (k + 0.5) / nz)), n = Math.min(11, Math.floor((i / nx) * 12)) * 6 + Math.min(2, Math.floor((j / ny) * 3)) * 2 + (e > 0.5 ? 1 : 0);
-      T[c] = st.cells[n]; X[c] = wOf(st.cells[n], st.cells_rh[n]); C[c] = st.co2;
-    }
+  // 시작: 앞선 결과가 있으면 이어서, 없으면 빠른 계산의 72칸 값 (평균이 처음부터 맞아 자리 잡는 시간이 짧다)
+  const [, , , T, X, C] = f.f;
+  f.seed(1, H);
+  if (from) f.take(from);
+  if (from && from.model !== model) f.seed(1, H);
+  if (from && !same) {
+    let m = 0, h = 0, a = 0;
+    for (let c = 0; c < f.n; c++) { m += T[c] * vol[c]; h += X[c] * vol[c]; a += vol[c]; }
+    const dt = st.cells.reduce((p, x) => p + x, 0) / 72 - m / a, dw = wOf(st.mean, st.rh) - h / a;
+    for (let c = 0; c < f.n; c++) { T[c] += dt; X[c] = Math.max(0, X[c] + dw); }
+  } else if (!from) for (let k = 0, c = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++, c++) {
+    const n = Math.min(11, Math.floor((cx[i] / L) * 12)) * 6 + Math.min(2, Math.floor((cy[j] / H) * 3)) * 2 + (Math.min(cz[k], W - cz[k]) > W / 4 ? 1 : 0);
+    T[c] = st.cells[n]; X[c] = wOf(st.cells[n], st.cells_rh[n]); C[c] = st.co2;
   }
   f.tref = st.mean;
 
-  // 드나드는 공기
-  const out = { t: b.to, w: b.wo, c: 420 }, fresh = side ? out : { t: b.ts, w: b.ws, c: 420 };
-  const up = (p: typeof b.low, floor: boolean) => {
-    if (Math.abs(p.q) < 1e-4) return;
-    const half = Math.max(1, Math.round(Math.max(0.5, s.shaft_area / 2) / (dx * dz))), ends = [Math.max(1, Math.round(1.5 / dx)), nx - 1 - Math.max(1, Math.round(1.5 / dx))];
-    const enter = floor ? p.q > 0 : p.q < 0, v = Math.abs(p.q) / Math.max(0.5, s.shaft_area);
-    for (const i of ends) for (let n = 0; n < half; n++) { const k = Math.max(0, Math.min(nz - 1, Math.floor(nz / 2) + (n % 2 ? 1 : -1) * Math.ceil(n / 2))); f.port(floor ? 2 : 3, i, floor ? 0 : ny - 1, k, ((enter ? 1 : -1) * Math.abs(p.q)) / (2 * half), { t: p.t, w: p.w, c: p.c, u: [0, floor ? v : -v, 0] }); }
+  // 드나드는 공기: 네모난 구멍 하나를 칸들에 넓이만큼 나눈다
+  type Air = { t: number; w: number; c: number; u?: [number, number, number]; size?: number };
+  const span = (e: number[], a: number, z: number) => { const o: [number, number][] = []; for (let i = 0; i < e.length - 1; i++) { const x = over(e[i], e[i + 1], a, z); if (x > (z - a) * 1e-6) o.push([i, x]); } return o; };
+  const hole = (wallNo: number, a: [number, number], v: [number, number], q: number, air?: Air) => {
+    const A = span(wallNo < 2 ? ez : ex, ...a), B = span(wallNo === 2 || wallNo === 3 ? ez : ey, ...v), all = A.reduce((x, y) => x + y[1], 0) * B.reduce((x, y) => x + y[1], 0);
+    for (const [m, p] of A) for (const [n, r] of B) { const part = (q * p * r) / all; if (wallNo < 2) f.port(wallNo, wallNo ? nx - 1 : 0, n, m, part, air); else if (wallNo < 4) f.port(wallNo, m, wallNo === 3 ? ny - 1 : 0, n, part, air); else f.port(wallNo, m, n, wallNo === 5 ? nz - 1 : 0, part, air); }
   };
-  up(b.low, true); up(b.top, false);
+  const out: Air = { t: b.to, w: b.wo, c: 420 }, fresh: Air = side ? out : { t: b.ts, w: b.ws, c: 420 };
+  const shaft = (p: typeof b.low, floor: boolean) => {
+    if (Math.abs(p.q) < 1e-4) return;
+    const area = Math.max(0.5, s.shaft_area), wide = Math.min(W * 0.8, Math.max(0.8, area / 2)), deep = area / 2 / wide, enter = floor ? p.q > 0 : p.q < 0, v = Math.abs(p.q) / area;
+    for (const x of [1.5, L - 1.5]) hole(floor ? 2 : 3, [x - deep / 2, x + deep / 2], [W / 2 - wide / 2, W / 2 + wide / 2], ((enter ? 1 : -1) * Math.abs(p.q)) / 2, { t: p.t, w: p.w, c: p.c, u: [0, floor ? v : -v, 0], size: 1 });
+  };
+  shaft(b.low, true); shaft(b.top, false);
   const extra = Math.max(0, b.top.q) + Math.max(0, -b.low.q) - Math.max(0, b.low.q) - Math.max(0, -b.top.q);
   const main = Math.max(0, b.q - b.leak + extra), leak = b.q + extra - main;
-  for (const w of [4, 5]) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) f.port(w, i, j, w === 4 ? 0 : nz - 1, leak / (2 * nx * ny), out);
+  for (const w of [4, 5]) hole(w, [0, L], [0, H], leak / 2, out);
   if (side) {
-    // 측벽 입기창: 3m 마다 하나, 처마 바로 아래에서 천장 쪽으로 비스듬히
-    const area = Math.max(0.05, (s.side_area * st.opening) / 100), v = main / (0.62 * area), j = Math.min(ny - 2, Math.round((0.88 * H) / dy)), cells: number[] = [];
-    for (let n = 0; n < bays; n++) { const x = ((n + 0.5) * L) / bays, w = L / bays / 6, one = Math.floor(x / dx), before = cells.length; for (let i = 0; i < nx; i++) if (Math.abs((i + 0.5) * dx - x) < w) cells.push(i); if (cells.length === before) cells.push(one); }
-    for (const i of cells) { f.port(4, i, j, 0, main / (2 * cells.length), { ...fresh, u: [0, v * 0.26, v * 0.966] }); f.port(5, i, j, nz - 1, main / (2 * cells.length), { ...fresh, u: [0, v * 0.26, -v * 0.966] }); }
-  } else {
-    const j0 = Math.round(ny * 0.06), j1 = Math.round(ny * 0.88), many = (j1 - j0) * nz, face = many * dy * dz, v = Math.max(main / face, main / (0.62 * Math.max(1, (s.inlet_area * st.opening) / 100)));
-    for (let k = 0; k < nz; k++) for (let j = j0; j < j1; j++) f.port(0, 0, j, k, main / many, { ...fresh, u: [v, 0, 0] });
-  }
-  // 도는 팬이 있는 칸으로 빠져나간다
-  const on = fanSpots(s, fanMm).slice(0, Math.max(1, Math.ceil(st.fans))), D = fanMm / 1000;
-  for (const p of on) {
-    const hit: [number, number][] = [], end = p.wall === "end", na = end ? nz : nx, da = end ? dz : dx, pa = end ? p.z : p.x;
-    for (let j = 0; j < ny; j++) for (let a = 0; a < na; a++) if (Math.hypot((a + 0.5) * da - pa, (j + 0.5) * dy - p.y) < D / 2) hit.push([a, j]);
-    if (!hit.length) hit.push([Math.min(na - 1, Math.floor(pa / da)), Math.min(ny - 1, Math.floor(p.y / dy))]);
-    for (const [a, j] of hit) f.port(end ? 1 : p.wall === "left" ? 4 : 5, end ? nx - 1 : a, j, end ? a : p.wall === "left" ? 0 : nz - 1, -b.q / on.length / hit.length);
-  }
+    // 측벽 입기창: 3m 마다 하나 (폭 1.2m), 처마 바로 아래에서 천장 쪽으로 비스듬히. 열린 틈은 칸보다 좁으므로 실제 분출 속도의 운동량을 싣는다
+    const bays = Math.max(4, Math.round(L / 3)), area = Math.max(0.05, (s.side_area * st.opening) / 100), v = main / (0.62 * area), gap = Math.max(0.02, area / (2 * bays) / 1.2);
+    for (let n = 0; n < bays; n++) for (const w of [4, 5]) { const x = ((n + 0.5) * L) / bays; hole(w, [x - 0.6, x + 0.6], [0.88 * H - 0.15, 0.88 * H + 0.15], main / (2 * bays), { ...fresh, u: [0, v * 0.26, v * (w === 4 ? 0.966 : -0.966)], size: gap }); }
+  } else hole(0, [0, W], [H * 0.06, H * 0.88], main, { ...fresh, u: [Math.max(main / (W * H * 0.82), main / (0.62 * Math.max(1, (s.inlet_area * st.opening) / 100))), 0, 0], size: 1 });
+  // 도는 팬: 날개 지름과 넓이가 같은 네모
+  const on = fanSpots(s, fanMm).slice(0, Math.max(1, Math.ceil(st.fans))), r = (fanMm / 1000) * 0.443;
+  for (const p of on) { const a = p.wall === "end" ? p.z : p.x, lim = p.wall === "end" ? W : L; hole(p.wall === "end" ? 1 : p.wall === "left" ? 4 : 5, [Math.max(0, a - r), Math.min(lim, a + r)], [Math.max(0, p.y - r), Math.min(H, p.y + r)], -b.q / on.length); }
 
-  const unit = 1 / (RHO * CP * vol), ground = ((b.floorW + b.heatLow) * unit) / (nx * nz), sky = (b.heatTop * unit) / (nx * nz);
-  const feed = () => {
+  const unit = 1 / (RHO * CP), feed = () => {
     const t = f.f[3];
     for (let c = 0; c < f.n; c++) {
-      const v = fill[c] / sum;
+      const v = fill[c] / sum / vol[c];
       if (!v) { f.heat[c] = 0; continue; }
       const [tot, sen] = shares(cage, t[c]);
       f.heat[c] = (b.base * sen + b.steelW) * v * unit;
-      f.wet[c] = (b.base * Math.max(0.05, tot - sen) * v) / HFG / RHO / vol;
-      f.gas[c] = (b.base * tot * v * CO2) / 3.6 / vol;
+      f.wet[c] = (b.base * Math.max(0.05, tot - sen) * v) / HFG / RHO;
+      f.gas[c] = (b.base * tot * v * CO2) / 3.6;
     }
-    for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) { f.heat[f.at(i, 0, k)] += ground; f.heat[f.at(i, ny - 1, k)] += sky; }
+    for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) { f.heat[f.at(i, 0, k)] += ((b.floorW + b.heatLow) * unit) / (L * W * dy[0]); f.heat[f.at(i, ny - 1, k)] += (b.heatTop * unit) / (L * W * dy[ny - 1]); }
   };
   feed();
-  const heatIn = () => { let a = 0; for (let c = 0; c < f.n; c++) a += f.heat[c] / unit; return a; };
-  const heatOut = () => { const t = f.averaged ? f.mean[3] : f.f[3]; let a = 0; for (let c = 0; c < f.n; c++) a += (f.ua[c] * (t[c] - f.tw[c])) / unit; for (const o of f.outs) a += RHO * CP * o.q * t[o.cell]; for (const o of f.inflows) a -= RHO * CP * o.q * o.t; return a; };
-  return { flow: f, feed, heatIn, heatOut, until: Math.max(100, Math.min(240, ((1.2 * L * W * H) / Math.max(1, b.q)))) };
+  const heatIn = () => { let a = 0; for (let c = 0; c < f.n; c++) a += (f.heat[c] * vol[c]) / unit; return a; };
+  const heatOut = () => { const t = f.averaged ? f.mean[3] : f.f[3]; let a = 0; for (let c = 0; c < f.n; c++) a += (f.ua[c] * vol[c] * (t[c] - f.tw[c])) / unit; for (const o of f.outs) a += RHO * CP * o.q * t[o.cell]; for (const o of f.inflows) a -= RHO * CP * o.q * o.t; return a; };
+  return { flow: f, feed, heatIn, heatOut, until: Math.max(100, Math.min(240, (1.2 * L * W * H) / Math.max(1, b.q))) };
 }
 
-/** 그림에 쓰는 값의 격자. 값은 칸 가운데 */
-export type Field = { nx: number; ny: number; nz: number; temp: Float32Array; rh: Float32Array; speed: Float32Array; co2: Float32Array; u: Float32Array; v: Float32Array; w: Float32Array; bird: Uint8Array; real: boolean };
-export type Report = { key: string; field: Field; progress: number; done: boolean; cells: number; lo: number; hi: number; avg: number; gap: number };
+/** 그림에 쓰는 값의 격자. 고른 칸으로 다시 나눠 둔다. 값은 칸 가운데 */
+export type Field = { nx: number; ny: number; nz: number; temp: Float32Array; rh: Float32Array; speed: Float32Array; co2: Float32Array; u: Float32Array; v: Float32Array; w: Float32Array; real: boolean };
+export type Report = { key: string; field: Field; progress: number; done: boolean; cells: number; lo: number; hi: number; avg: number; gap: number; left: number };
 
 export function fieldOf(h: House): { field: Field; lo: number; hi: number; avg: number } {
-  const f = h.flow, m = f.averaged ? f.mean : f.f, n = f.n, z = () => new Float32Array(n);
-  const out: Field = { nx: f.m.nx, ny: f.m.ny, nz: f.m.nz, temp: Float32Array.from(m[3]), rh: z(), speed: z(), co2: Float32Array.from(m[5]), u: Float32Array.from(m[0]), v: Float32Array.from(m[1]), w: Float32Array.from(m[2]), bird: new Uint8Array(n), real: true };
-  const birds: number[] = [];
-  for (let c = 0; c < n; c++) { out.rh[c] = rhOf(m[3][c], m[4][c]); out.speed[c] = Math.sqrt(m[0][c] ** 2 + m[1][c] ** 2 + m[2][c] ** 2); if (f.drag[c] > 0.2) { out.bird[c] = 1; birds.push(m[3][c]); } }
-  birds.sort((a, b) => a - b);
-  return { field: out, lo: birds[Math.floor(birds.length * 0.01)] ?? 0, hi: birds[Math.floor(birds.length * 0.99)] ?? 0, avg: birds.reduce((a, b) => a + b, 0) / Math.max(1, birds.length) };
+  const f = h.flow, m = f.averaged ? f.mean : f.f, nx = Math.min(180, f.nx), ny = Math.min(28, Math.round(f.ny * 1.4)), nz = Math.min(60, Math.round(f.nz * 1.3)), n = nx * ny * nz, z = () => new Float32Array(n);
+  const o: Field = { nx, ny, nz, temp: z(), rh: z(), speed: z(), co2: z(), u: z(), v: z(), w: z(), real: true };
+  const w = (c: number[], len: number, k: number) => Array.from({ length: k }, (_, q) => { const x = ((q + 0.5) * len) / k; let i = 0; while (i < c.length - 2 && c[i + 1] < x) i++; return [i, Math.max(0, Math.min(1, (x - c[i]) / (c[i + 1] - c[i])))] as const; });
+  const X = w(f.cx, f.ex[f.nx], nx), Y = w(f.cy, f.ey[f.ny], ny), Z = w(f.cz, f.ez[f.nz], nz), sy = f.nx, sz = f.nx * f.ny, into = [o.u, o.v, o.w, o.temp, o.rh, o.co2];
+  for (let q = 0; q < 6; q++) {
+    const a = m[q], b = into[q];
+    for (let k = 0, c = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++, c++) {
+      const [x, tx] = X[i], [y, ty] = Y[j], [zz, tz] = Z[k], p = x + sy * y + sz * zz, l = (s: number) => a[s] + (a[s + 1] - a[s]) * tx;
+      const lo = l(p) + (l(p + sy) - l(p)) * ty, hi = l(p + sz) + (l(p + sz + sy) - l(p + sz)) * ty;
+      b[c] = lo + (hi - lo) * tz;
+    }
+  }
+  for (let c = 0; c < n; c++) { o.rh[c] = rhOf(o.temp[c], o.rh[c]); o.speed[c] = Math.sqrt(o.u[c] ** 2 + o.v[c] ** 2 + o.w[c] ** 2); }
+  // 닭이 있는 칸: 부피로 무게를 주고 양 끝 1%를 뺀다
+  const birds: [number, number][] = [];
+  let all = 0, sum = 0;
+  for (let c = 0; c < f.n; c++) if (f.drag[c] > 0.2) { const v = f.vol(c); birds.push([m[3][c], v]); all += v; sum += v * m[3][c]; }
+  birds.sort((a, b) => a[0] - b[0]);
+  const cut = (p: number) => { let a = 0; for (const [t, v] of birds) if ((a += v) >= all * p) return t; return birds.length ? birds[birds.length - 1][0] : 0; };
+  return { field: o, lo: cut(0.01), hi: cut(0.99), avg: sum / Math.max(1e-9, all) };
 }
 
 /** CFD 가 끝나기 전이나 재생하는 동안 쓰는 72칸 값 */
 export function quickField(st: VentStep): Field {
-  const nx = 24, ny = 6, nz = 8, n = nx * ny * nz, z = () => new Float32Array(n), o: Field = { nx, ny, nz, temp: z(), rh: z(), speed: z(), co2: z(), u: z(), v: z(), w: z(), bird: new Uint8Array(n).fill(1), real: false };
+  const nx = 24, ny = 6, nz = 8, n = nx * ny * nz, z = () => new Float32Array(n), o: Field = { nx, ny, nz, temp: z(), rh: z(), speed: z(), co2: z(), u: z(), v: z(), w: z(), real: false };
   for (let k = 0, c = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++, c++) {
     const q = (i >> 1) * 6 + (j >> 1) * 2 + (k > 1 && k < 6 ? 1 : 0);
     o.temp[c] = st.cells[q]; o.rh[c] = st.cells_rh[q]; o.co2[c] = st.co2; o.u[c] = o.speed[c] = st.end ? st.v : (st.v * (i + 0.5)) / nx;

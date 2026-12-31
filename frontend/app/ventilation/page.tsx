@@ -11,6 +11,7 @@ import TimeChart from "@/components/vent/TimeChart";
 import type { Look } from "@/components/vent/Barn3D";
 import Slice, { type Plane } from "@/components/vent/Slice";
 import { quickField, type Report } from "@/components/vent/barn";
+import type { Setup } from "@/components/vent/cfd.worker";
 import { useCfd } from "@/components/vent/useCfd";
 import { FULL, legendCss, show, spanOf, tempCss, type Metric } from "@/components/vent/color";
 import { loadSession, ventApi, type VentCheck, type VentCheckRow, type VentCal, type VentControl, type VentDesign, type VentObs, type VentOptions, type VentQuote, type VentRun, type VentSpec, type VentSummary, type VentWx } from "@/lib/api";
@@ -47,9 +48,10 @@ export default function VentilationPage() {
   const [play, setPlay] = useState(false);
   const [view, setView] = useState<Look["view"]>("flow");
   const [metric, setMetric] = useState<Metric>("temp");
-  const [plane, setPlane] = useState<Plane>("cross");
+  const [plane, setPlane] = useState<Plane>("long");
   const [pos, setPos] = useState(0.5); // 자르는 자리 0~1
-  const [fine, setFine] = useState(1); // CFD 칸 촘촘함
+  const [setup, setSetup] = useState<Setup>({ model: "rng", level: 1 }); // CFD 난류 모델과 해상도
+  const [solid, setSolid] = useState<Look["solid"]>("block");
   const [boost, setBoost] = useState(true); // 히트맵에서 작은 차이도 보이게
   const [flat, setFlat] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -65,7 +67,7 @@ export default function VentilationPage() {
     const s = loadSession();
     setSession(s);
     setFarmId(pickFarm(s, Number(new URLSearchParams(window.location.search).get("farm"))));
-    if (window.innerWidth < 700) setFine(0.7); // 휴대폰은 성긴 칸부터
+    if (window.innerWidth < 700) setSetup({ model: "rng", level: 0 }); // 휴대폰은 성긴 칸부터
     setReady(true);
   }, []);
 
@@ -136,12 +138,12 @@ export default function VentilationPage() {
   const step = run?.steps[Math.min(i, total - 1)];
   const fanMm = o?.fans.find((f) => f.id === spec?.fan_id)?.size_mm ?? 1380;
   const now = useMemo(() => all?.floors.map((f) => f[who].steps[Math.min(i, total - 1)]) ?? null, [all, who, i, total]);
-  const cfd = useCfd(spec, play || flat ? null : now, fanMm, fine);
+  const cfd = useCfd(spec, play || flat ? null : now, fanMm, setup);
   const cfdKey = cfd.reports.map((r) => (r ? r.progress : -1)).join();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const scene = useMemo(() => now?.map((s, f) => ({ step: s, field: (!play && cfd.reports[f]?.field) || quickField(s) })) ?? [], [now, cfdKey, play]);
   const range = useMemo(() => (boost && scene.length ? spanOf(scene.filter((_, f) => only === null || only === f).map((x) => x.field), metric) : null), [boost, scene, only, metric]);
-  const look = useMemo<Look>(() => ({ view, metric, plane, pos, range }), [view, metric, plane, pos, range]);
+  const look = useMemo<Look>(() => ({ view, metric, plane, pos, solid, range }), [view, metric, plane, pos, solid, range]);
   const plan = useMemo(() => {
     if (!res) return [];
     const out: { from: string; fans: number; t: number; out: number }[] = [];
@@ -285,13 +287,19 @@ export default function VentilationPage() {
                 {([["temp", t("온도")], ["rh", t("습도")], ["speed", t("풍속")], ["co2", "CO₂"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={metric === k} onClick={() => setMetric(k)}>{l}</button>)}
               </div>
               <Tip k={view === "heat" && !flat ? "heatmap" : "scene"} />
+              {!flat && view === "heat" && (
+                <div className="vt-toggle" role="group" aria-label={t("히트맵 모양")}>
+                  {([["block", t("덩어리")], ["many", t("여러 단면")], ["one", t("한 단면")]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={solid === k} onClick={() => setSolid(k)}>{l}</button>)}
+                </div>
+              )}
               <label className="vt-boost"><input type="checkbox" checked={boost} onChange={(e) => setBoost(e.target.checked)} />{t("차이 강조")}<Tip k="boost" /></label>
               </div>
               {step ? (
                 <>
                   {!flat && scene.length > 0 && <Barn3D spec={spec} floors={scene} only={only !== null && only < scene.length ? only : null} fanMm={fanMm} look={look} onFail={() => setFlat(true)} label={view === "heat" ? t("계사 안 히트맵") : t("계사 안 온도와 공기 흐름")} />}
-                  <div className="vt-legend"><span>{show(metric, (range ?? FULL[metric])[0])}</span><i style={{ background: legendCss(metric, range) }} /><span>{show(metric, (range ?? FULL[metric])[1])}</span>{range && <span className="is-note">{scene.length > 1 && only === null ? t("모든 층을 같은 눈금으로 칠했습니다") : t("지금 계사 안의 차이를 넓혀 칠한 색입니다")}</span>}</div>
-                  <Cfd t={t} reports={cfd.reports} failed={cfd.failed} play={play} fine={fine} onFine={setFine} nameOf={nameOf} />
+                  <div className="vt-legend"><div><i style={{ background: legendCss(metric, range) }} /><p>{[0, 0.25, 0.5, 0.75, 1].map((p) => { const [a, b] = range ?? FULL[metric]; return <span key={p}>{show(metric, a + (b - a) * p)}</span>; })}</p></div><span className="is-note">{range ? (scene.length > 1 && only === null ? t("모든 층을 같은 눈금으로 칠했습니다") : t("지금 계사 안의 차이를 넓혀 칠한 색입니다")) : ""}</span></div>
+                  {!flat && view === "heat" && solid !== "many" && <div className="vt-cut"><CutBar t={t} spec={spec} plane={plane} pos={pos} onPlane={setPlane} onPos={setPos} /></div>}
+                  <Cfd t={t} reports={cfd.reports} failed={cfd.failed} play={play} setup={setup} onSetup={setSetup} nameOf={nameOf} />
                   <div className="vt-time">
                     <button type="button" className="btn-ghost" onClick={() => setPlay(!play)} aria-label={play ? t("멈춤") : t("재생")}>{play ? "❚❚" : "▶"}</button>
                     <input type="range" min={0} max={total - 1} value={Math.min(i, total - 1)} onChange={(e) => { setPlay(false); setI(Number(e.target.value)); }} aria-label={t("시각")} />
@@ -344,11 +352,8 @@ export default function VentilationPage() {
             <section className="sh-card fr-gap">
               <div className="fr-tools">
                 <h2>{t("잘라 보기")}<Tip k="heatmap" /> <small>{step && when(step.at)}</small></h2>
-                <div className="vt-toggle" role="group" aria-label={t("자르는 방향")}>
-                  {([["cross", t("폭으로")], ["long", t("길이로")], ["flat", t("바닥과 나란히")]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={plane === k} onClick={() => { setPlane(k); setPos(k === "flat" ? 0.35 : 0.5); }}>{l}</button>)}
-                </div>
               </div>
-              <Range label={plane === "cross" ? t("앞 끝에서") : plane === "long" ? t("왼쪽 벽에서") : t("바닥에서")} unit="m" min={0} max={plane === "cross" ? spec.length : plane === "long" ? spec.width : spec.height} step={plane === "cross" ? 1 : 0.1} v={Math.round(pos * (plane === "cross" ? spec.length : plane === "long" ? spec.width : spec.height) * 10) / 10} on={(v) => setPos(Math.min(0.999, v / (plane === "cross" ? spec.length : plane === "long" ? spec.width : spec.height)))} />
+              <CutBar t={t} spec={spec} plane={plane} pos={pos} onPlane={setPlane} onPos={setPos} />
               <div className="vs-list">{scene.map((x, f) => ({ x, f })).filter(({ f }) => only === null || only === f).reverse().map(({ x, f }) => <Slice key={f} spec={spec} field={x.field} plane={plane} pos={pos} metric={metric} range={range} label={scene.length > 1 ? nameOf(f) : plane === "cross" ? t("팬 쪽에서 본 단면") : plane === "long" ? t("옆에서 본 단면") : t("위에서 본 단면")} />)}</div>
               <p className="vt-cap">{t("색은 위에서 고른 값, 화살표는 바람의 방향, 네모는 케이지입니다.")} {plane === "long" && t("보기 쉽게 높이를 늘려 그렸습니다.")} {plane !== "cross" && t("왼쪽이 앞 끝, 오른쪽이 팬 쪽입니다.")}</p>
             </section>
@@ -484,11 +489,13 @@ export default function VentilationPage() {
           <details className="sh-card fr-gap vt-how">
             <summary>{t("어떻게 계산하나요?")}</summary>
             <p><b>{t("며칠의 변화")}</b> {t("계사를 {n}칸(길이 12 × 높이 3 × 벽 쪽과 가운데)으로 나눠, 칸마다 열·습기·CO₂·암모니아가 들고 나는 양을 15분마다 맞춥니다. 바닥 콘크리트와 케이지가 품는 열, 바람과 온도 차로 새는 공기, 지붕에 드는 햇볕도 넣습니다.", { n: o.zones })}</p>
-            <p><b>{t("고른 시각의 공기 흐름 (CFD)")}</b> {t("층마다 수만 칸에서 공기의 속도와 압력(나비에·스토크스 식), 부력, 온도·습기·CO₂를 함께 풉니다. 난류는 실내 기류용 0방정식 모델(Chen과 Xu 1998), 케이지는 바람을 막는 다공질(Tong 외 2019의 현장 맞춤값)로 봅니다. 풍량과 정압은 위 계산에서 받습니다. 이 기기에서 직접 계산합니다.")}</p>
-            <p><b>{t("CFD 를 믿을 수 있나요?")}</b> {t("답이 알려진 표준문제(de Vahl Davis 1983, 정사각 공동의 자연대류)에서 열전달이 1.6% 안으로 맞았고, 칸을 줄이면 답에 더 가까워집니다. 하지만 실제 계사에서 잰 바람과는 아직 견주지 못했습니다. 팬 날개, 닭 한 마리, 입기창 모서리처럼 칸보다 작은 것은 풀지 않습니다. 설계를 확정하는 보고서용 CFD 를 대신하지 않습니다.")}</p>
-            <p><b>{t("현장 자료와 견준 결과")}</b> {t("미국의 20만 수 케이지 계사를 27개월 잰 연구(Zhao 외 2015)와 견줬습니다. 바깥 기온 여섯 구간에서 평균 CO₂가 모두 10% 안으로 맞았습니다. 체중과 계사 크기는 논문에 없어 어림했고, 온도 자체와 우리나라 계사는 아직 견주지 못했습니다.")}</p>
-            <p><b>{t("쓴 자료")}</b> {t("닭의 열·습기·CO₂: 국제농업공학회(CIGR) 2002년 산란계 식. 암모니아: Liang 외 2005, Koerkamp 외 1995. 체감온도: Bjerg 외 2018 산란계 계수. 쿨링패드: Franco 외 2010. 찬 공기 낙하: Randall과 Battams 1979. 팬: 제조사 풍량표.")}</p>
-            <p><b>{t("범위는 어떻게 내나요?")}</b> {t("발열, 팬 풍량, 틈새, 공기 섞임 등 11가지 값을 있을 법한 폭 안에서 바꿔 가며 13번 계산하고, 양 끝 10%씩을 뺀 폭입니다. 날씨 예보가 틀리는 것과 치수를 잘못 넣은 것은 들어 있지 않습니다.")}</p>
+            <p><b>{t("고른 시각의 공기 흐름 (CFD)")}</b> {t("층마다 수만~수십만 칸에서 공기의 속도와 압력(나비에·스토크스 식), 부력, 온도·습기·CO₂를 함께 풉니다. 벽 가까이는 칸을 잘게 나누고 벽법칙으로 마찰을 셈합니다. 케이지는 바람을 막는 다공질(Tong 외 2019의 현장 맞춤값)로 봅니다. 풍량과 정압은 위 계산에서 받습니다. 이 기기에서 직접 계산합니다.")}</p>
+            <p><b>{t("CFD 를 믿을 수 있나요?")}</b> {t("답이 알려진 문제를 풀어 견준 결과입니다. 상용 프로그램을 점검할 때도 쓰는 문제들입니다.")}</p>
+            <div className="sh-scroll"><table className="sh-table ol-table">
+              <thead><tr><th>{t("난류 모델")}</th><th>{t("계단 뒤 바람이 다시 붙는 거리")}<br /><small>{t("실험 7.0±0.5")}</small></th><th>{t("방 바닥의 되돌이 바람")}<br /><small>{t("실험 약 0.32")}</small></th><th>{t("벽 마찰")}<br /><small>{t("실험식 0.0041")}</small></th></tr></thead>
+              <tbody>{CHECKS.map(([m, a, b, c]) => <tr key={m}><th scope="row">{t(m)}</th><td>{a}</td><td>{b}</td><td>{c}</td></tr>)}</tbody>
+            </table></div>
+            <p>{t("온도 차로 도는 공기의 표준문제(de Vahl Davis 1983)에서는 열전달이 1% 안으로 맞았습니다. 하지만 실제 계사에서 잰 바람과는 아직 견주지 못했습니다. 팬 날개, 닭 한 마리, 입기창 모서리처럼 칸보다 작은 것은 풀지 않습니다. 시공을 확정하는 보고서용 해석은 전문 업체의 검토를 받으세요.")}</p>
             <p><b>{t("보여 주지 못하는 것")}</b> {t("바람이 부는 방향, 긴 통로에서 생기는 압력 손실은 계산하지 않습니다.")}</p>
             <p><b>{t("여러 층은 어떻게 보나요?")}</b> {t("계단, 계란 벨트, 계분 벨트 자리로 층 사이가 뚫려 있으면 따뜻한 공기가 위로 올라갑니다. 그만큼 아래층에는 바깥 공기가 더 들어와 춥고, 위층은 덥고 CO₂가 높습니다. 2층 산란계사를 잰 연구(2022)에서도 추운 철에 2층이 더 따뜻하고 CO₂가 높았습니다. 층 사이 바닥으로 지나는 열도 넣습니다. 아래층에서 빠진 공기가 위층 입기창으로 다시 드는 것은 넣지 않습니다.")}</p>
             <p><b>{t("근거 자료 없이 가정한 값")}</b> {o.assume.map((a) => `${t(a.label)} ${a.value}${t(a.unit)}`).join(", ")}</p>
@@ -499,23 +506,40 @@ export default function VentilationPage() {
   );
 }
 
+/** 자르는 방향과 자리 (히트맵과 잘라 보기가 같이 쓴다) */
+function CutBar({ t, spec, plane, pos, onPlane, onPos }: { t: T; spec: VentSpec; plane: Plane; pos: number; onPlane: (p: Plane) => void; onPos: (v: number) => void }) {
+  const len = plane === "cross" ? spec.length : plane === "long" ? spec.width : spec.height;
+  return (
+    <div className="vt-cutbar">
+      <div className="vt-toggle" role="group" aria-label={t("자르는 방향")}>
+        {([["cross", t("폭으로")], ["long", t("길이로")], ["flat", t("바닥과 나란히")]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={plane === k} onClick={() => { onPlane(k); onPos(k === "flat" ? 0.35 : 0.5); }}>{l}</button>)}
+      </div>
+      <Range label={plane === "cross" ? t("앞 끝에서") : plane === "long" ? t("왼쪽 벽에서") : t("바닥에서")} unit="m" min={0} max={len} step={plane === "cross" ? 1 : 0.1} v={Math.round(pos * len * 10) / 10} on={(v) => onPos(Math.min(0.999, v / len))} />
+    </div>
+  );
+}
+
 /** CFD 진행과 결과 한 줄 */
-function Cfd({ t, reports, failed, play, fine, onFine, nameOf }: { t: T; reports: (Report | null)[]; failed: boolean; play: boolean; fine: number; onFine: (v: number) => void; nameOf: (f: number) => string }) {
+function Cfd({ t, reports, failed, play, setup, onSetup, nameOf }: { t: T; reports: (Report | null)[]; failed: boolean; play: boolean; setup: Setup; onSetup: (v: Setup) => void; nameOf: (f: number) => string }) {
   const got = reports.filter((r) => r !== null), done = got.length === reports.length && got.every((r) => r.done), p = reports.reduce((a, r) => a + (r?.progress ?? 0), 0) / Math.max(1, reports.length);
+  const left = Math.max(0, ...got.map((r) => r.left)), wait = left < 90 ? t("{n}초", { n: Math.ceil(left / 5) * 5 }) : t("{n}분", { n: Math.round(left / 60) });
   return (
     <div className="vt-cfd">
       <p role="status">
         <b>{t("CFD")}</b><Tip k="cfd" />{" "}
         {failed ? t("이 기기에서는 CFD 를 돌리지 못해 72칸 빠른 계산으로 보여 줍니다.") : play ? t("재생하는 동안에는 72칸 빠른 계산으로 보여 줍니다. 멈추면 그 시각을 CFD 로 풉니다.") : done
           ? <>{t("{n}칸 계산 끝.", { n: n0(got.reduce((a, r) => a + r.cells, 0)) })} {t("닭 자리 온도")} {got.map((r, f) => `${got.length > 1 ? `${nameOf(f)} ` : ""}${r.lo.toFixed(1)}~${r.hi.toFixed(1)}℃`).join(", ")}. {t("들고 난 열의 차이 {p}%", { p: (Math.max(...got.map((r) => r.gap)) * 100).toFixed(1) })}</>
-          : t("공기 흐름을 푸는 중 {p}%. 다 되기 전에도 그림은 계속 정확해집니다.", { p: Math.round(p * 100) })}
+          : <>{t("공기 흐름을 푸는 중 {p}%. 다 되기 전에도 그림은 계속 정확해집니다.", { p: Math.round(p * 100) })} {got.length > 0 && t("남은 시간 약 {s}", { s: wait })}</>}
       </p>
       {!failed && !play && !done && <progress max={1} value={p} />}
-      <select value={fine} onChange={(e) => onFine(Number(e.target.value))} aria-label={t("칸 크기")}><option value={0.7}>{t("성긴 칸 (빠름)")}</option><option value={1}>{t("보통 칸")}</option><option value={1.35}>{t("촘촘한 칸 (느림)")}</option></select>
+      <label>{t("난류 모델")}<Tip k="model" /><select value={setup.model} onChange={(e) => onSetup({ ...setup, model: e.target.value as Setup["model"] })}><option value="zero">{t("0방정식 (단순, 빠름)")}</option><option value="ke">{t("표준 k-ε")}</option><option value="rng">{t("RNG k-ε (권장)")}</option><option value="sst">k-ω SST</option><option value="les">{t("LES (소용돌이를 직접 풂)")}</option></select></label>
+      <label>{t("해상도")}<Tip k="grid" /><select value={setup.level} onChange={(e) => onSetup({ ...setup, level: Number(e.target.value) })}><option value={0}>{t("하")}</option><option value={1}>{t("중")}</option><option value={2}>{t("상 (몇 분)")}</option><option value={3}>{t("최상 (수십 분)")}</option></select></label>
     </div>
   );
 }
 
+/** 표준문제 검증 결과 (scripts/check-cfd.mjs): 계단 재부착 거리/계단 높이, 방 바닥 되돌이 속도/분출 속도, 마찰계수 */
+const CHECKS = [["0방정식", "4.7", "0.10", "–"], ["표준 k-ε", "6.1", "0.32", "0.0040"], ["RNG k-ε", "8.5", "0.38", "0.0039"], ["k-ω SST", "7.1", "0.42", "0.0040"]] as const;
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 type T = ReturnType<typeof useT>;
 
