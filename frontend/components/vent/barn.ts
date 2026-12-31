@@ -39,7 +39,7 @@ export function readBc(b: number[]) {
   return { to: b[0], wo: b[1], ts: b[2], ws: b[3], tsa: b[4], q: b[5], leak: b[6], base: b[7], floorW: b[8], steelW: b[9], low: { q: b[10], t: b[11], w: b[12], c: b[13] }, top: { q: b[14], t: b[15], w: b[16], c: b[17] }, heatLow: b[18], heatTop: b[19] };
 }
 
-export type House = { flow: Flow; feed: () => void; until: number; heatIn: () => number; heatOut: () => number };
+export type House = { flow: Flow; feed: () => void; until: number; gap: () => number };
 
 /** 해석 해상도. fine: 길이 1m 을 1 로 본 촘촘함, wall: 벽 쪽을 얼마나 더 잘게 나누는지 */
 export const GRIDS = [{ fine: 0.7, wall: 0.4 }, { fine: 1, wall: 0.7 }, { fine: 1.4, wall: 0.9 }, { fine: 2, wall: 1 }] as const;
@@ -99,15 +99,17 @@ export function house(s: VentSpec, st: VentStep, roof: boolean, fanMm: number, l
   };
   shaft(b.low, true); shaft(b.top, false);
   const extra = Math.max(0, b.top.q) + Math.max(0, -b.low.q) - Math.max(0, b.low.q) - Math.max(0, -b.top.q);
-  const main = Math.max(0, b.q - b.leak + extra), leak = b.q + extra - main;
+  // 빈 층(팬이 모두 멈춤)은 입기창을 닫으므로 벽 틈으로만 드나든다
+  const shut = st.fans <= 0, main = shut ? 0 : Math.max(0, b.q - b.leak + extra), leak = b.q + extra - main;
   for (const w of [4, 5]) hole(w, [0, L], [0, H], leak / 2, out);
-  if (side) {
+  if (shut) for (const w of [4, 5]) hole(w, [0, L], [0, H], -b.q / 2);
+  else if (side) {
     // 측벽 입기창: 3m 마다 하나 (폭 1.2m), 처마 바로 아래에서 천장 쪽으로 비스듬히. 열린 틈은 칸보다 좁으므로 실제 분출 속도의 운동량을 싣는다
     const bays = Math.max(4, Math.round(L / 3)), area = Math.max(0.05, (s.side_area * st.opening) / 100), v = main / (0.62 * area), gap = Math.max(0.02, area / (2 * bays) / 1.2);
     for (let n = 0; n < bays; n++) for (const w of [4, 5]) { const x = ((n + 0.5) * L) / bays; hole(w, [x - 0.6, x + 0.6], [0.88 * H - 0.15, 0.88 * H + 0.15], main / (2 * bays), { ...fresh, u: [0, v * 0.26, v * (w === 4 ? 0.966 : -0.966)], size: gap }); }
   } else hole(0, [0, W], [H * 0.06, H * 0.88], main, { ...fresh, u: [Math.max(main / (W * H * 0.82), main / (0.62 * Math.max(1, (s.inlet_area * st.opening) / 100))), 0, 0], size: 1 });
   // 도는 팬: 날개 지름과 넓이가 같은 네모
-  const on = fanSpots(s, fanMm).slice(0, Math.max(1, Math.ceil(st.fans))), r = (fanMm / 1000) * 0.443;
+  const on = fanSpots(s, fanMm).slice(0, Math.ceil(st.fans)), r = (fanMm / 1000) * 0.443;
   for (const p of on) { const a = p.wall === "end" ? p.z : p.x, lim = p.wall === "end" ? W : L; hole(p.wall === "end" ? 1 : p.wall === "left" ? 4 : 5, [Math.max(0, a - r), Math.min(lim, a + r)], [Math.max(0, p.y - r), Math.min(H, p.y + r)], -b.q / on.length); }
 
   const unit = 1 / (RHO * CP), feed = () => {
@@ -125,7 +127,9 @@ export function house(s: VentSpec, st: VentStep, roof: boolean, fanMm: number, l
   feed();
   const heatIn = () => { let a = 0; for (let c = 0; c < f.n; c++) a += (f.heat[c] * vol[c]) / unit; return a; };
   const heatOut = () => { const t = f.averaged ? f.mean[3] : f.f[3]; let a = 0; for (let c = 0; c < f.n; c++) a += (f.ua[c] * vol[c] * (t[c] - f.tw[c])) / unit; for (const o of f.outs) a += RHO * CP * o.q * t[o.cell]; for (const o of f.inflows) a -= RHO * CP * o.q * o.t; return a; };
-  return { flow: f, feed, heatIn, heatOut, until: Math.max(100, Math.min(240, (1.2 * L * W * H) / Math.max(1, b.q))) };
+  // 든 열과 나간 열의 차이. 닭이 없는 층은 든 열이 거의 없으므로 ㎡당 20W 를 가장 작은 잣대로 둔다
+  const gap = () => { const a = heatIn(); return Math.abs(heatOut() - a) / Math.max(Math.abs(a), 20 * L * W); };
+  return { flow: f, feed, gap, until: Math.max(100, Math.min(240, (1.2 * L * W * H) / Math.max(1, b.q))) };
 }
 
 /** 그림에 쓰는 값의 격자. 고른 칸으로 다시 나눠 둔다. 값은 칸 가운데 */

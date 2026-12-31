@@ -52,7 +52,7 @@ const barn = (level, end, model) => {
   const st = { bc: [end ? 30 : 0, 0.003, end ? 30 : 0, 0.003, end ? 30 : 0, end ? 45 : 5, 0.3, 1.2e5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], cells: Array(72).fill(end ? 31 : 15), cells_rh: Array(72).fill(60), co2: 1500, mean: end ? 31 : 15, rh: 60, end, opening: end ? 100 : 15, fans: end ? 5 : 1 };
   const h = house(spec, st, true, 1380, level, model), f = h.flow, stop = h.until * (end ? 1.5 : 3); // 어림한 온도에서 시작하므로 오래 돌린다
   while (f.time < stop) { h.feed(); const dt = f.step(0.5); if (f.time > stop * 0.6) f.average(dt); }
-  return { mass: f.leakiness(), heat: h.heatOut() / h.heatIn(), t: fieldOf(h).avg };
+  return { mass: f.leakiness(), heat: 1 + h.gap(), t: fieldOf(h).avg };
 };
 for (const end of [false, true]) {
   const n = end ? "터널" : "측벽 입기", a = barn(1, end, "rng"), b = barn(2, end, "rng");

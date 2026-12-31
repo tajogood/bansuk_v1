@@ -37,7 +37,7 @@ me.onmessage = ({ data: job }) => {
           if (f.time > 3 * h.until) break;
         }
         // 든 열과 나간 열이 맞을 때까지 (너무 오래는 돌리지 않는다)
-        const gap = f.time < h.until ? 1 : Math.abs(h.heatOut() / h.heatIn() - 1), settled = f.time >= h.until && (!final || gap < 0.03 || f.time > 3 * h.until), done = settled && final;
+        const gap = f.time < h.until ? 1 : h.gap(), settled = f.time >= h.until && (!final || gap < 0.03 || f.time > 3 * h.until), done = settled && final;
         if (settled && !final) { spent += work(plan[stage]); stage++; open(); }
         else if (done || performance.now() - sent > (level > 1 ? 2000 : 900)) {
           sent = performance.now();

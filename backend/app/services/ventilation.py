@@ -394,10 +394,11 @@ def march(specs: list[dict], plans: list[dict], shake: list[dict]) -> dict:
     wall = np.array([e["wall"] for e in env]) * arr(lambda x: x["u_wall"]) / NX * sk["ua"]
     roof = np.array([e["roof"] for e in env]) * arr(lambda x: x["u_roof"]) / NX * sk["ua"]
     uaw, uar = wall[:, None] * WALLS, roof[:, None] * np.array([0, 0, 0, 0, 0.5, 0.5])
+    slab = (arr(lambda x: x.get("slab_lo", 0)) / NX / 2)[:, None] * LOW + (arr(lambda x: x.get("slab_hi", 0)) / NX / 2)[:, None] * HIGH  # 위아래 층과 맞닿은 콘크리트 W/K
     # 축열체: 바닥은 아래층, 설비는 닭 자리에
     hf = (L * W * FLOOR_H / NX)[:, None] * np.array([0.5, 0.5, 0, 0, 0, 0])
     cf = (L * W * FLOOR_C / NX * sk["mass"])[:, None] * np.array([0.5, 0.5, 0, 0, 0, 0])
-    nb = (arr(lambda x: x["birds"]) / NX)[:, None] * birds
+    nb = (arr(lambda x: x.get("places", x["birds"])) / NX)[:, None] * birds
     hs, cs = nb * STEEL_HA, nb * STEEL_KG * STEEL_C * sk["mass"][:, None]
     keep = lambda h, c: np.where(h > 0, h * (c / DT) / np.maximum(1e-9, c / DT + h), 0.0)  # noqa: E731
     kf, ks = keep(hf, cf), keep(hs, cs)
@@ -415,7 +416,7 @@ def march(specs: list[dict], plans: list[dict], shake: list[dict]) -> dict:
     for s in range(-WARM, n):
         kf_, ks_ = (kf, ks) if s >= 0 else (kf * 0, ks * 0)
         to, _rh, tsa, hour, ts, ws, wo, q0, leak, end, jet = A[max(0, s)].T[:11]
-        fb, tb, wb, cb, nb_, ft, ta, wa, ca, na_, hb, ht = A[max(0, s)].T[17:29]  # 바닥·천장 구멍 (위로 흐르면 +)과 그쪽 공기, 바닥·천장으로 드는 열
+        fb, tb, wb, cb, nb_, ft, ta, wa, ca, na_, t_lo, t_hi = A[max(0, s)].T[17:29]  # 바닥·천장 구멍 (위로 흐르면 +)과 그쪽 공기, 아래층 천장·위층 바닥 온도
         in_j = ((np.maximum(fb, 0) / NX / 2)[:, None] * LOW + (np.maximum(-ft, 0) / NX / 2)[:, None] * HIGH)
         out_j = ((np.maximum(-fb, 0) / NX / 2)[:, None] * LOW + (np.maximum(ft, 0) / NX / 2)[:, None] * HIGH)
         mix_in = lambda lo, hi: lo[:, None] * LOW + hi[:, None] * HIGH  # noqa: E731, B023
@@ -447,8 +448,8 @@ def march(specs: list[dict], plans: list[dict], shake: list[dict]) -> dict:
                 M[:, a, a] += m; M[:, b, b] += m; M[:, a, b] -= m; M[:, b, a] -= m  # noqa: E702
             qu = up_q * COL
             # 열: 닭의 현열이 온도에 따라 바뀌므로 두 번 고쳐 푼다
-            K = RHO * CP * M + (uaw + uar + kf_ + ks_)[:, :, None] * eye
-            rhs = RHO * CP * (qu * x_t + fresh_s * to[:, None] + in_j * mix_in(tb, ta)) + (hb / NX / 2)[:, None] * LOW + (ht / NX / 2)[:, None] * HIGH + uaw * to[:, None] + uar * tsa[:, None] + kf_ * Tf[:, i] + ks_ * Ts_[:, i]
+            K = RHO * CP * M + (uaw + uar + kf_ + ks_ + slab)[:, :, None] * eye
+            rhs = RHO * CP * (qu * x_t + fresh_s * to[:, None] + in_j * mix_in(tb, ta)) + slab * mix_in(t_lo, t_hi) + uaw * to[:, None] + uar * tsa[:, None] + kf_ * Tf[:, i] + ks_ * Ts_[:, i]
             t = T[:, i]
             kb = (base * act)[:, None] * birds
             for _ in range(2):
@@ -487,13 +488,25 @@ def march(specs: list[dict], plans: list[dict], shake: list[dict]) -> dict:
 
 
 def building(spec: dict, wx: list[dict], control: dict | None, band: bool = True) -> list[dict]:
-    """1층부터 맨 위층까지. 층 사이로 오가는 공기와 열은 앞서 푼 이웃 층 온도로 정하고 되풀이해 맞춘다."""
+    """1층부터 맨 위층까지. 층 사이로 오가는 공기와 열은 앞서 푼 이웃 층 온도로 정하고 되풀이해 맞춘다.
+    floor_birds 로 층마다 수수를 달리 둘 수 있다. 0 이면 빈 층: 팬을 끄고 입기창을 닫으며, 공기는 벽 틈과 층 사이 구멍으로만 드나든다."""
     n = int(spec.get("floors", 1))
     specs = [{**spec, "u_roof": spec["u_roof"] if f == n - 1 else 0.0} for f in range(n)]
-    plans = [schedule(s, wx, control) for s in specs]
+    hens = (list(spec.get("floor_birds") or []) + [spec["birds"]] * n)[:n]
+    empty = [n > 1 and b <= 0 for b in hens]
+    for f in range(n):
+        specs[f].update({"places": spec["birds"], "birds": hens[f]} if n > 1 else {})
+        if empty[f]:
+            specs[f]["target"] = -50  # 빈 층의 틈새 공기는 바람만 민다
+    shut = {"fans": 0, "speed": 100, "opening": 0, "night_fans": None, "night_from": 0, "night_to": 0}
+    plans = [schedule(s, wx, shut if e else control) for s, e in zip(specs, empty, strict=True)]
     if n > 1:
+        crack = envelope(spec)["leak"]
         area, hgt, slab = spec.get("shaft_area", 2.0), spec["height"], U_SLAB * spec["length"] * spec["width"]
-        for _ in range(4):
+        for f in range(n - 1):
+            specs[f]["slab_hi"] = specs[f + 1]["slab_lo"] = slab
+            plans[f]["a"][:, 28] = plans[f + 1]["a"][:, 27] = max(spec["target"], 0)
+        for _ in range(10 if any(empty) else 4):
             r = march(specs, plans, shakes(1) * n)
             edge = lambda k, js: r[k].astype(float)[:, :, :, js].mean((2, 3))  # noqa: E731, B023
             top, low = {k: edge(k, [4, 5]) for k in "TWCN"}, {k: edge(k, [0, 1]) for k in "TWCN"}
@@ -501,18 +514,31 @@ def building(spec: dict, wx: list[dict], control: dict | None, band: bool = True
             for f in range(n - 1):
                 to = plans[f]["a"][:, 0]
                 dp = RHO * G * hgt * ((mid[:, f] + mid[:, f + 1]) / 2 - to) / (273.15 + to)
-                q = CD * area * np.sign(dp) * np.sqrt(2 * np.abs(dp) / RHO)
-                cap = 0.5 * np.minimum(plans[f]["a"][:, 7], plans[f + 1]["a"][:, 7])
-                q = np.clip(q, -cap, cap)
+                # 빈 층으로 간 공기는 벽 틈으로 빠져나가야 하므로 구멍과 틈을 차례로 지난다
+                hole = (max(area, 1e-9) ** -2 + (empty[f] + empty[f + 1]) * max(crack, 1e-9) ** -2) ** -0.5
+                q = CD * hole * np.sign(dp) * np.sqrt(2 * np.abs(dp) / RHO)
+                for g in (f, f + 1):
+                    if not empty[g]:
+                        q = np.clip(q, -0.5 * plans[g]["a"][:, 7], 0.5 * plans[g]["a"][:, 7])
                 q = q if _ == 0 else (q + plans[f]["a"][:, 22]) / 2
-                heat = slab * (top["T"][:, f] - low["T"][:, f + 1]) / 2 + (plans[f + 1]["a"][:, 27] / 2 if _ else 0)
                 plans[f]["a"][:, 22:27] = np.stack([q] + [low[k][:, f + 1] for k in "TWCN"], 1)
                 plans[f + 1]["a"][:, 17:22] = np.stack([q] + [top[k][:, f] for k in "TWCN"], 1)
-                plans[f]["a"][:, 28], plans[f + 1]["a"][:, 27] = -heat, heat
+                plans[f]["a"][:, 28], plans[f + 1]["a"][:, 27] = low["T"][:, f + 1], top["T"][:, f]
+            for f in range(n):
+                if empty[f]:
+                    a = plans[f]["a"]
+                    a[:, 7] = a[:, 8] + np.maximum(0, a[:, 17] - a[:, 22])
     sh = shakes() if band else shakes(1)
     k = len(sh)
     r = march([s for s in specs for _ in sh], [p for p in plans for _ in sh], sh * n)
-    return [_pack(specs[i], plans[i], {a: (v[:, i * k:(i + 1) * k] if a != "birds" else v[i * k]) for a, v in r.items()}) for i in range(n)]
+    for f in range(n):  # CFD 에는 바닥·천장으로 드는 열(W)로 넘긴다
+        own = r["T"][:, f * k].astype(float)
+        plans[f]["a"][:, 27] = specs[f].get("slab_lo", 0) * (plans[f]["a"][:, 27] - own[:, :, [0, 1]].mean((1, 2)))
+        plans[f]["a"][:, 28] = specs[f].get("slab_hi", 0) * (plans[f]["a"][:, 28] - own[:, :, [4, 5]].mean((1, 2)))
+    res = [_pack(specs[i], plans[i], {a: (v[:, i * k:(i + 1) * k] if a != "birds" else v[i * k]) for a, v in r.items()}) for i in range(n)]
+    for x, e in zip(res, empty, strict=True):
+        x["empty"] = e
+    return res
 
 
 def simulate_many(cases: list[tuple[dict, list[dict], dict | None]], band: bool = True) -> list[dict]:
@@ -611,6 +637,7 @@ def _year_kwh(spec: dict, year: list[dict]) -> float | None:
 
 def check_design(spec: dict, hot: list[dict], cold: list[dict], year: list[dict], sweep: bool) -> dict:
     """가장 더운 때와 추운 때를 자동 운전으로 버티는지. sweep 이면 팬 대수를 바꿔 가며."""
+    spec = {**spec, "floor_birds": None}  # 설계는 모든 층에 닭이 찼을 때로 본다
     n = int(spec["fans"])
     ks = sorted({max(1, round(n * f)) for f in (0.5, 0.65, 0.8, 1.0, 1.2, 1.4, 1.7)}) if sweep else [n]
     sp = [{**spec, "fans": k} for k in ks]

@@ -1293,7 +1293,7 @@ export const farmReportsApi = {
 export type VentSpec = {
   length: number; width: number; height: number; u_wall: number; u_roof: number; tightness: "tight" | "normal" | "loose"; birds: number; weight_kg: number; egg_kg: number; housing: "cage" | "floor"; tiers: number; heat_adj: number;
   fan_id: string; fan_watts: number; fan_curve: [number, number][]; fans: number; fan_condition: number; inlet: "combi" | "end" | "side"; tunnel_on: number; side_area: number; inlet_area: number;
-  pad_area: number; pad_eff: number; pad_on: number; free_area: number; target: number; co2_max: number; rh_max: number; dp_target: number; manure: "daily" | "semiweekly"; floors: number; shaft_area: number;
+  pad_area: number; pad_eff: number; pad_on: number; free_area: number; target: number; co2_max: number; rh_max: number; dp_target: number; manure: "daily" | "semiweekly"; floors: number; shaft_area: number; floor_birds: number[] | null;
 };
 export type VentControl = { fans: number; speed: number; opening: number; night_fans: number | null; night_from: number; night_to: number };
 export type VentWx = { kind: "live" | "hot" | "cold" | "swing" | "manual"; t_min?: number; t_max?: number; rh?: number };
@@ -1322,7 +1322,7 @@ export type VentCal = { heat_adj: number; before: number; after: number; edge: b
 export const ventApi = {
   calibrate: (t: string, f: number, spec: VentSpec, obs: VentObs[]) => request<VentCal>(`/api/farms/${f}/ventilation/calibrate`, sPost({ spec, obs }), t),
   options: (t: string, f: number) => request<VentOptions>(`/api/farms/${f}/ventilation`, {}, t),
-  simulate: (t: string, f: number, b: { spec: VentSpec; control: VentControl; weather: VentWx }) => request<{ floors: { mine: VentRun; auto: VentRun }[]; weather_source: "hourly" | "daily" | "manual" }>(`/api/farms/${f}/ventilation/simulate`, sPost(b), t),
+  simulate: (t: string, f: number, b: { spec: VentSpec; control: VentControl; weather: VentWx }) => request<{ floors: { mine: VentRun; auto: VentRun; empty: boolean }[]; weather_source: "hourly" | "daily" | "manual" }>(`/api/farms/${f}/ventilation/simulate`, sPost(b), t),
   check: (t: string, f: number, spec: VentSpec, sweep: boolean) => request<VentCheck>(`/api/farms/${f}/ventilation/check`, sPost({ spec, sweep }), t),
   chooseFan: (t: string, f: number, spec: VentSpec, quote: VentQuote) => request<VentChoice>(`/api/farms/${f}/ventilation/choose-fan`, sPost({ spec, quote }), t),
   save: (t: string, f: number, b: { name: string; house_id: number | null; spec: VentSpec; control: VentControl; quote: VentQuote }, id?: number) => request<{ id: number; designs: VentDesign[] }>(`/api/farms/${f}/ventilation/designs${id ? `?design_id=${id}` : ""}`, sPost(b), t),

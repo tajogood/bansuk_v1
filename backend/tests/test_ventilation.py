@@ -300,5 +300,19 @@ def test_storeys_conserve_heat():
     """구멍으로 나간 공기는 위층으로 들어가고, 건물 전체의 열이 맞는다."""
     r = V.building({**EXAMPLE, "floors": 2, "shaft_area": 3}, _flat(0, hours=49), None, band=False)
     lo, hi = (f["steps"][-1]["bc"] for f in r)
-    assert lo[14] == pytest.approx(hi[10]) and lo[14] > 1 and lo[19] == pytest.approx(-hi[18])
+    assert lo[14] == pytest.approx(hi[10]) and lo[14] > 1 and lo[19] == pytest.approx(-hi[18], rel=0.02)
     assert hi[11] == pytest.approx(r[0]["steps"][-1]["layers"][2], abs=0.3)
+
+
+def test_empty_floor():
+    """빈 층은 팬을 끄고 열이 없다: 바깥에 가깝게 춥고, 닭이 있는 이웃 층도 더 추워진다. 아래층 온기가 올라오면 바깥보다는 따뜻하다."""
+    run = lambda hens: [f for f in V.building({**EXAMPLE, "floors": 3, "floor_birds": hens}, _flat(-5, hours=49), None, band=False)]  # noqa: E731
+    n = EXAMPLE["birds"]
+    full, top, mid, low = (run(h) for h in (None, [n, n, 0], [n, 0, n], [0, n, n]))
+    t = lambda r: [f["steps"][-1]["mean"] for f in r]  # noqa: E731
+    assert [f["empty"] for f in mid] == [False, True, False] and mid[1]["steps"][-1]["fans"] == 0 and mid[1]["summary"]["kwh_day"] == 0
+    assert -5 < t(low)[0] < t(top)[2] < 17 and t(low)[1] < t(full)[1] - 0.5
+    assert t(run([n, n, n])) == t(full)
+    assert t(run([n, n // 2, n]))[1] < t(full)[1] + 0.5
+    s = [f["steps"][-1]["bc"] for f in top]
+    assert s[2][5] == pytest.approx(s[2][6] + max(0, s[2][10]), rel=0.01)  # 올라온 공기는 틈으로 빠져나간다

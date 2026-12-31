@@ -168,3 +168,9 @@ html[data-theme="dark"] .vt-stage { background: linear-gradient(#17232c, #111a20
 .vt-cutbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
 .vt-cutbar > :last-child { flex: 1 1 260px; }
 .vt-cfd label { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--bs-ink-2); }
+.vt-hen { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.vt-hen input { width: 16px; height: 16px; accent-color: #1f8a62; }
+.vt-fog { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; }
+.vt-fog > :first-child { flex: 0 1 300px; }
+.vt-3d canvas { border-radius: 14px; }
+.vt-stage .vt-legend { padding-top: 10px; }
