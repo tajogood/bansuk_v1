@@ -194,7 +194,7 @@ def test_api(client):
     for k in ("hot", "cold", "swing", "live"):
         r = client.post(client.base + "/simulate", json={"spec": o["example"], "control": CTRL, "weather": {"kind": k}}, headers=h)
         assert r.status_code == 200, r.text
-        assert r.json()["weather_source"] == "daily" and len(r.json()["mine"]["steps"][0]["zones"]) == V.NX and len(r.json()["mine"]["steps"][0]["cells"]) == len(r.json()["mine"]["steps"][0]["cells_rh"]) == 72
+        assert r.json()["weather_source"] == "daily" and len(r.json()["floors"][0]["mine"]["steps"][0]["zones"]) == V.NX and len(r.json()["floors"][0]["mine"]["steps"][0]["cells"]) == len(r.json()["floors"][0]["mine"]["steps"][0]["cells_rh"]) == 72
     r = client.post(client.base + "/simulate", json={"spec": o["example"], "control": CTRL, "weather": {"kind": "manual", "t_min": 5, "t_max": 20, "rh": 80}}, headers=h)
     assert r.json()["weather_source"] == "manual"
     c = client.post(client.base + "/check", json={"spec": o["example"]}, headers=h).json()
@@ -278,8 +278,27 @@ def test_choose_api(client):
     assert r.json()["best"] == "munters-em50n-15" and any(x["id"] == "my-1" and x["break_even"] > 0 for x in r.json()["rows"])
     bad = {**q, "mine": [{**q["mine"][0], "curve": [[0, 100], [25, 200]]}]}
     assert client.post(client.base + "/choose-fan", json={"spec": o["example"], "quote": bad}, headers=h).status_code == 422
-    for fl in ("top", "low"):
-        s = client.post(client.base + "/simulate", json={"spec": {**o["example"], "floors": 3, "u_roof": 1.5}, "control": CTRL, "weather": {"kind": "cold"}, "floor": fl}, headers=h).json()
-        assert s["other"]["mine"]["min"] != s["mine"]["summary"]["min"]
+    s = client.post(client.base + "/simulate", json={"spec": {**o["example"], "floors": 3}, "control": CTRL, "weather": {"kind": "cold"}}, headers=h).json()
+    lows = [f["auto"]["summary"]["min"] for f in s["floors"]]
+    assert lows[0] < lows[1] < lows[2] and len(s["floors"][0]["mine"]["steps"][0]["bc"]) == 20
     d = client.post(client.base + "/designs", json={"name": "3층", "spec": {**o["example"], "floors": 3}, "control": CTRL, "quote": q}, headers=h).json()["designs"][0]
     assert d["spec"]["floors"] == 3 and d["quote"]["mine"][0]["name"] == "국산 50인치"
+
+
+def test_storeys_warm_air_rises():
+    """추운 날 층 사이가 뚫려 있으면 위층이 더 따뜻하고 CO2 가 높다 (2층 산란계사 실측 2022). 막혀 있으면 거의 같다."""
+    last = lambda a, t: [f["steps"][-1] for f in V.building({**EXAMPLE, "floors": 3, "shaft_area": a}, _flat(t, hours=25), None, band=False)]  # noqa: E731
+    a, b, c = last(2, -5)
+    assert a["mean"] + 1 < b["mean"] < c["mean"] - 1 and a["co2"] < b["co2"] < c["co2"]
+    a, b, c = last(0, -5)
+    assert abs(a["mean"] - b["mean"]) < 0.1 and c["mean"] <= b["mean"]
+    a, _, c = last(2, 34)
+    assert abs(a["mean"] - c["mean"]) < 0.3
+
+
+def test_storeys_conserve_heat():
+    """구멍으로 나간 공기는 위층으로 들어가고, 건물 전체의 열이 맞는다."""
+    r = V.building({**EXAMPLE, "floors": 2, "shaft_area": 3}, _flat(0, hours=49), None, band=False)
+    lo, hi = (f["steps"][-1]["bc"] for f in r)
+    assert lo[14] == pytest.approx(hi[10]) and lo[14] > 1 and lo[19] == pytest.approx(-hi[18])
+    assert hi[11] == pytest.approx(r[0]["steps"][-1]["layers"][2], abs=0.3)

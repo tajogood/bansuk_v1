@@ -2,7 +2,9 @@
 
 공간: 길이 NX=12칸 × 높이 3층(아래·가운데·위) × 가로 2(벽 쪽·가운데) = 72칸. 공기는 몇 분이면 갈리므로 15분마다 그때의 평형을 풀고(열은 뉴턴법),
 느린 것(바닥 콘크리트, 케이지·급이 설비)은 열용량을 가진 덩어리로 시간에 따라 이어 푼다. 공기는 앞에서 뒤로만 흐르므로 길이 칸을 차례로 6×6 연립으로 푼다.
-난류를 푸는 유동해석(CFD)이 아니다.
+며칠을 빠르게 훑는 계산이다. 한 시각의 공기 흐름은 화면의 CFD 풀이기(frontend/components/vent/cfd.ts)가 여기서 낸 경계조건(bc)으로 푼다.
+여러 층(building): 층마다 이 계산을 하고, 층 사이 구멍(계단·계란·계분 벨트 자리)으로 굴뚝효과가 밀어 올리는 공기와 콘크리트 바닥을 지나는 열로 잇는다.
+  구멍 압력차 = g·층높이·(바깥 밀도 − 안 밀도). 안이 바깥보다 따뜻하면 위로, 차가우면 아래로 흐른다.
 
 출처
   닭 총열        CIGR 4th Report 2002, 식 17(케이지)·18(평사)·26(온도 보정)
@@ -44,17 +46,20 @@ ASSUME = [
     {"key": "plume", "label": "닭 체온으로 데워져 위층으로 오르는 열", "value": 25, "unit": "%"},
     {"key": "steel", "label": "한 마리당 케이지·급이 설비 무게", "value": 3, "unit": "kg"},
     {"key": "sun", "label": "지붕이 햇볕을 흡수하는 비율", "value": 0.5, "unit": ""},
+    {"key": "slab", "label": "층 사이 바닥으로 지나는 열 (콘크리트 15cm)", "value": 2.6, "unit": "W/㎡K"},
     {"key": "leak", "label": "외피 1㎡당 틈새 (보통)", "value": 5, "unit": "㎠"},
 ]
 ACT, MIX0, MIXV, PLUME, SUN_ABS, H_OUT = 0.2, 0.05, 0.05, 0.25, 0.5, 20.0
 FLOOR_C, FLOOR_H = 2300 * 880 * 0.10, 6.0  # 콘크리트 10cm (밀도·비열은 물성값), 바닥 열전달 W/㎡K
 STEEL_KG, STEEL_C, STEEL_HA = 3.0, 480.0, 0.8  # 마리당 kg, J/kgK, W/K
+U_SLAB = 2.6  # 1/(1/6 + 0.15/1.6 + 1/8)
 PAD_K, PAD_EXP = 4.5, -0.076
 LEAK = {"tight": 0.0002, "normal": 0.0005, "loose": 0.0012}  # 외피 1㎡당 틈새 ㎡ (가정)
 COL = np.array([0.15, 0.15, 0.15, 0.15, 0.2, 0.2])  # 길이 방향 풍량이 여섯 줄로 나뉘는 비율 (위는 천장 빈 곳까지)
 JET_UP = np.array([0.21, 0.13, 0.20, 0.13, 0.19, 0.14])  # 천장을 따라가는 입기: 계사 공기를 끌어들여 데워진 뒤 고루 내려온다. 벽 쪽이 조금 더 차다
 JET_DOWN = np.array([0.6, 0, 0.3, 0, 0.1, 0])  # 떨어지는 입기: 벽 쪽 아래
 WALLS = np.array([1, 0, 1, 0, 1, 0]) / 3
+LOW, HIGH = np.array([1.0, 1, 0, 0, 0, 0]), np.array([0, 0, 0, 0, 1.0, 1])
 LAYER = ["아래", "가운데", "위"]
 
 # 제조사 자료의 정압(Pa) → 풍량(㎥/h). 전력은 자료의 풍량당 전력에서 셈한 값(W)
@@ -347,7 +352,7 @@ def schedule(spec: dict, wx: list[dict], control: dict | None) -> dict:
             B, H = JET_BAY, spec["height"]
             jet = G * CD * area / bays * (B + H) * B * H / qb ** 2
         rows.append((to, rh, tsa, hour, ts, ws, float(w_of(to, rh)), q, leak, 1.0 if end else 0.0, jet, sun, cur["n"], cur["opening"], cur["dp"], float(cur["n"] * fan_watts(fan, cur["dp"], speed) / 1000),
-                     1.0 if padded else 0.0))
+                     1.0 if padded else 0.0) + (0.0,) * 12)
     return {"a": np.array(rows), "at": [(dt.datetime.fromisoformat(wx[0]["at"]) + dt.timedelta(seconds=s * DT)).isoformat(timespec="minutes") for s in range(n)]}
 
 
@@ -403,40 +408,47 @@ def march(specs: list[dict], plans: list[dict], shake: list[dict]) -> dict:
     T = Tf = Ts_ = None
     out = {k: np.zeros((n, E, NX, NJ), np.float32) for k in ("T", "W", "C", "N", "V")}
     out["arc"] = np.zeros((n, E))
+    out["store"] = np.zeros((n, E, 2))  # 바닥·설비가 공기에 주는 열 W
     eye = np.eye(NJ)
     pairs = [(j, j + NW, 0) for j in range(NJ - NW)] + [(j * NW, j * NW + 1, 1) for j in range(NL)]  # 위아래, 벽-가운데
     pl = PLUME * sk["plume"]
     for s in range(-WARM, n):
         kf_, ks_ = (kf, ks) if s >= 0 else (kf * 0, ks * 0)
         to, _rh, tsa, hour, ts, ws, wo, q0, leak, end, jet = A[max(0, s)].T[:11]
+        fb, tb, wb, cb, nb_, ft, ta, wa, ca, na_, hb, ht = A[max(0, s)].T[17:29]  # 바닥·천장 구멍 (위로 흐르면 +)과 그쪽 공기, 바닥·천장으로 드는 열
+        in_j = ((np.maximum(fb, 0) / NX / 2)[:, None] * LOW + (np.maximum(-ft, 0) / NX / 2)[:, None] * HIGH)
+        out_j = ((np.maximum(-fb, 0) / NX / 2)[:, None] * LOW + (np.maximum(ft, 0) / NX / 2)[:, None] * HIGH)
+        mix_in = lambda lo, hi: lo[:, None] * LOW + hi[:, None] * HIGH  # noqa: E731, B023
         q = (q0 - leak) * sk["flow"] + leak * sk["leak"]
         lk = leak * sk["leak"]
+        bal = (out_j - in_j).sum(1) * NX  # 구멍으로 나간 만큼 바깥에서 더 들어온다
         act = activity(hour, ACT * sk["act"])
         if T is None:
             T = np.repeat((np.maximum(to, 18.0))[:, None, None], NX, 1) * np.ones((1, 1, NJ))
             Tf, Ts_ = T.copy(), T.copy()
         arc = jet * sk["jet"] * np.maximum(0.0, T.mean((1, 2)) - to) / (546 + T.mean((1, 2)) + to) / np.maximum(0.3, sk["flow"]) ** 2
         fall = np.clip((arc - 30) / 45, 0, 1)[:, None]
-        fresh_e = ((q - lk) * end)[:, None] * COL  # 앞쪽 끝에서 (한 번)
-        fresh_s = ((q - lk) * (1 - end) / NX)[:, None] * (JET_UP * (1 - fall) + JET_DOWN * fall) + (lk / NX)[:, None] * WALLS  # 칸마다 옆에서
-        inj = fresh_s.sum(1, keepdims=True)
-        gap = fresh_s - inj * COL  # 옆에서 든 공기가 줄마다 고르게 흘러가려면 옮겨야 하는 양
+        fresh_e = (np.maximum(q - lk + bal, 0) * end)[:, None] * COL  # 앞쪽 끝에서 (한 번)
+        fresh_s = (np.maximum(q - lk + bal, 0) * (1 - end) / NX)[:, None] * (JET_UP * (1 - fall) + JET_DOWN * fall) + (lk / NX)[:, None] * WALLS  # 칸마다 옆에서
+        add = fresh_s + in_j - out_j
+        inj = add.sum(1, keepdims=True)
+        gap = add - inj * COL  # 옆에서 든 공기가 줄마다 고르게 흘러가려면 옮겨야 하는 양
         give, take = np.maximum(gap, 0), np.maximum(-gap, 0)
-        move = np.where(inj[:, :, None] > 0, take[:, :, None] * give[:, None, :] / np.maximum(1e-9, give.sum(1))[:, None, None], 0.0)  # move[받는 칸, 주는 칸]
+        move = np.where(give.sum(1)[:, None, None] > 0, take[:, :, None] * give[:, None, :] / np.maximum(1e-9, give.sum(1))[:, None, None], 0.0)  # move[받는 칸, 주는 칸]
         up_q = fresh_e.sum(1, keepdims=True)
         x_t, x_w, x_c, x_n = ts[:, None] * np.ones((1, NJ)), ws[:, None] * np.ones((1, NJ)), np.full((E, NJ), CO2_OUT), np.zeros((E, NJ))
         for i in range(NX):
             thru = up_q + inj  # 이 칸을 지나 뒤로 가는 전체 풍량
             vel = (thru[:, 0] - inj[:, 0] / 2) / open_
             mv = (MIX0 + MIXV * vel) * sk["mix"]
-            M = (thru * COL + give)[:, :, None] * eye - move
+            M = (thru * COL + give + out_j)[:, :, None] * eye - move
             for a, b, side in pairs:
                 m = mv * (dx * H / NL if side else dx * W / NW)
                 M[:, a, a] += m; M[:, b, b] += m; M[:, a, b] -= m; M[:, b, a] -= m  # noqa: E702
             qu = up_q * COL
             # 열: 닭의 현열이 온도에 따라 바뀌므로 두 번 고쳐 푼다
             K = RHO * CP * M + (uaw + uar + kf_ + ks_)[:, :, None] * eye
-            rhs = RHO * CP * (qu * x_t + fresh_s * to[:, None]) + uaw * to[:, None] + uar * tsa[:, None] + kf_ * Tf[:, i] + ks_ * Ts_[:, i]
+            rhs = RHO * CP * (qu * x_t + fresh_s * to[:, None] + in_j * mix_in(tb, ta)) + (hb / NX / 2)[:, None] * LOW + (ht / NX / 2)[:, None] * HIGH + uaw * to[:, None] + uar * tsa[:, None] + kf_ * Tf[:, i] + ks_ * Ts_[:, i]
             t = T[:, i]
             kb = (base * act)[:, None] * birds
             for _ in range(2):
@@ -454,12 +466,14 @@ def march(specs: list[dict], plans: list[dict], shake: list[dict]) -> dict:
             lat = kb * np.maximum(0.05, tot - sen * sk["sens"][:, None]) / HFG / RHO
             co2 = kb * tot * 0.185 / 1000 / 3600 * 1e6
             am = nh3[:, None] * birds * np.clip(1.17 ** (t - 24), 0.25, 3) * NH3_PPM
-            R = np.stack([qu * x_w + fresh_s * wo[:, None] + lat, qu * x_c + fresh_s * CO2_OUT + co2, qu * x_n + am], 2)
+            R = np.stack([qu * x_w + fresh_s * wo[:, None] + in_j * mix_in(wb, wa) + lat, qu * x_c + fresh_s * CO2_OUT + in_j * mix_in(cb, ca) + co2, qu * x_n + in_j * mix_in(nb_, na_) + am], 2)
             y = np.linalg.solve(M, R)
             x_t, x_w, x_c, x_n = t, np.minimum(y[:, :, 0], w_of(t, 100)), y[:, :, 1], y[:, :, 2]
             T[:, i] = t
             up_q = thru
             if s >= 0:
+                out["store"][s, :, 0] += (kf_ * (Tf[:, i] - t)).sum(1)
+                out["store"][s, :, 1] += (ks_ * (Ts_[:, i] - t)).sum(1)
                 out["T"][s, :, i], out["W"][s, :, i], out["C"][s, :, i], out["N"][s, :, i], out["V"][s, :, i] = x_t, x_w, x_c, x_n, vel[:, None]
         if s >= 0:
             out["arc"][s] = arc
@@ -470,6 +484,35 @@ def march(specs: list[dict], plans: list[dict], shake: list[dict]) -> dict:
         Ts_ = np.where(cs[:, None] > 0, (cs[:, None] / DT * Ts_ + hs[:, None] * T) / np.maximum(1e-9, cs[:, None] / DT + hs[:, None]), T)
     out["birds"] = birds
     return out
+
+
+def building(spec: dict, wx: list[dict], control: dict | None, band: bool = True) -> list[dict]:
+    """1층부터 맨 위층까지. 층 사이로 오가는 공기와 열은 앞서 푼 이웃 층 온도로 정하고 되풀이해 맞춘다."""
+    n = int(spec.get("floors", 1))
+    specs = [{**spec, "u_roof": spec["u_roof"] if f == n - 1 else 0.0} for f in range(n)]
+    plans = [schedule(s, wx, control) for s in specs]
+    if n > 1:
+        area, hgt, slab = spec.get("shaft_area", 2.0), spec["height"], U_SLAB * spec["length"] * spec["width"]
+        for _ in range(4):
+            r = march(specs, plans, shakes(1) * n)
+            edge = lambda k, js: r[k].astype(float)[:, :, :, js].mean((2, 3))  # noqa: E731, B023
+            top, low = {k: edge(k, [4, 5]) for k in "TWCN"}, {k: edge(k, [0, 1]) for k in "TWCN"}
+            mid = r["T"].astype(float).mean((2, 3))
+            for f in range(n - 1):
+                to = plans[f]["a"][:, 0]
+                dp = RHO * G * hgt * ((mid[:, f] + mid[:, f + 1]) / 2 - to) / (273.15 + to)
+                q = CD * area * np.sign(dp) * np.sqrt(2 * np.abs(dp) / RHO)
+                cap = 0.5 * np.minimum(plans[f]["a"][:, 7], plans[f + 1]["a"][:, 7])
+                q = np.clip(q, -cap, cap)
+                q = q if _ == 0 else (q + plans[f]["a"][:, 22]) / 2
+                heat = slab * (top["T"][:, f] - low["T"][:, f + 1]) / 2 + (plans[f + 1]["a"][:, 27] / 2 if _ else 0)
+                plans[f]["a"][:, 22:27] = np.stack([q] + [low[k][:, f + 1] for k in "TWCN"], 1)
+                plans[f + 1]["a"][:, 17:22] = np.stack([q] + [top[k][:, f] for k in "TWCN"], 1)
+                plans[f]["a"][:, 28], plans[f + 1]["a"][:, 27] = -heat, heat
+    sh = shakes() if band else shakes(1)
+    k = len(sh)
+    r = march([s for s in specs for _ in sh], [p for p in plans for _ in sh], sh * n)
+    return [_pack(specs[i], plans[i], {a: (v[:, i * k:(i + 1) * k] if a != "birds" else v[i * k]) for a, v in r.items()}) for i in range(n)]
 
 
 def simulate_many(cases: list[tuple[dict, list[dict], dict | None]], band: bool = True) -> list[dict]:
@@ -507,7 +550,9 @@ def _pack(spec: dict, plan: dict, r: dict) -> dict:
                       "cells_rh": [round(float(z)) for z in rh[s].ravel()], "layers": [round(float(z), 1) for z in layers[s]], "mean": round(float(cols["mean"][s]), 1), "lo": round(float(lo[s]), 1), "hi": round(float(hi[s]), 1),
                       "tmin": round(float(cols["tmin"][s]), 1), "tmax": round(float(cols["tmax"][s]), 1), "et": round(float(cols["et"][s]), 1), "rh": round(float(cols["rh"][s])),
                       "rh_max": round(float(cols["rhx"][s])), "co2": round(float(cols["co2"][s])), "nh3": round(float(cols["nh3"][s]), 1), "fans": round(float(x[12]), 2), "opening": round(x[13]), "dp": round(float(x[14]), 1),
-                      "q": round(x[7] * 3600), "v": round(float(cols["v"][s]), 2), "kw": round(float(x[15]), 2), "pad": bool(x[16]), "end": bool(x[9]), "arc": round(float(r["arc"][s, 0]))})
+                      "q": round(x[7] * 3600), "v": round(float(cols["v"][s]), 2), "kw": round(float(x[15]), 2), "pad": bool(x[16]), "end": bool(x[9]), "arc": round(float(r["arc"][s, 0])),
+                      # CFD 경계조건: 바깥 온도·습기, 들어오는 공기 온도·습기, 지붕쪽 온도, 전체 풍량·틈새 풍량 ㎥/s, 닭 총열(20℃) W, 바닥·설비 열 W, 바닥 구멍·천장 구멍 (풍량 위로 +, 온도, 습기, CO2), 바닥·천장으로 드는 열 W
+                      "bc": [round(float(z), 5) for z in (x[0], x[6], x[4], x[5], x[2], x[7], x[8], base_heat(spec) * activity(x[3]), *r["store"][s, 0], *x[17:21], *x[22:26], x[27], x[28])]})
     out = {"steps": steps, "summary": summary(steps)}
     out["summary"]["min_band"] = [round(float(np.percentile(mean.min(0), q)), 1) for q in (10, 90)]
     out["summary"]["max_band"] = [round(float(np.percentile(mean.max(0), q)), 1) for q in (10, 90)]
@@ -569,14 +614,19 @@ def check_design(spec: dict, hot: list[dict], cold: list[dict], year: list[dict]
     n = int(spec["fans"])
     ks = sorted({max(1, round(n * f)) for f in (0.5, 0.65, 0.8, 1.0, 1.2, 1.4, 1.7)}) if sweep else [n]
     sp = [{**spec, "fans": k} for k in ks]
-    r = simulate_many([(x, w, None) for x in sp for w in (hot, cold)], band=False)
+    # 여러 층이면 층마다 가장 나쁜 값
+    worst = lambda fl: {k: (min if k == "min" else max)(f["summary"][k] for f in fl) for k in ("min", "max", "et_max", "hot_h", "v_max", "dp_max", "cold_h", "co2_max", "nh3_max")}  # noqa: E731
+    if int(spec.get("floors", 1)) > 1:
+        r = [worst(building(x, w, None, band=False)) for x in sp for w in (hot, cold)]
+    else:
+        r = [worst([y]) for y in simulate_many([(x, w, None) for x in sp for w in (hot, cold)], band=False)]
     rows = []
     for i, x in enumerate(sp):
-        a, b = r[2 * i]["summary"], r[2 * i + 1]["summary"]
+        a, b = r[2 * i], r[2 * i + 1]
         full = solve_flow(x, x["fans"], 1.0, None, tunnel(x, 99))
         rows.append({"fans": x["fans"], "hot_max": a["max"], "hot_et": a["et_max"], "hot_h": a["hot_h"], "v_max": a["v_max"], "dp_max": max(a["dp_max"], b["dp_max"]), "cold_min": b["min"], "cold_h": b["cold_h"],
                      "cold_co2": b["co2_max"], "cold_nh3": b["nh3_max"], "q_max": round(full["q"] * 3600), "q_bird": round(full["q"] * 3600 / x["birds"], 1), "kwh_year": _year_kwh(x, year) if x["fans"] == n else None})
-    # 여러 층이면 지붕이 있는 맨 위층이 가장 덥고 춥다: 온도는 맨 위층, 전력은 모든 층을 더한다
+    # 전력은 모든 층을 더한다
     if int(spec.get("floors", 1)) > 1:
         for x in rows:
             if x["kwh_year"] is not None:

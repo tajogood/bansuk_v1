@@ -1293,11 +1293,11 @@ export const farmReportsApi = {
 export type VentSpec = {
   length: number; width: number; height: number; u_wall: number; u_roof: number; tightness: "tight" | "normal" | "loose"; birds: number; weight_kg: number; egg_kg: number; housing: "cage" | "floor"; tiers: number; heat_adj: number;
   fan_id: string; fan_watts: number; fan_curve: [number, number][]; fans: number; fan_condition: number; inlet: "combi" | "end" | "side"; tunnel_on: number; side_area: number; inlet_area: number;
-  pad_area: number; pad_eff: number; pad_on: number; free_area: number; target: number; co2_max: number; rh_max: number; dp_target: number; manure: "daily" | "semiweekly"; floors: number;
+  pad_area: number; pad_eff: number; pad_on: number; free_area: number; target: number; co2_max: number; rh_max: number; dp_target: number; manure: "daily" | "semiweekly"; floors: number; shaft_area: number;
 };
 export type VentControl = { fans: number; speed: number; opening: number; night_fans: number | null; night_from: number; night_to: number };
 export type VentWx = { kind: "live" | "hot" | "cold" | "swing" | "manual"; t_min?: number; t_max?: number; rh?: number };
-export type VentStep = { at: string; out: number; out_rh: number; zones: number[]; cells: number[]; cells_rh: number[]; layers: number[]; mean: number; lo: number; hi: number; tmin: number; tmax: number; et: number; rh: number; rh_max: number; co2: number; nh3: number; arc: number; fans: number; opening: number; dp: number; q: number; v: number; kw: number; pad: boolean; end: boolean };
+export type VentStep = { at: string; out: number; out_rh: number; zones: number[]; cells: number[]; cells_rh: number[]; layers: number[]; mean: number; lo: number; hi: number; tmin: number; tmax: number; et: number; rh: number; rh_max: number; co2: number; nh3: number; arc: number; fans: number; opening: number; dp: number; q: number; v: number; kw: number; pad: boolean; end: boolean; bc: number[] };
 export type VentSummary = { min: number; min_at: string; min_fans: number; max: number; max_at: string; max_fans: number; cold_h: number; ok_h: number; warm_h: number; hot_h: number; swing: number; spot_min: number; spot_max: number; spread: number; et_max: number; nh3_max: number; drop_h: number; min_band: [number, number]; max_band: [number, number]; co2_high: number; co2_max: number; rh_max: number; dp_max: number; v_max: number; kwh_day: number; hours: number };
 export type VentRun = { steps: VentStep[]; summary: VentSummary };
 export type VentFan = { id: string; maker: string; name: string; size_mm: number; watts: number; curve: [number, number][]; source: string; vfd: boolean };
@@ -1322,7 +1322,7 @@ export type VentCal = { heat_adj: number; before: number; after: number; edge: b
 export const ventApi = {
   calibrate: (t: string, f: number, spec: VentSpec, obs: VentObs[]) => request<VentCal>(`/api/farms/${f}/ventilation/calibrate`, sPost({ spec, obs }), t),
   options: (t: string, f: number) => request<VentOptions>(`/api/farms/${f}/ventilation`, {}, t),
-  simulate: (t: string, f: number, b: { spec: VentSpec; control: VentControl; weather: VentWx; floor: "top" | "low" }) => request<{ mine: VentRun; auto: VentRun; other: { mine: VentSummary; auto: VentSummary } | null; weather_source: "hourly" | "daily" | "manual" }>(`/api/farms/${f}/ventilation/simulate`, sPost(b), t),
+  simulate: (t: string, f: number, b: { spec: VentSpec; control: VentControl; weather: VentWx }) => request<{ floors: { mine: VentRun; auto: VentRun }[]; weather_source: "hourly" | "daily" | "manual" }>(`/api/farms/${f}/ventilation/simulate`, sPost(b), t),
   check: (t: string, f: number, spec: VentSpec, sweep: boolean) => request<VentCheck>(`/api/farms/${f}/ventilation/check`, sPost({ spec, sweep }), t),
   chooseFan: (t: string, f: number, spec: VentSpec, quote: VentQuote) => request<VentChoice>(`/api/farms/${f}/ventilation/choose-fan`, sPost({ spec, quote }), t),
   save: (t: string, f: number, b: { name: string; house_id: number | null; spec: VentSpec; control: VentControl; quote: VentQuote }, id?: number) => request<{ id: number; designs: VentDesign[] }>(`/api/farms/${f}/ventilation/designs${id ? `?design_id=${id}` : ""}`, sPost(b), t),

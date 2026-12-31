@@ -1,43 +1,39 @@
-/** 온도 → 색. 쾌적(16~24℃)은 초록, 차가우면 파랑, 더우면 빨강 */
-const STOPS: [number, [number, number, number]][] = [
-  [-10, [38, 58, 140]], [4, [54, 116, 196]], [13, [96, 178, 214]], [17, [92, 178, 138]], [23, [126, 184, 92]], [27, [232, 184, 60]], [31, [228, 112, 48]], [37, [178, 34, 34]],
-];
-export type Metric = "temp" | "rh";
+/** 값 → 색. 온도의 고정 눈금은 쾌적(16~24℃)이 초록, 차가우면 파랑, 더우면 빨강 */
+import type { Field } from "./barn.ts";
+
+export type Metric = "temp" | "rh" | "speed" | "co2";
 type RGB = [number, number, number];
-/** 습도: 마르면 옅은 모래색, 습하면 짙은 파랑 */
-const WET: [number, RGB][] = [[20, [226, 205, 160]], [45, [190, 214, 190]], [65, [104, 178, 196]], [82, [44, 112, 178]], [100, [28, 48, 120]]];
-/** 차이 강조: 지금 계사 안에서 낮은 곳 → 높은 곳. 덥다·춥다는 뜻이 아니어서 위 색과 다르게 쓴다 */
-const REL: Record<Metric, [number, RGB][]> = {
-  temp: [[0, [52, 88, 168]], [0.5, [238, 232, 214]], [1, [206, 92, 44]]],
-  rh: [[0, [240, 226, 190]], [1, [24, 72, 142]]],
+type Stops = [number, RGB][];
+const FIXED: Record<Metric, Stops> = {
+  temp: [[-10, [38, 58, 140]], [4, [54, 116, 196]], [13, [96, 178, 214]], [17, [92, 178, 138]], [23, [126, 184, 92]], [27, [232, 184, 60]], [31, [228, 112, 48]], [37, [178, 34, 34]]],
+  rh: [[20, [226, 205, 160]], [45, [190, 214, 190]], [65, [104, 178, 196]], [82, [44, 112, 178]], [100, [28, 48, 120]]],
+  speed: [[0, [44, 40, 92]], [0.3, [42, 112, 142]], [1, [60, 174, 126]], [2, [186, 216, 72]], [3.5, [250, 232, 110]]],
+  co2: [[400, [232, 238, 226]], [1500, [236, 204, 120]], [3000, [218, 120, 62]], [5000, [128, 30, 48]]],
 };
-const mix = (st: [number, RGB][], v: number): RGB => {
-  if (v <= st[0][0]) return st[0][1];
-  for (let i = 1; i < st.length; i++) if (v <= st[i][0]) { const [a, ca] = st[i - 1], [b, cb] = st[i]; return ca.map((c, k) => Math.round(c + ((cb[k] - c) * (v - a)) / (b - a))) as RGB; }
+/** 차이 강조: 보이는 층 전체에서 낮은 곳 → 높은 곳 */
+const HEAT: Stops = [[0, [40, 54, 156]], [0.2, [44, 130, 208]], [0.4, [74, 196, 176]], [0.55, [150, 212, 96]], [0.7, [246, 212, 64]], [0.85, [240, 122, 40]], [1, [176, 24, 36]]];
+const mix = (st: Stops, v: number): RGB => {
+  if (!(v > st[0][0])) return st[0][1];
+  for (let i = 1; i < st.length; i++) if (v <= st[i][0]) { const [a, ca] = st[i - 1], [b, cb] = st[i], f = (v - a) / (b - a); return [ca[0] + (cb[0] - ca[0]) * f, ca[1] + (cb[1] - ca[1]) * f, ca[2] + (cb[2] - ca[2]) * f]; }
   return st[st.length - 1][1];
 };
-/** range 가 있으면 그 사이를 넓혀 칠한다 */
-export const colorOf = (m: Metric, v: number, range?: [number, number] | null): RGB => (range ? mix(REL[m], (v - range[0]) / (range[1] - range[0])) : m === "temp" ? tempRGB(v) : mix(WET, v));
-export const css = (c: RGB) => `rgb(${c.join(",")})`;
-export const cellsOf = (s: { cells: number[]; cells_rh: number[] }, m: Metric) => (m === "temp" ? s.cells : s.cells_rh);
-/** 차이 강조의 양 끝. 차이가 아주 작을 때 부풀려 보이지 않게 적어도 온도 3℃·습도 8% 폭으로 */
-export function spanOf(xs: number[], m: Metric): [number, number] {
-  const lo = Math.min(...xs), hi = Math.max(...xs), w = Math.max(hi - lo, m === "temp" ? 3 : 8), c = (lo + hi) / 2;
-  return [c - w / 2, c + w / 2];
+export type Range = [number, number] | null;
+export const colorOf = (m: Metric, v: number, range?: Range): RGB => (range ? mix(m === "speed" ? FIXED.speed : HEAT, m === "speed" ? ((v - range[0]) / (range[1] - range[0])) * 3.5 : (v - range[0]) / (range[1] - range[0])) : mix(FIXED[m], v));
+export const css = (c: RGB) => `rgb(${c.map(Math.round).join(",")})`;
+export const FULL: Record<Metric, [number, number]> = { temp: [-10, 37], rh: [20, 100], speed: [0, 3.5], co2: [400, 5000] };
+export const UNIT: Record<Metric, string> = { temp: "℃", rh: "%", speed: "m/s", co2: "ppm" };
+export const show = (m: Metric, v: number) => (m === "co2" ? Math.round(v / 10) * 10 : v.toFixed(m === "rh" ? 0 : 1)) + UNIT[m];
+const LEAST: Record<Metric, number> = { temp: 1.5, rh: 5, speed: 0.4, co2: 150 };
+/** 차이 강조의 양 끝: 양쪽 1%를 뺀 폭. 차이가 거의 없을 때 부풀려 보이지 않게 가장 좁은 폭을 둔다 */
+export function spanOf(fields: Field[], m: Metric): [number, number] {
+  const xs: number[] = [];
+  for (const f of fields) { const a = f[m], step = Math.max(1, Math.floor(a.length / 6000)); for (let i = 0; i < a.length; i += step) xs.push(a[i]); }
+  xs.sort((a, b) => a - b);
+  const lo = m === "speed" ? 0 : xs[Math.floor(xs.length * 0.01)], hi = xs[Math.floor(xs.length * 0.99)], w = Math.max(hi - lo, LEAST[m]), c = (lo + hi) / 2;
+  return m === "speed" ? [0, w] : [c - w / 2, c + w / 2];
 }
-export const FULL: Record<Metric, [number, number]> = { temp: [-10, 37], rh: [20, 100] };
-export function legendCss(m: Metric, range?: [number, number] | null): string {
+export function legendCss(m: Metric, range?: Range): string {
   const [a, b] = range ?? FULL[m];
-  return `linear-gradient(90deg, ${Array.from({ length: 13 }, (_, i) => css(colorOf(m, a + ((b - a) * i) / 12, range))).join(", ")})`;
+  return `linear-gradient(90deg, ${Array.from({ length: 17 }, (_, i) => css(colorOf(m, a + ((b - a) * i) / 16, range))).join(", ")})`;
 }
-
-export function tempRGB(t: number): [number, number, number] {
-  if (t <= STOPS[0][0]) return STOPS[0][1];
-  for (let i = 1; i < STOPS.length; i++) {
-    const [b, cb] = STOPS[i], [a, ca] = STOPS[i - 1];
-    if (t <= b) return ca.map((v, k) => Math.round(v + ((cb[k] - v) * (t - a)) / (b - a))) as [number, number, number];
-  }
-  return STOPS[STOPS.length - 1][1];
-}
-export const tempCss = (t: number) => `rgb(${tempRGB(t).join(",")})`;
-export const TEMP_GRADIENT = `linear-gradient(90deg, ${STOPS.map(([t, c]) => `rgb(${c.join(",")}) ${((t + 10) / 47) * 100}%`).join(", ")})`;
+export const tempCss = (t: number) => css(colorOf("temp", t));

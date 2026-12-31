@@ -25,7 +25,7 @@ LIVE_S = 3 * 3600
 EXAMPLE = {"length": 100, "width": 16, "height": 5, "u_wall": 0.4, "u_roof": 0.35, "tightness": "normal", "birds": 100000, "weight_kg": 1.9, "egg_kg": 0.05, "housing": "cage", "tiers": 8,
            "heat_adj": 100, "fan_id": "munters-em50n-15", "fan_watts": 1500, "fan_curve": [[0, 42000], [25, 38000], [50, 33000]], "fans": 20, "fan_condition": 90,
            "inlet": "combi", "tunnel_on": 22, "side_area": 50, "inlet_area": 80, "pad_area": 0, "pad_eff": 68, "pad_on": 28, "free_area": 60,
-           "target": 21, "co2_max": 3000, "rh_max": 75, "dp_target": 20, "manure": "semiweekly", "floors": 1}
+           "target": 21, "co2_max": 3000, "rh_max": 75, "dp_target": 20, "manure": "semiweekly", "floors": 1, "shaft_area": 2}
 
 
 class Spec(BaseModel):
@@ -60,6 +60,7 @@ class Spec(BaseModel):
     dp_target: float = Field(ge=5, le=60)
     manure: Literal["daily", "semiweekly"] = "semiweekly"  # 계분벨트를 비우는 주기
     floors: int = Field(default=1, ge=1, le=3)  # 층수. 다른 값은 모두 한 층 기준
+    shaft_area: float = Field(default=2, ge=0, le=30)  # 층 사이로 뚫린 구멍 ㎡
 
     @field_validator("fan_curve")
     @classmethod
@@ -89,7 +90,6 @@ class SimIn(BaseModel):
     spec: Spec
     control: Control
     weather: Wx
-    floor: Literal["top", "low"] = "top"  # 여러 층일 때 자세히 볼 층
 
 
 class Obs(BaseModel):
@@ -278,15 +278,8 @@ def simulate(farm_id: int, body: SimIn, user: User = Depends(current_user), db: 
     farm = _farm(db, user, farm_id)
     spec = _spec(body.spec)
     wx, source = _weather(db, farm, body.weather)
-    c = body.control.model_dump()
-    if spec["floors"] == 1:
-        mine, auto = ventilation.simulate_many([(spec, wx, c), (spec, wx, None)])
-        return {"mine": mine, "auto": auto, "weather_source": source, "other": None}
-    low = fan_choice.lower(spec)
-    a, b = (spec, low) if body.floor == "top" else (low, spec)
-    mine, auto = ventilation.simulate_many([(a, wx, c), (a, wx, None)])
-    m2, a2 = ventilation.simulate_many([(b, wx, c), (b, wx, None)], band=False)
-    return {"mine": mine, "auto": auto, "weather_source": source, "other": {"mine": m2["summary"], "auto": a2["summary"]}}
+    mine, auto = (ventilation.building(spec, wx, c) for c in (body.control.model_dump(), None))
+    return {"floors": [{"mine": a, "auto": b} for a, b in zip(mine, auto, strict=True)], "weather_source": source}
 
 
 @router.post("/choose-fan")
@@ -328,7 +321,7 @@ def check(farm_id: int, body: CheckIn, user: User = Depends(current_user), db: S
 
 
 def _designs(db: Session, farm_id: int) -> list[dict]:
-    return [{"id": d.id, "name": d.name, "house_id": d.house_id, "spec": {"manure": "semiweekly", "floors": 1, **d.spec}, "control": d.control, "quote": d.quote or None}
+    return [{"id": d.id, "name": d.name, "house_id": d.house_id, "spec": {"manure": "semiweekly", "floors": 1, "shaft_area": 2, **d.spec}, "control": d.control, "quote": d.quote or None}
             for d in db.query(VentDesign).filter(VentDesign.farm_id == farm_id).order_by(VentDesign.id)]
 
 
