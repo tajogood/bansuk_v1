@@ -20,7 +20,7 @@ function Sketch({ kind }: { kind: Kind }) {
     <svg viewBox="0 0 120 64" aria-hidden="true">
       <path d="M4 60V24L60 5l56 19v36z" fill="none" stroke="currentColor" strokeWidth={1.8} opacity={0.55} />
       {kind === "h" && [22, 60, 98].map((c) => [0, 1, 2, 3].map((t) => { const y = 47 - t * 9.6; return y > 15 && <g key={`${c}${t}`}>{box(c - 9, y, 9, "l")}{box(c, y, 9, "r")}<path d={`M${c - 9} ${y + 9.6}h18`} stroke={PART.manure} strokeWidth={2} /></g>; }))}
-      {kind === "a" && [32, 88].map((c) => [0, 1, 2].map((t) => { const o = 21 - t * 6, y = 44 - t * 10; return <g key={`${c}${t}`}>{box(c - o, y, 9, "l")}{box(c + o - 9, y, 9, "r")}</g>; }))}
+      {kind === "a" && [32, 88].map((c) => [0, 1, 2].map((t) => { const o = 20 - t * 5.4, y = 44 - t * 10; return <g key={`${c}${t}`}>{box(c - o, y, 9, "l")}{box(c + o - 9, y, 9, "r")}</g>; }))}
       {kind === "floor" && <><rect x={5} y={40} width={14} height={12} fill={PART.nest} /><path d="M99 48h16M101 48v11M113 48v11" stroke={PART.perch} strokeWidth={2.4} />{[38, 74].map((x) => <g key={x}><path d={`M${x} 24v26`} stroke="currentColor" opacity={0.4} /><path d={`M${x - 5} 53h10l-2 4h-6z`} fill={PART.pan} /></g>)}{[26, 48, 58, 64, 86, 106].map((x, i) => <circle key={x} cx={x} cy={i === 5 ? 44 : 56.5} r={2.8} fill="#a5602f" />)}</>}
     </svg>
   );

@@ -4555,4 +4555,9 @@ export const EN: Record<string, string> = {
   "수직으로 쌓고 단마다 분뇨벨트": "Stacked straight up, with a manure belt under every tier",
   "고른 구조가 그림에 그려지고 공기 계산에도 들어갑니다. 케이지와 닭, 횃대는 바람을 늦추고, 산란상은 거의 막고, 직립식 케이지의 분뇨벨트는 위아래로 지나는 공기를 막습니다.": "The structure you choose is drawn and also used in the airflow calculation. Cages, birds and perches slow the wind, nest boxes nearly block it, and the manure belts of vertical cages stop air moving up and down.",
   "케이지 폭 1.7m, 산란상 폭 1.3m 같은 치수는 흔한 모양을 어림한 값입니다. 급이통, 집란벨트, 급이라인은 가늘어서 그림에만 있습니다.": "Sizes such as 1.7 m wide cage rows and 1.3 m wide nest boxes are estimates of common shapes. Feed troughs, egg belts and feed lines are thin, so they appear only in the drawing.",
+  "{n}줄, 통로 {a}m, 단 간격 {p}cm, 케이지 높이 {h}m": "{n} rows, {a} m aisles, {p} cm between tiers, cages {h} m high",
+  "처마가 낮아 단 간격이 실제보다 좁습니다. {n}단이면 처마 높이가 {h}m 이상이어야 합니다.": "The eaves are too low, so tiers are closer than in real cages. {n} tiers need eaves of at least {h} m.",
+  "통로가 좁습니다. 줄 수를 줄이거나 폭을 넓히세요.": "The aisles are narrow. Use fewer rows or a wider house.",
+  "통로 발판": "Aisle walkway",
+  "직립식은 깊이 60cm, 단 간격 59cm, 통로 85~100cm (축산기술연구소 자료와 제조사 제원), 계단식은 깊이 40cm, 단 간격 45cm (제조사 제원)로 그립니다. 6단 이상 직립식에는 4단마다 통로 발판을 넣습니다. 산란상과 횃대 크기는 어림한 값이고, 급이통과 집란벨트는 가늘어서 그림에만 있습니다.": "Vertical cages are drawn 60 cm deep with 59 cm between tiers and 85–100 cm aisles (National livestock research data and manufacturer specifications); stair-step cages are 40 cm deep with 45 cm between tiers (manufacturer specifications). Vertical cages of 6 tiers or more get an aisle walkway every 4 tiers. Nest box and perch sizes are estimates. Feed troughs and egg belts are thin, so they appear only in the drawing.",
 };

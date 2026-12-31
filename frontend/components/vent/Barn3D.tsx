@@ -159,7 +159,7 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
 
     let moved = false, inside = false;
     // 통로에서 보기: 가운데에 가까운 통로에 서서 팬 쪽을 본다
-    const lanes = spec.housing === "cage" ? g.at.map((z) => z + g.wide / 2 + g.aisle / 2).filter((z) => z < W - 0.3) : [(g.litter[0].z0 + g.litter[0].z1) / 2], lane = lanes.reduce((a, z) => (Math.abs(z - W / 2) < Math.abs(a - W / 2) ? z : a), lanes[0] ?? W / 2);
+    const lanes = spec.housing === "cage" ? g.at.map((z) => z + g.wide / 2 + g.room / 2).filter((z) => z < W - 0.3) : [(g.litter[0].z0 + g.litter[0].z1) / 2], lane = lanes.reduce((a, z) => (Math.abs(z - W / 2) < Math.abs(a - W / 2) ? z : a), lanes[0] ?? W / 2);
     const stand = (walk: number) => {
       const y = (one ? 0 : lift * (only ?? 0)) + (one ? storey * Math.min(only ?? 0, spec.levels - 1) : 0) + 1.6, x = 0.6 + walk * (L - 4) - L / 2, look = ctl.target.clone().sub(cam.position).normalize();
       if (!inside) look.set(1, -0.03, 0).normalize();
@@ -187,7 +187,7 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
       stood = key;
       if (k.inside) { ctl.minDistance = 0.1; ctl.maxDistance = 1; ctl.enableZoom = false; ctl.maxPolarAngle = Math.PI - 0.3; ctl.rotateSpeed = -0.35; cam.fov = 68; cam.near = 0.1; cam.updateProjectionMatrix(); stand(k.walk); inside = true; }
       else if (inside) { inside = moved = false; ctl.minDistance = W * 0.6; ctl.maxDistance = L * 3.2; ctl.enableZoom = true; ctl.maxPolarAngle = Math.PI / 2 - 0.02; ctl.rotateSpeed = 1; cam.fov = 42; cam.near = 1; ctl.target.copy(look0); size(); }
-      for (const u of units) u.walls.visible = k.inside;
+      for (const u of units) { u.walls.visible = k.inside; u.body.stand(k.inside ? [0.6 + k.walk * (L - 4), lane] : null); u.seen = null; }
       roof.opacity = k.inside ? 0.95 : 0.13; roof.emissive.setHex(k.inside ? 0x5c6662 : 0);
     };
     const ro = new ResizeObserver(size);
@@ -256,6 +256,7 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
       if (!calm) turn += dt * 9;
       const { floors: fl, look: k } = live.current, dark = units.some((u) => u.fog.visible);
       gl.setClearColor(DARK, dark ? 1 : 0); line.color.setHex(dark ? 0x5d7a80 : 0x7c8f86); lineM.linewidth = dark ? 1.4 : 2.2; lineM.transparent = dark; lineM.opacity = dark ? 0.7 : 1; for (const u of units) u.lgeo.instanceCount = dark ? 380 : DOTS; slab.opacity = dark ? 0.12 : 1; slab.transparent = dark;
+      place(k); // 닭의 자리가 바뀌면 아래에서 색을 다시 칠한다
       for (const u of units) {
         const F = fl[u.f];
         if (!F) continue;
@@ -278,7 +279,7 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
         }
         for (const [name, from] of [["instanceStart", e], ["instanceColorStart", c]] as const) { const d = (u.lgeo.attributes[name] as THREE.InterleavedBufferAttribute).data; (d.array as Float32Array).set(from); d.needsUpdate = true; }
       }
-      place(k);
+
       ctl.update();
       if (dark) {
         const stop = k.body === "solid";

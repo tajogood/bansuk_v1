@@ -2,7 +2,7 @@
 
 /* 자른 면을 펴서 크게: CFD 칸마다의 값을 색으로, 바람을 화살표로. 케이지 자리는 옅은 테두리. */
 import { useEffect, useRef, useState } from "react";
-import { cageRows, type Barn, type Box, type Field } from "./barn.ts";
+import { cageRows, profile, type Barn, type Box, type Field } from "./barn.ts";
 import { PART, colorOf, show, type Metric, type Range } from "./color";
 
 export type Plane = "flat" | "long" | "cross";
@@ -47,14 +47,22 @@ export default function Slice({ spec, field, plane, pos, metric, range, label }:
       if (fill) { c.fillStyle = fill; c.fillRect(x, y, a, b); }
       c.strokeStyle = line; c.lineWidth = 1.2; c.strokeRect(x, y, a, b);
     };
-    for (const o of g.cages) rect(o, null, ink);
+    if (!cross) for (const o of g.cages) rect(o, null, ink);
     for (const o of g.nests) rect(o, "rgba(150,100,55,.75)", ink);
     if (plane !== "flat") {
       for (const o of g.belts) { if (!cross && !(zs >= o.z0 && zs <= o.z1)) continue; c.fillStyle = PART.manure; c.fillRect(cross ? o.z0 * X : g.x0 * X, h - o.y * Y - 1.5, cross ? (o.z1 - o.z0) * X : (g.x1 - g.x0) * X, 3); }
       for (const o of g.perches) { if (!cross && !(zs >= o.z0 && zs <= o.z1)) continue; c.fillStyle = "#6b4a28"; c.fillRect(cross ? o.z0 * X : g.x0 * X, h - o.y0 * Y - 2, cross ? (o.z1 - o.z0) * X : (g.x1 - g.x0) * X, 4); }
     }
     if (cross) {
-      for (const [i, o] of g.cages.entries()) { const z = i % 2 ? o.z1 : o.z0 - 0.12, y = h - (o.y0 + g.pitch * 0.45) * Y; c.fillStyle = "#e9eff2"; c.fillRect(z * X, y, 0.12 * X, Math.max(3, 0.09 * Y)); c.fillStyle = PART.egg; c.fillRect(z * X, h - (o.y0 + 0.09) * Y, 0.12 * X, 3); }
+      const path = (l: [number, number][], color: string, w: number) => { c.strokeStyle = color; c.lineWidth = w; c.beginPath(); l.forEach(([y, z], i) => c[i ? "lineTo" : "moveTo"](z * X, h - y * Y)); c.stroke(); };
+      for (const [i, o] of g.cages.entries()) {
+        const f = profile(g, o, i % 2 ? 1 : -1);
+        path([...f.front, ...f.lid, ...f.back, ...f.floor], ink, 1.2); path(f.tray, ink, 1.2); path(f.eggs, PART.egg, 2.5); path(f.trough, "#f2f6f8", 2.2);
+        if (f.board) path(f.board, "#f2f6f8", 1.6);
+      }
+      c.save(); c.setLineDash([5, 4]);
+      for (const y of g.walks) { const e = [0, ...g.at.flatMap((z) => [z - g.wide / 2, z + g.wide / 2]), W]; for (let k = 0; k < e.length; k += 2) path([[y, e[k]], [y, e[k + 1]]], "#16211c", 2.4); }
+      c.restore();
       for (let q = 0; q < spec.levels; q++) for (const z of g.feeders) { const y = h - ((q * H) / spec.levels) * Y; c.fillStyle = PART.pan; c.beginPath(); c.moveTo((z - 0.2) * X, y - 0.3 * Y); c.lineTo((z + 0.2) * X, y - 0.3 * Y); c.lineTo((z + 0.13) * X, y - 0.15 * Y); c.lineTo((z - 0.13) * X, y - 0.15 * Y); c.fill(); }
     }
     // 층 바닥: 막힌 곳은 굵은 선, 구멍 난 판은 점선
