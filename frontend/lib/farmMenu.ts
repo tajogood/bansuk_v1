@@ -8,6 +8,7 @@ export function farmMenu(t: T, role: string, fid: number | null | undefined, gro
   return [
     ...(group && !isBansuk ? [{ href: `/group/?id=${group.id}`, label: t("그룹 현황"), group: t("대시보드"), icon: "map" }] : []),
     { href: `/?farm=${fid}`, label: t("운영 대시보드"), group: t("대시보드"), icon: "home" },
+    { href: `/?farm=${fid}&view=barn`, label: t("3D 계사"), group: t("대시보드"), icon: "farm" },
     ...(role === "farm_owner" ? [{ href: `/exec/?farm=${fid}`, label: t("경영 대시보드"), group: t("대시보드"), icon: "chart" }] : []),
     { href: `/flock-status/?farm=${fid}`, label: t("계군 현황"), group: t("대시보드"), icon: "farm" },
     { href: `/stats/?farm=${fid}`, label: t("생산 통계"), group: t("대시보드"), icon: "chart" },

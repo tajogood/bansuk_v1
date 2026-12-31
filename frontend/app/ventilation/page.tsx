@@ -29,7 +29,7 @@ const n0 = (v: number | null | undefined) => (v == null ? "–" : Math.round(v).
 const md = (d: string) => d.slice(5, 10).replace("-", "/");
 const when = (at: string) => `${md(at)} ${at.slice(11, 16)}`;
 type Res = { floors: { mine: VentRun; auto: VentRun; empty: boolean }[]; shared: boolean; weather_source: "hourly" | "daily" | "manual" };
-type Num = { [K in keyof VentSpec]: VentSpec[K] extends number ? K : never }[keyof VentSpec];
+type Num = { [K in keyof VentSpec]-?: VentSpec[K] extends number ? K : never }[keyof VentSpec];
 
 export default function VentilationPage() {
   const t = useT();

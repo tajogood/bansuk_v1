@@ -1294,7 +1294,12 @@ export type VentSpec = {
   length: number; width: number; height: number; u_wall: number; u_roof: number; tightness: "tight" | "normal" | "loose"; birds: number; weight_kg: number; egg_kg: number; housing: "cage" | "floor"; tiers: number; heat_adj: number;
   fan_id: string; fan_watts: number; fan_curve: [number, number][]; fans: number; fan_condition: number; inlet: "combi" | "end" | "side"; tunnel_on: number; side_area: number; inlet_area: number;
   pad_area: number; pad_eff: number; pad_on: number; free_area: number; target: number; co2_max: number; rh_max: number; dp_target: number; manure: "daily" | "semiweekly"; floors: number; shaft_area: number; floor_birds: number[] | null; floor_kind: "walk" | "side" | "sealed"; deck_open: number; void_width: number; cage_form: "h" | "a"; rows: number; nests: "none" | "one" | "both"; perch: boolean;
+  /** 직접 놓은 것 (3D 계사). 있으면 케이지·산란상·횃대·급이·급수의 자리를 자동으로 정하지 않고 이것을 쓴다 */
+  items?: BarnItem[];
 };
+export type BarnKind = "cage" | "nest" | "perch" | "wall" | "box" | "feed" | "water" | "egg" | "light" | "heater" | "stir" | "fan" | "sensor" | "panel" | "door" | "camera" | "silo";
+/** x, z: 가운데 자리 (앞 끝·왼벽에서 m), y: 바닥에서 아랫면까지, q: 층 */
+export type BarnItem = { id: string; kind: BarnKind; name: string; x: number; z: number; y: number; len: number; wid: number; hei: number; q: number; auto: boolean };
 export type VentControl = { fans: number; speed: number; opening: number; night_fans: number | null; night_from: number; night_to: number };
 export type VentWx = { kind: "live" | "hot" | "cold" | "swing" | "manual"; t_min?: number; t_max?: number; rh?: number };
 export type VentStep = { at: string; out: number; out_rh: number; zones: number[]; cells: number[]; cells_rh: number[]; layers: number[]; mean: number; lo: number; hi: number; tmin: number; tmax: number; et: number; rh: number; rh_max: number; co2: number; nh3: number; arc: number; fans: number; opening: number; dp: number; q: number; v: number; kw: number; pad: boolean; end: boolean; bc: number[] };
@@ -1318,6 +1323,24 @@ export type VentCheck = { now: VentCheckRow; sweep: VentCheckRow[]; hot_day: { d
 
 export type VentObs = { hour: number; t_out: number; rh_out: number; fans: number; t_in: number };
 export type VentCal = { heat_adj: number; before: number; after: number; edge: boolean; rows: { t_in: number; before: number; after: number }[] };
+
+export type BarnOptions = { means: "mean" | "set" | "sensor" | "unknown"; sensor: string | null };
+export type BarnLayout = { spec: VentSpec; control: VentControl | null; items: BarnItem[]; options: BarnOptions; updated_at?: string | null };
+export type BarnReading = { sensor: string; at: string; temp: number | null; rh: number | null; co2: number | null; nh3: number | null; source: string };
+export type BarnRecord = { date: string; temp_min: number | null; temp_max: number | null; humidity: number | null; birds: number | null; mortality: number | null };
+export type BarnHouse = { id: number; name: string; kind: string; flock: { age_days: number; age_weeks: number; breed: string | null; code: string | null } | null; layout: BarnLayout | null; start: VentSpec; designs: { id: number; name: string; spec: VentSpec; control: VentControl }[]; known: Partial<VentSpec>; looks_set: boolean; record: BarnRecord | null; readings: Record<string, BarnReading>; can_input: boolean };
+export type Barns = { farm: { id: number; name: string }; fans: VentFan[]; comfort: [number, number]; hot: number; can_edit: boolean; has_weather: boolean; houses: BarnHouse[] };
+export type BarnAlert = { level: "danger" | "warn" | "info"; code: string; at?: string; peak_at?: string; value?: number; limit?: number; hours?: number; now?: boolean; floor?: number; sensor?: string; calc?: number };
+export type BarnWx = { at: string; t: number; rh: number; sun: number; wind: number; rain?: number; snow?: number; cloud?: number | null; dir?: number | null };
+export type BarnLive = { spec: VentSpec; floors: { run: VentRun; empty: boolean }[]; shared: boolean; now: number; has_flock: boolean; weather: BarnWx[]; weather_source: "hourly" | "daily"; alerts: BarnAlert[]; weather_warnings: { title: string; level: string; phase: string; start: string; end: string; guidance: string[] }[]; record: BarnRecord | null; compare: { min: number; max: number; hours: number } | null; aim: number | null; readings: Record<string, BarnReading> };
+export const barnApi = {
+  list: (t: string, f: number) => request<Barns>(`/api/farms/${f}/barns`, {}, t),
+  save: (t: string, f: number, h: number, b: BarnLayout) => request<BarnLayout>(`/api/farms/${f}/barns/${h}`, { method: "PUT", body: JSON.stringify(b) }, t),
+  remove: (t: string, f: number, h: number) => request<{ ok: boolean }>(`/api/farms/${f}/barns/${h}`, { method: "DELETE" }, t),
+  live: (t: string, f: number, h: number) => request<BarnLive>(`/api/farms/${f}/barns/${h}/live`, sPost({}), t),
+  readings: (t: string, f: number, h: number, days: number) => request<{ rows: BarnReading[] }>(`/api/farms/${f}/barns/${h}/readings?days=${days}`, {}, t),
+  addReadings: (t: string, f: number, h: number, b: { at?: string; rows: Partial<BarnReading>[]; fill_daily: boolean }) => request<{ saved: number; filled: string[]; readings: Record<string, BarnReading> }>(`/api/farms/${f}/barns/${h}/readings`, sPost(b), t),
+};
 
 export const ventApi = {
   calibrate: (t: string, f: number, spec: VentSpec, obs: VentObs[]) => request<VentCal>(`/api/farms/${f}/ventilation/calibrate`, sPost({ spec, obs }), t),

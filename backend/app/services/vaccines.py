@@ -18,6 +18,15 @@ from ..settings import AGE_DAY_BASE
 DUE_DAYS = 7
 
 
+def local_now() -> dt.datetime:
+    """농장이 있는 곳의 지금 (시간대 표시 없이)."""
+    from zoneinfo import ZoneInfo
+
+    from ..settings import LOCAL_TZ
+
+    return dt.datetime.now(ZoneInfo(LOCAL_TZ)).replace(tzinfo=None)
+
+
 def local_today() -> dt.date:
     from zoneinfo import ZoneInfo
 

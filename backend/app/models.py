@@ -1623,3 +1623,38 @@ class VentDesign(Base):
     quote: Mapped[dict | None] = mapped_column(JSON)  # 팬 추천에 쓴 가격·전기요금·기준
     created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class BarnLayout(Base):
+    """3D 계사: 실제 계사 하나의 크기·환기(spec), 운전 방식(control), 안에 놓은 것(items), 기록을 읽는 법(options)."""
+
+    __tablename__ = "barn_layout"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farm.id", ondelete="CASCADE"), index=True)
+    house_id: Mapped[int] = mapped_column(ForeignKey("house.id", ondelete="CASCADE"), unique=True)
+    spec: Mapped[dict] = mapped_column(JSON)
+    control: Mapped[dict | None] = mapped_column(JSON)  # 없으면 자동 조절기로 본다
+    items: Mapped[list] = mapped_column(JSON, default=list)
+    options: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class SensorReading(Base):
+    """계사 안 센서 하나가 한 때에 잰 값. sensor 는 barn_layout.items 의 id."""
+
+    __tablename__ = "sensor_reading"
+    __table_args__ = (UniqueConstraint("house_id", "sensor", "at", name="uq_sensor_reading"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farm.id", ondelete="CASCADE"), index=True)
+    house_id: Mapped[int] = mapped_column(ForeignKey("house.id", ondelete="CASCADE"))
+    sensor: Mapped[str] = mapped_column(String(24))
+    at: Mapped[dt.datetime] = mapped_column(DateTime, index=True)  # 한국 시각
+    temp: Mapped[float | None] = mapped_column(Float)
+    rh: Mapped[float | None] = mapped_column(Float)
+    co2: Mapped[float | None] = mapped_column(Float)
+    nh3: Mapped[float | None] = mapped_column(Float)
+    source: Mapped[str] = mapped_column(String(20), default="manual")  # manual | device
+    entered_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))

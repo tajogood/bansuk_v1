@@ -5,6 +5,7 @@
    위: 요약 띠 8개 (생산·사료·계란)
    가운데: 지표 추이 (동별) + 오른쪽 접종·부검
    아래: 동별 현황 표 (모든 지표), 규격 분포, 일별 상세 기록 (CSV 내려받기) */
+import dynamic from "next/dynamic";
 import RefInfo from "@/components/RefInfo";
 import RefSource from "@/components/RefSource";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -26,6 +27,8 @@ import { usePref } from "@/lib/usePref";
 import { shiftISO, spanLabel, todayISO, ageText } from "@/lib/format";
 import { aggregate, between, dayValue, fmt, GRADE_GROUPS, GRADE_LABEL, GRADES, int, lastDate, m, type MetricKey, type Rec } from "@/lib/farmstats";
 import type { DayView } from "@/lib/types";
+
+const BarnDash = dynamic(() => import("./barn/BarnDash"), { ssr: false, loading: () => <div className="bh-skeleton" style={{ height: 560 }} /> });
 
 type Who = "bansuk" | "farm";
 
@@ -50,6 +53,9 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk", embed
   const [recs, setRecs] = useState<Rec[] | null>(null);
   const [hi, setHi] = useState<string | number | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  // 보는 대시보드: 운영 현황 / 3D 계사 (주소에 남겨 새로고침해도 그대로)
+  const [barn, setBarn] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("view") === "barn");
+  const turn = (on: boolean) => { setBarn(on); const u = new URL(window.location.href); u.searchParams.set("farm", String(farmId)); if (on) u.searchParams.set("view", "barn"); else u.searchParams.delete("view"); window.history.replaceState(window.history.state, "", u); };
   const [sel, setSel] = useState<number | "all">("all");
   const detailRef = useRef<HTMLElement>(null);
   const { brief, reload, setRef } = useBriefing(token, farmId);
@@ -128,6 +134,12 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk", embed
   const unit: Record<MetricKey, string> = { lay: "%", mort: "", feed: "g", fcr: "", eggw: "g", mass: "g", wf: "", water: "ml", temp: "℃" };
 
 
+  const tabs = (
+    <nav className="bf-tabs" aria-label={t("대시보드 종류")}>
+      <button type="button" aria-pressed={!barn} onClick={() => turn(false)}>{t("운영 현황")}</button>
+      <button type="button" aria-pressed={barn} onClick={() => turn(true)}>{t("3D 계사")}</button>
+    </nav>
+  );
   if (err) return <div className="bh"><p className="bh-err">{err}</p></div>;
 
 
@@ -360,8 +372,9 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk", embed
     return (
       <div className="bh bf is-embedded">
         {stale && <p className="bf-stale">{t("마지막 기록이 {d}이라 그날 기준으로 보여 줍니다", { d: asOf! })}</p>}
-      <ConsultationPanel key={farmId} farmId={farmId} token={token} name={name} role={myRole} />
-        <Board board="farm_ops" scope={`farm:${farmId}`} token={token} farmId={farmId} catalog={cat} sections={sections} builtin={builtin} />
+        {tabs}
+        {barn ? <BarnDash token={token} farmId={farmId} /> : <><ConsultationPanel key={farmId} farmId={farmId} token={token} name={name} role={myRole} />
+        <Board board="farm_ops" scope={`farm:${farmId}`} token={token} farmId={farmId} catalog={cat} sections={sections} builtin={builtin} /></>}
       </div>
     );
 
@@ -402,8 +415,11 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk", embed
         </div>
       </header>
 
+      {tabs}
+      {barn ? <BarnDash token={token} farmId={farmId} /> : <>
       <ConsultationPanel key={farmId} farmId={farmId} token={token} name={name} role={myRole} />
       <Board board="farm_ops" scope={`farm:${farmId}`} token={token} farmId={farmId} catalog={cat} sections={sections} builtin={builtin} />
+      </>}
     </div>
   );
 }

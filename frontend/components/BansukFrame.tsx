@@ -276,7 +276,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
     { href: "/help/", label: t("사용법 전체 보기"), group: t("도움말"), icon: "report" },
   ].filter((i) => !i.hide);
   const active = (href: string) =>
-    href === "/" || (href.startsWith("/?farm=") && !href.includes("mode=")) ? path === "/" || (path.startsWith("/?") && !path.includes("mode=input")) : href.startsWith("/?") ? path === href : path.startsWith(href.split("?")[0]);
+    href === "/" || (href.startsWith("/?farm=") && !href.includes("mode=") && !href.includes("view=")) ? path === "/" || (path.startsWith("/?") && !path.includes("mode=input") && !path.includes("view=barn")) : href.startsWith("/?") ? path === href : path.startsWith(href.split("?")[0]);
   const groups = [...new Set(items.map((i) => i.group))];
   const toggleMini = () => {
     const next = !mini;

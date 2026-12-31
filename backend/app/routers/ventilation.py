@@ -20,6 +20,7 @@ router = APIRouter(prefix="/api/farms/{farm_id}/ventilation", tags=["ventilation
 log = logging.getLogger("bansuk")
 _live: dict[str, tuple[float, list[dict]]] = {}
 LIVE_S = 3 * 3600
+HOURLY = "temperature_2m,relative_humidity_2m,shortwave_radiation,wind_speed_10m,rain,snowfall,cloud_cover,wind_direction_10m"
 
 # 처음 보여 줄 가상 계사 (화면에 '예시값'이라고 알린다)
 EXAMPLE = {"length": 100, "width": 16, "height": 5, "u_wall": 0.4, "u_roof": 0.35, "tightness": "normal", "birds": 100000, "weight_kg": 1.9, "egg_kg": 0.05, "housing": "cage", "tiers": 8,
@@ -212,10 +213,12 @@ def _live_hours(farm: Farm) -> list[dict]:
     hit = _live.get(p[0])
     if not hit or time.time() - hit[0] > LIVE_S:
         try:
-            d = weather._get(weather.FORECAST_URL, {"latitude": p[1], "longitude": p[2], "hourly": "temperature_2m,relative_humidity_2m,shortwave_radiation,wind_speed_10m", "forecast_days": 4,
+            d = weather._get(weather.FORECAST_URL, {"latitude": p[1], "longitude": p[2], "hourly": HOURLY, "forecast_days": 4, "past_days": 1,
                                                     "timezone": "Asia/Seoul"})["hourly"]
-            hrs = [{"at": a, "t": t, "rh": r, "sun": s or 0, "wind": (w or 0) / 3.6} for a, t, r, s, w in
-                   zip(d["time"], d["temperature_2m"], d["relative_humidity_2m"], d["shortwave_radiation"], d["wind_speed_10m"], strict=True) if t is not None and r is not None]
+            none = [None] * len(d["time"])
+            col = [d.get(k) or none for k in HOURLY.split(",")]
+            hrs = [{"at": a, "t": t, "rh": r, "sun": s or 0, "wind": (w or 0) / 3.6, "rain": rn or 0, "snow": sn or 0, "cloud": c, "dir": dr} for a, t, r, s, w, rn, sn, c, dr in
+                   zip(d["time"], *col, strict=True) if t is not None and r is not None]
             _live[p[0]] = hit = (time.time(), hrs)
         except Exception as e:  # noqa: BLE001 — 못 받으면 모아 둔 하루 값으로 그린다
             log.warning("시간별 예보 받기 실패: %s", e)
@@ -250,22 +253,23 @@ def _dew(t: float, rh: float) -> float:
     return 243.04 * g / (17.625 - g)
 
 
+def known_of(h, recs: list[DailyRecord]) -> dict:
+    """기록과 계사 정보에서 아는 값: 수수, 체중, 산란량, 사육 방식, 단수."""
+    last = next((r for r in reversed(recs) if r.bird_count), None)
+    body = next((r.body_weight for r in reversed(recs) if r.body_weight), None)
+    eggs = [(sum(getattr(r, f"egg_{g}") or 0 for g in _grades()) / r.bird_count, r.egg_weight) for r in recs[-7:] if r.bird_count and r.egg_weight]
+    known = {"birds": last.bird_count if last else None, "weight_kg": round(body if body < 10 else body / 1000, 2) if body else None,
+             "egg_kg": round(sum(a * b for a, b in eggs) / len(eggs) / 1000, 3) if eggs else (0 if h.kind == "rearing" else None),
+             "housing": None if not h.housing else "cage" if h.housing in ("cage", "aviary") else "floor", "tiers": h.tiers}
+    ok = {"birds": (1, 500000), "weight_kg": (0.03, 4), "egg_kg": (0, 0.08), "tiers": (1, 14)}  # 단위를 잘못 적은 기록은 쓰지 않는다
+    return {k: v for k, v in known.items() if v is not None and (k not in ok or ok[k][0] <= v <= ok[k][1])}
+
+
 @router.get("")
 def options(farm_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     farm = _farm(db, user, farm_id)
     today = local_today()
-    houses = []
-    for it in stats.current_houses(db, farm, today):
-        recs: list[DailyRecord] = it["recs"]
-        h = it["house"]
-        last = recs[-1] if recs else None
-        body = next((r.body_weight for r in reversed(recs) if r.body_weight), None)
-        week = recs[-7:]
-        eggs = [(sum(getattr(r, f"egg_{g}") or 0 for g in _grades()) / r.bird_count, r.egg_weight) for r in week if r.bird_count and r.egg_weight]
-        known = {"birds": last.bird_count if last else None, "weight_kg": round(body / 1000, 2) if body else None,
-                 "egg_kg": round(sum(a * b for a, b in eggs) / len(eggs) / 1000, 3) if eggs else (0 if h.kind == "rearing" else None),
-                 "housing": None if not h.housing else "cage" if h.housing in ("cage", "aviary") else "floor", "tiers": h.tiers}
-        houses.append({"id": h.id, "name": h.name, "known": {k: v for k, v in known.items() if v is not None}, "area_m2": h.area_m2})
+    houses = [{"id": it["house"].id, "name": it["house"].name, "known": known_of(it["house"], it["recs"]), "area_m2": it["house"].area_m2} for it in stats.current_houses(db, farm, today)]
     days = _days(db, farm, today)
     wx = {}
     for k in ("hot", "cold", "swing"):

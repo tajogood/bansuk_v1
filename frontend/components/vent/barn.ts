@@ -1,5 +1,5 @@
 /* 계사 한 층의 모양: 케이지 줄, 팬 자리, 칸 나누기. 3D 그림과 CFD 가 같은 것을 쓴다. 좌표는 앞 끝 x=0, 바닥 y=0, 왼벽 z=0. */
-import type { VentSpec, VentStep } from "@/lib/api";
+import type { BarnItem, VentSpec, VentStep } from "@/lib/api";
 import { even, Flow, graded, type Model } from "./cfd.ts";
 
 export type Spot = { x: number; y: number; z: number; wall: "end" | "left" | "right" };
@@ -30,8 +30,16 @@ export function barnOf(s: VentSpec): Barn {
   return { ...s, height: s.height * n, fans: s.fans * n, side_area: s.side_area * n, inlet_area: s.inlet_area * n, pad_area: s.pad_area * n, birds: hens.reduce((a, b) => a + b, 0), floors: 1, levels: n, hens, deck: s.floor_kind === "side" ? "side" : "walk" };
 }
 
+/** 팬을 달 벽: 뒤끝이나 옆벽 가운데 가까운 쪽 */
+export const wallOf = (s: Pick<VentSpec, "length" | "width">, x: number, z: number): Spot["wall"] => { const d = [s.length - x, z, s.width - z], k = d.indexOf(Math.min(...d)); return (["end", "left", "right"] as const)[k]; };
+
 /** 층이 여럿이면 층마다 고르게 달고, 켜는 차례는 층을 돌아가며 */
 export function spotsOf(s: Barn, fanMm: number): Spot[] {
+  const mine = s.items?.filter((i) => i.kind === "fan") ?? [];
+  if (mine.length) { // 직접 놓은 팬: 가장 가까운 벽에 붙는다. 켜는 차례는 놓은 차례
+    const h = s.height / s.levels, one = mine.map((i): Spot => { const w = wallOf(s, i.x, i.z); return { x: w === "end" ? s.length : i.x, y: i.y + i.hei / 2, z: w === "end" ? i.z : w === "left" ? 0 : s.width, wall: w }; });
+    return one.flatMap((p) => Array.from({ length: s.levels }, (_, f) => ({ ...p, y: p.y + f * h })));
+  }
   if (s.levels === 1) return fanSpots(s, fanMm);
   const h = s.height / s.levels, one = fanSpots({ ...s, height: h, fans: s.fans / s.levels }, fanMm);
   return one.flatMap((p) => Array.from({ length: s.levels }, (_, f) => ({ ...p, y: p.y + f * h })));
@@ -40,9 +48,10 @@ export function spotsOf(s: Barn, fanMm: number): Spot[] {
 /** 케이지 앞으로 나온 급이통과 달걀받이 m */
 const OUT = 0.14;
 /** 단면(폭 × 높이)에서의 네모. q: 몇 층 */
-export type Box = { z0: number; z1: number; y0: number; y1: number; q: number };
+export type Box = { z0: number; z1: number; y0: number; y1: number; q: number; x0: number; x1: number; r?: number; id?: string };
+export type Row = { z: number; x0: number; x1: number; id?: string };
 /** 계사 안 구조물. 3D 그림, 단면 그림, CFD 가 모두 이것을 쓴다.
-    cages: 케이지(닭 자리), belts: 케이지 밑 분뇨벨트, nests: 산란상, perches: 횃대, litter: 바닥 닭 자리, feeders: 급이라인의 z, aisle: 통로 폭 m
+    cages: 케이지(닭 자리), belts: 케이지 밑 분뇨벨트, nests: 산란상, perches: 횃대, litter: 바닥 닭 자리, feeders: 급이라인, waters: 급수라인, solids: 칸막이 따위, aisle: 가장 좁은 통로 폭 m, lanes: 통로마다 [왼, 오른]
     at: 줄의 가운데 z, wide: 줄의 폭, bands: 층마다 케이지가 있는 높이 */
 export function cageRows(s: Barn) {
   const cage = s.housing === "cage", A = cage && s.cage_form === "a", W = s.width, h = s.height / s.levels, gap = s.deck === "side" ? Math.min(W - 2, s.void_width) : 0;
@@ -51,30 +60,40 @@ export function cageRows(s: Barn) {
   // 계단식: 깊이 35~42cm, 3단 폭 2.1m·높이 1.5m, 4단 폭 2.4m·높이 1.95m (제조사 제원)에 맞춘 단 간격 45cm, 단마다 24cm 물러남
   const deep = A ? 0.4 : 0.6, back = A ? 0 : 0.03, full = 2 * (deep + back) + (A ? 0.48 * (T - 1) : 0), lane = 0.95 + 2 * OUT;
   const n = !cage ? 1 : s.rows ? Math.max(1, Math.round(s.rows / parts.length)) : Math.max(1, Math.floor((w0 - lane) / (full + lane) + 0.15));
-  const wide = cage ? Math.max(0.6, Math.min(full, (w0 - (0.6 + 2 * OUT) * (n + 1)) / n)) : w0, room = cage ? (w0 - n * wide) / (n + 1) : 0, aisle = Math.max(0, room - 2 * OUT);
-  const at = parts.flatMap(([from]) => Array.from({ length: n }, (_, r) => from + room * (r + 1) + wide * (r + 0.5)));
+  const far: [number, number] = [s.length * (cage ? 0.05 : 0.02), s.length * (cage ? 0.95 : 0.98)], my = (k: string) => s.items!.filter((i) => i.kind === k).sort((a, b) => a.z - b.z), ends = (i: { x: number; len: number }): [number, number] => [Math.max(0, i.x - i.len / 2), Math.min(s.length, i.x + i.len / 2)];
+  const wide = !cage ? w0 : s.items ? full : Math.max(0.6, Math.min(full, (w0 - (0.6 + 2 * OUT) * (n + 1)) / n)), room = cage ? (w0 - n * wide) / (n + 1) : 0;
+  const rows: Row[] = !cage ? [] : s.items ? my("cage").map((i) => ({ z: i.z, x0: ends(i)[0], x1: ends(i)[1], id: i.id })) : parts.flatMap(([from]) => Array.from({ length: n }, (_, r) => ({ z: from + room * (r + 1) + wide * (r + 0.5), x0: far[0], x1: far[1] })));
+  const at = rows.map((r) => r.z), sides = [0, ...at.flatMap((z) => [z - wide / 2, z + wide / 2]), W], lanes = sides.reduce<[number, number][]>((a, v, i) => (i % 2 ? a : [...a, [v, sides[i + 1]]]), []).filter(([a, b]) => b - a > 0.3);
+  const between = at.slice(1).map((z, i) => z - at[i] - wide), aisle = cage ? Math.max(0, (between.length ? Math.min(...between) : room) - 2 * OUT) : 0;
   const base = A ? 0.15 : 0.18, pitch = Math.min(A ? 0.45 : 0.59, (h - base - 0.15) / T), d = Math.min(deep, wide / 2 - back), step = A && T > 1 ? (wide / 2 - d) / (T - 1) : 0;
-  const cages: Box[] = [], belts: { y: number; z0: number; z1: number; q: number }[] = [], nests: Box[] = [], perches: Box[] = [], litter: Box[] = [], feeders: number[] = [];
+  const cages: Box[] = [], belts: { y: number; z0: number; z1: number; q: number; x0: number; x1: number }[] = [], nests: Box[] = [], perches: Box[] = [], litter: Box[] = [], feeders: Row[] = [], waters: Row[] = [];
   const bands = Array.from({ length: s.levels }, (_, q): [number, number] => (cage ? [q * h + base, q * h + base + pitch * T] : [q * h, q * h + 0.35]));
-  for (let q = 0; q < s.levels; q++) for (const z of cage ? at : []) for (let t = 0; t < T; t++) {
+  for (let q = 0; q < s.levels; q++) for (const [r, { z, x0, x1 }] of rows.entries()) for (let t = 0; t < T; t++) {
     const y0 = bands[q][0] + pitch * t;
     // 계단식: 위 단일수록 가운데로 물러난다. 직립식: 같은 자리에 쌓이고 단마다 밑에 벨트가 있다
     const out = wide / 2 - step * t;
-    cages.push({ z0: z - out, z1: z - out + d, y0, y1: y0 + pitch, q }, { z0: z + out - d, z1: z + out, y0, y1: y0 + pitch, q });
-    if (!A) belts.push({ y: y0, z0: z - wide / 2, z1: z + wide / 2, q });
+    cages.push({ z0: z - out, z1: z - out + d, y0, y1: y0 + pitch, q, x0, x1, r }, { z0: z + out - d, z1: z + out, y0, y1: y0 + pitch, q, x0, x1, r });
+    if (!A) belts.push({ y: y0, z0: z - wide / 2, z1: z + wide / 2, q, x0, x1 });
   }
-  if (!cage) for (let q = 0; q < s.levels; q++) for (const [from, w] of parts) {
+  const [x0, x1] = far, P = { x0, x1 };
+  if (s.items) for (let q = 0; q < s.levels; q++) {
+    const y = q * h, box = (i: { id: string; x: number; z: number; y: number; len: number; wid: number; hei: number }): Box => ({ z0: Math.max(0, i.z - i.wid / 2), z1: Math.min(W, i.z + i.wid / 2), y0: y + i.y, y1: y + i.y + i.hei, q, x0: ends(i)[0], x1: ends(i)[1], id: i.id });
+    if (!cage) { nests.push(...my("nest").map(box)); perches.push(...my("perch").map(box)); for (const [from, w] of parts) litter.push({ z0: from, z1: from + w, y0: y, y1: y + 0.35, q, ...P }); }
+    if (!q) for (const [k, into] of [["feed", feeders], ["water", waters]] as const) into.push(...my(k).map((i) => ({ z: i.z, x0: ends(i)[0], x1: ends(i)[1], id: i.id })));
+  } else if (!cage) for (let q = 0; q < s.levels; q++) for (const [from, w] of parts) {
     const left = from < 1e-6, right = from + w > W - 1e-6, room = w > 5, y = q * h, nw = 1.3, pw = 1.6;
     let a = from, b = from + w;
-    if (room && left && s.nests !== "none") { nests.push({ z0: a, z1: a + nw, y0: y + 0.5, y1: y + 1.5, q }); a += nw; }
-    if (room && right && s.nests === "both") { nests.push({ z0: b - nw, z1: b, y0: y + 0.5, y1: y + 1.5, q }); b -= nw; }
-    if (room && s.perch) { if (right) { perches.push({ z0: b - pw, z1: b, y0: y + 0.7, y1: y + 1.05, q }); b -= pw; } else { perches.push({ z0: a, z1: a + pw, y0: y + 0.7, y1: y + 1.05, q }); a += pw; } }
-    litter.push({ z0: a, z1: b, y0: y, y1: y + 0.35, q });
-    if (!q) { const k = Math.max(1, Math.round((b - a) / 4)); for (let i = 0; i < k; i++) feeders.push(a + ((i + 0.5) * (b - a)) / k); }
+    if (room && left && s.nests !== "none") { nests.push({ z0: a, z1: a + nw, y0: y + 0.5, y1: y + 1.5, q, ...P }); a += nw; }
+    if (room && right && s.nests === "both") { nests.push({ z0: b - nw, z1: b, y0: y + 0.5, y1: y + 1.5, q, ...P }); b -= nw; }
+    if (room && s.perch) { if (right) { perches.push({ z0: b - pw, z1: b, y0: y + 0.7, y1: y + 1.05, q, ...P }); b -= pw; } else { perches.push({ z0: a, z1: a + pw, y0: y + 0.7, y1: y + 1.05, q, ...P }); a += pw; } }
+    litter.push({ z0: a, z1: b, y0: y, y1: y + 0.35, q, ...P });
+    if (!q) { const k = Math.max(1, Math.round((b - a) / 4)), zs = Array.from({ length: k }, (_, i) => a + ((i + 0.5) * (b - a)) / k); feeders.push(...zs.map((z) => ({ z, ...P }))); waters.push(...zs.slice(1).map((z, i) => ({ z: (z + zs[i]) / 2, ...P }))); }
   }
+  // 막는 것: 칸막이와 그 밖의 구조물
+  const solids: Box[] = (s.items ?? []).filter((i) => i.kind === "wall" || i.kind === "box").map((i) => ({ z0: Math.max(0, i.z - i.wid / 2), z1: Math.min(W, i.z + i.wid / 2), y0: i.q * h + i.y, y1: i.q * h + i.y + i.hei, q: i.q, x0: ends(i)[0], x1: ends(i)[1], id: i.id }));
   // 높이 쌓은 직립식은 4단마다 통로에 구멍 난 발판이 있다 (축산 시설기준: 3~5단마다 고정식 복도)
   const walks = cage && !A && T > 5 ? Array.from({ length: s.levels }, (_, q) => Array.from({ length: Math.ceil(T / 4) - 1 }, (_, k) => bands[q][0] + pitch * 4 * (k + 1))).flat() : [];
-  return { at, wide, side, gap, bands, room, aisle, pitch, step, walks, cages, belts, nests, perches, litter, feeders, x0: s.length * (cage ? 0.05 : 0.02), x1: s.length * (cage ? 0.95 : 0.98), tiers: T, stair: A };
+  return { at, rows, lanes, wide, side, gap, bands, aisle, pitch, step, walks, cages, belts, nests, perches, litter, feeders, waters, solids, x0, x1, tiers: T, stair: A };
 }
 
 /** 케이지 한 단의 옆모습. 점은 [높이, z]. out: 앞이 보는 쪽(±1). 바닥은 7° 기울어 달걀이 앞의 받이로 구른다 */
@@ -98,7 +117,7 @@ export function deckOpen(s: Barn, a: number, b: number): number {
 
 /** 여러 자리(cuts)에 칸 가장자리가 꼭 맞게 나눈다. 칸은 size 에 가깝게 */
 function fitted(cuts: number[], len: number, size: number): number[] {
-  const e = [0, ...cuts.filter((x) => x > 1e-6 && x < len - 1e-6), len].sort((a, b) => a - b).filter((x, i, l) => !i || x - l[i - 1] > 0.04);
+  const e = [0, ...cuts.filter((x) => x > 1e-6 && x < len - 1e-6), len].sort((a, b) => a - b).filter((x, i, l) => !i || x - l[i - 1] > 0.12);
   e[e.length - 1] = len;
   return e.slice(1).flatMap((x, i) => { const w = x - e[i], n = Math.max(1, Math.round(w / size)); return even(n, w); });
 }
@@ -137,14 +156,19 @@ export function house(one: VentSpec, st: VentStep, roof: boolean, fanMm: number,
   for (let k = 0, c = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++, c++) vol[c] = dx[i] * dy[j] * dz[k];
 
   // 구조물: 칸에서 차지하는 몫만큼 바람을 막고, 닭 자리에는 열·습기·CO2 를 준다
-  const g = cageRows(s), fill = new Float32Array(f.n), place = new Float32Array(f.n), most = Math.max(1, ...s.hens), fx = dx.map((d, i) => over(ex[i], ex[i + 1], g.x0, g.x1) / d);
+  const g = cageRows(s), fill = new Float32Array(f.n), place = new Float32Array(f.n), most = Math.max(1, ...s.hens);
   let sum = 0;
-  const put = (o: Box, drag: number, hens: boolean) => { for (let k = 0; k < nz; k++) { const a = over(ez[k], ez[k + 1], o.z0, o.z1) / dz[k]; if (a) for (let j = 0; j < ny; j++) { const b = (a * over(ey[j], ey[j + 1], o.y0, o.y1)) / dy[j]; if (b) for (let i = 0; i < nx; i++) { const c = f.at(i, j, k), v = b * fx[i]; f.drag[c] += drag * v; if (hens) { place[c] += v; const w = (v * vol[c] * s.hens[o.q]) / most; fill[c] += w; sum += w; } } } } };
+  const put = (o: Box, drag: number, hens: boolean) => { const fx = dx.map((d, i) => over(ex[i], ex[i + 1], o.x0, o.x1) / d); for (let k = 0; k < nz; k++) { const a = over(ez[k], ez[k + 1], o.z0, o.z1) / dz[k]; if (a) for (let j = 0; j < ny; j++) { const b = (a * over(ey[j], ey[j + 1], o.y0, o.y1)) / dy[j]; if (b) for (let i = 0; i < nx; i++) { const c = f.at(i, j, k), v = b * fx[i]; f.drag[c] += drag * v; if (hens) { place[c] += v; const w = (v * vol[c] * s.hens[o.q]) / most; fill[c] += w; sum += w; } } } } };
   for (const o of [...g.cages, ...g.litter]) put(o, 0.5, true);
   for (const o of g.perches) put(o, 0.6, true);
   for (const o of g.nests) put(o, 12, false); // 산란상은 막힌 상자에 가깝다
+  for (const o of g.solids) put(o, 40 / Math.max(0.1, Math.min(o.z1 - o.z0, o.x1 - o.x0)), false); // 칸막이: 얇아도 거의 막는다
   const level_ = (y: number) => ey.reduce((a, e, i) => (Math.abs(e - y) < Math.abs(ey[a] - y) ? i : a), 0);
-  for (const y of new Set(g.belts.map((p) => p.y))) { const row = g.belts.filter((p) => p.y === y), walk = g.walks.some((w) => Math.abs(w - y) < 1e-6) ? s.deck_open / 100 : 1; f.deck(level_(y), dz.map((d, k) => (1 - row.reduce((a, p) => a + over(ez[k], ez[k + 1], p.z0, p.z1), 0) / d) * walk), g.x0, g.x1); }
+  const cutX = [...new Set([g.x0, g.x1, ...g.rows.flatMap((r) => [r.x0, r.x1])])].sort((a, b) => a - b);
+  for (const y of new Set(g.belts.map((p) => p.y))) for (let i = 0; i + 1 < cutX.length; i++) {
+    const a = cutX[i], b = cutX[i + 1], row = g.belts.filter((p) => p.y === y && p.x0 <= a + 1e-6 && p.x1 >= b - 1e-6), walk = g.walks.some((w) => Math.abs(w - y) < 1e-6) ? s.deck_open / 100 : 1;
+    f.deck(level_(y), dz.map((d, k) => (1 - row.reduce((q, p) => q + over(ez[k], ez[k + 1], p.z0, p.z1), 0) / d) * walk), a, b);
+  }
   for (const y of storeys.slice(1)) f.deck(level_(y), dz.map((_, k) => deckOpen(s, ez[k], ez[k + 1])));
 
   // 벽과 지붕으로 드나드는 열
@@ -259,3 +283,17 @@ export function quickField(st: VentStep): Field {
   }
   return o;
 }
+
+/* ---------- 3D 계사 편집 ---------- */
+/** 구조(크기·방식·줄 수)에서 자동으로 놓이는 것을 하나씩 옮길 수 있는 물건으로 바꾼다 */
+export function seedItems(spec: VentSpec): BarnItem[] {
+  const s = barnOf({ ...spec, items: undefined }), g = cageRows(s), out: BarnItem[] = [], put = (kind: BarnItem["kind"], b: { x0: number; x1: number; z: number; y: number; wid: number; hei: number }) => out.push({ id: `${kind}${out.length + 1}`, kind, name: "", x: r2((b.x0 + b.x1) / 2), z: r2(b.z), y: r2(b.y), len: r2(b.x1 - b.x0), wid: r2(b.wid), hei: r2(b.hei), q: 0, auto: true });
+  for (const r of g.rows) put("cage", { ...r, y: g.bands[0][0], wid: g.wide, hei: g.bands[0][1] - g.bands[0][0] });
+  for (const [k, list] of [["nest", g.nests], ["perch", g.perches]] as const) for (const b of list.filter((x) => !x.q)) put(k, { x0: b.x0, x1: b.x1, z: (b.z0 + b.z1) / 2, y: b.y0, wid: b.z1 - b.z0, hei: b.y1 - b.y0 });
+  for (const r of g.feeders) put("feed", { ...r, y: 0.15, wid: 0.4, hei: 0.5 });
+  for (const r of g.waters) put("water", { ...r, y: 0.4, wid: 0.1, hei: 0.1 });
+  return out;
+}
+export const r2 = (v: number) => Math.round(v * 100) / 100;
+/** 구조물: 구조를 바꾸면 자동으로 다시 놓는 것들 */
+export const STRUCT = ["cage", "nest", "perch", "feed", "water"] as const;

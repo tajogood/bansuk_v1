@@ -43,15 +43,16 @@ export default function Slice({ spec, field, plane, pos, metric, range, label }:
     const rect = (o: Box, fill: string | null, line: string) => {
       if (plane === "long" && !(zs >= o.z0 && zs <= o.z1)) return;
       if (plane === "flat" && !(ys >= o.y0 && ys < o.y1)) return;
-      const x = cross ? o.z0 * X : g.x0 * X, a = cross ? (o.z1 - o.z0) * X : (g.x1 - g.x0) * X, y = plane === "flat" ? o.z0 * Y : h - o.y1 * Y, b = plane === "flat" ? (o.z1 - o.z0) * Y : (o.y1 - o.y0) * Y;
+      const x = cross ? o.z0 * X : o.x0 * X, a = cross ? (o.z1 - o.z0) * X : (o.x1 - o.x0) * X, y = plane === "flat" ? o.z0 * Y : h - o.y1 * Y, b = plane === "flat" ? (o.z1 - o.z0) * Y : (o.y1 - o.y0) * Y;
       if (fill) { c.fillStyle = fill; c.fillRect(x, y, a, b); }
       c.strokeStyle = line; c.lineWidth = 1.2; c.strokeRect(x, y, a, b);
     };
     if (!cross) for (const o of g.cages) rect(o, null, ink);
     for (const o of g.nests) rect(o, "rgba(150,100,55,.75)", ink);
+    for (const o of g.solids) rect(o, "rgba(70,80,90,.8)", ink);
     if (plane !== "flat") {
-      for (const o of g.belts) { if (!cross && !(zs >= o.z0 && zs <= o.z1)) continue; c.fillStyle = PART.manure; c.fillRect(cross ? o.z0 * X : g.x0 * X, h - o.y * Y - 1.5, cross ? (o.z1 - o.z0) * X : (g.x1 - g.x0) * X, 3); }
-      for (const o of g.perches) { if (!cross && !(zs >= o.z0 && zs <= o.z1)) continue; c.fillStyle = "#6b4a28"; c.fillRect(cross ? o.z0 * X : g.x0 * X, h - o.y0 * Y - 2, cross ? (o.z1 - o.z0) * X : (g.x1 - g.x0) * X, 4); }
+      for (const o of g.belts) { if (!cross && !(zs >= o.z0 && zs <= o.z1)) continue; c.fillStyle = PART.manure; c.fillRect(cross ? o.z0 * X : o.x0 * X, h - o.y * Y - 1.5, cross ? (o.z1 - o.z0) * X : (o.x1 - o.x0) * X, 3); }
+      for (const o of g.perches) { if (!cross && !(zs >= o.z0 && zs <= o.z1)) continue; c.fillStyle = "#6b4a28"; c.fillRect(cross ? o.z0 * X : o.x0 * X, h - o.y0 * Y - 2, cross ? (o.z1 - o.z0) * X : (o.x1 - o.x0) * X, 4); }
     }
     if (cross) {
       const path = (l: [number, number][], color: string, w: number) => { c.strokeStyle = color; c.lineWidth = w; c.beginPath(); l.forEach(([y, z], i) => c[i ? "lineTo" : "moveTo"](z * X, h - y * Y)); c.stroke(); };
@@ -63,7 +64,7 @@ export default function Slice({ spec, field, plane, pos, metric, range, label }:
       c.save(); c.setLineDash([5, 4]);
       for (const y of g.walks) { const e = [0, ...g.at.flatMap((z) => [z - g.wide / 2, z + g.wide / 2]), W]; for (let k = 0; k < e.length; k += 2) path([[y, e[k]], [y, e[k + 1]]], "#16211c", 2.4); }
       c.restore();
-      for (let q = 0; q < spec.levels; q++) for (const z of g.feeders) { const y = h - ((q * H) / spec.levels) * Y; c.fillStyle = PART.pan; c.beginPath(); c.moveTo((z - 0.2) * X, y - 0.3 * Y); c.lineTo((z + 0.2) * X, y - 0.3 * Y); c.lineTo((z + 0.13) * X, y - 0.15 * Y); c.lineTo((z - 0.13) * X, y - 0.15 * Y); c.fill(); }
+      for (let q = 0; q < spec.levels; q++) for (const { z } of g.feeders) { const y = h - ((q * H) / spec.levels) * Y; c.fillStyle = PART.pan; c.beginPath(); c.moveTo((z - 0.2) * X, y - 0.3 * Y); c.lineTo((z + 0.2) * X, y - 0.3 * Y); c.lineTo((z + 0.13) * X, y - 0.15 * Y); c.lineTo((z - 0.13) * X, y - 0.15 * Y); c.fill(); }
     }
     // 층 바닥: 막힌 곳은 굵은 선, 구멍 난 판은 점선
     if (plane !== "flat") for (let q = 1; q < spec.levels; q++) {

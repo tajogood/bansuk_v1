@@ -792,6 +792,36 @@ export const HELP: HelpTopic[] = [
   },
 
   {
+    id: "barn3d",
+    group: G.farm,
+    title: l("3D 계사 대시보드", "3D house dashboard"),
+    match: (x, q) => (x === "/" || x === "") && q.get("view") === "barn",
+    summary: l("계사를 실제 모양으로 만들어 두면 지금 날씨로 안쪽 온도·습도·바람을 계산해 보여 주고, 앞으로 이틀의 위험한 때를 알려 줍니다.", "Build each house as it really is to see temperature, humidity and wind inside with today's weather, and warnings for the next two days."),
+    sections: [
+      {
+        title: l("계사 만들기", "Building a house"),
+        steps: [
+          l("대시보드에서 '3D 계사'를 누르고 계사를 고른 뒤 '계사 만들기'를 누릅니다.", "On the dashboard choose 3D house, pick a house and press Build this house."),
+          l("크기와 구조, 환기, 배치, 센서와 기록 순서로 넣습니다. 배치에서는 평면도의 물건을 끌어 옮깁니다.", "Go through Size and structure, Ventilation, Layout, and Sensors and log. In Layout, drag items on the floor plan."),
+          l("'센서와 기록'에서 일일기록과 엑셀의 온도가 센서 평균인지, 조절기 설정값인지 고릅니다. 설정값이면 비교하지 않고 계산의 목표 온도로 씁니다.", "Under Sensors and log, say whether logged temperatures are a sensor average or the controller set point. A set point is used as the calculation target instead of being compared."),
+        ],
+      },
+      {
+        title: l("보는 법", "Reading it"),
+        steps: [
+          l("팬, 케이지, 센서에 마우스를 올리면 그 자리의 값이 나옵니다. 아래 시간 줄을 끌면 어제부터 앞으로 이틀까지 볼 수 있습니다.", "Point at a fan, cage or sensor for its values. Drag the timeline to see from yesterday to two days ahead."),
+          l("'센서 값 넣기'로 잰 값을 넣으면 계산과 나란히 비교합니다.", "Use Enter sensor values to compare measurements with the calculation."),
+        ],
+      },
+      {
+        title: l("알아 두기", "Good to know"),
+        body: l("계산은 넣은 치수와 예보로 어림한 값이며 실제 설비를 움직이지 않습니다. 센서 값과 크게 다르면 치수, 팬 상태, 입기창 넓이를 먼저 확인하세요.", "The calculation is an estimate from the sizes you entered and the forecast, and it does not control equipment. If it differs a lot from sensors, check sizes, fan condition and inlet area first."),
+      },
+    ],
+    related: ["ventilation"],
+  },
+
+  {
     id: "ventilation",
     group: G.farm,
     title: l("계사 환기 시뮬레이션", "House ventilation simulator"),

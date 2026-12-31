@@ -223,7 +223,7 @@ EXACT: dict[str, str] = {
     "이전 계사에 다른 계군이 들어와 되돌릴 수 없습니다": "Cannot undo: another flock is now in the previous house",
     "되돌릴 것이 없습니다. 입추를 취소하려면 계군을 지우세요": "Nothing to undo. Delete the flock to cancel the placement",
     "정식 발행된 보고서가 있는 계군은 지울 수 없습니다": "A flock with officially issued reports cannot be deleted",
-    "입추 등록": "Flock placed", "계군 수정": "Flock edited", "계사 이동": "House move", "계군 종료": "Flock closed",
+    "입추 등록": "Flock placed", "계군 수정": "Flock edited", "계사 이동": "House move", "3D 계사 저장": "3D house saved", "3D 계사 지움": "3D house removed", "센서 값으로 일일기록 채움": "Daily log filled from sensors", "계군 종료": "Flock closed",
     "계군 종료 취소": "Flock reopened", "계사 이동 취소": "House move undone", "계군 삭제": "Flock deleted",
     # 엑셀 업로드
     "엑셀 파일(.xlsx)만 올릴 수 있습니다. 예전 형식(.xls)은 엑셀에서 '다른 이름으로 저장 → .xlsx'로 바꿔 주세요":

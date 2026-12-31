@@ -3,13 +3,14 @@
 /* 3D 계사. 층마다 CFD 값(없으면 빠른 계산의 72칸)을 바람 선이나 히트맵 덩어리로 보여 준다.
    값을 나타내는 것(선, 히트맵)은 빛을 받지 않고 비치지도 않게 칠해 범례의 색과 똑같이 보인다. 구조물은 parts.ts.
    three.js 는 이 화면에서만 불러온다. 그림을 못 그리는 기기에서는 onFail 로 알린다. */
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import type { VentStep } from "@/lib/api";
+import { fixtures, type Pick } from "./fixtures";
 import { parts } from "./parts";
 import { cageRows, spotsOf, type Barn, type Field } from "./barn.ts";
 import { type Body, colorOf, FULL, show as text, type Metric, type Range } from "./color";
@@ -18,7 +19,13 @@ import type { Plane } from "./Slice";
 export type Look = { view: "flow" | "heat"; metric: Metric; plane: Plane; pos: number; solid: "fog" | "block" | "many" | "one"; dense: number; wind: boolean; range: Range; body: Body; inside: boolean; walk: number };
 type Floor = { step: VentStep; field: Field };
 /** playing: 시간을 흘려 보는 중. 이때는 바람을 풀지 않으므로 선을 그리지 않고 온도 안개만 보인다 */
-type Props = { playing: boolean; spec: Barn; floors: Floor[]; only: number | null; fanMm: number; look: Look; onFail: () => void; label: string };
+/** 가리킨 것과 그 자리 (계사 안 좌표 m, f: 몇 번째 묶음), sx·sy: 화면 자리 */
+export type Hover = Pick & { x: number; y: number; z: number; f: number; sx: number; sy: number; w: number; h: number };
+/** 3D 위에 띄우는 이름표. y 는 묶음 안의 높이 */
+export type Pin = { id: string; f: number; x: number; y: number; z: number; node: ReactNode };
+/** 바깥 하늘: 시각, 일사 W/㎡, 비 mm/h, 눈 cm/h */
+export type Sky = { hour: number; sun: number; rain: number; snow: number };
+type Props = { sky?: Sky; pins?: Pin[]; sel?: string | null; onHover?: (h: Hover | null) => void; onPick?: (h: Hover) => void; playing: boolean; spec: Barn; floors: Floor[]; only: number | null; fanMm: number; look: Look; onFail: () => void; label: string };
 /** 반투명 히트맵: 시선을 따라가며 칸마다의 값을 색 안개로 겹친다. 가운데 값은 맑게, 양 끝(차갑고 더운 곳)은 진하게 */
 const FOG_V = "varying vec3 p; void main() { p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }";
 const FOG_F = `precision highp float; precision highp sampler3D;
@@ -42,12 +49,13 @@ void main() {
 const DARK = 0x101c22;
 const DOTS = 1300, TAIL = 0.5, FAST = 5; // 층마다 선 개수, 꼬리 길이(초), 실제보다 빠르게
 
-export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFail, label }: Props) {
+export default function Barn3D({ sky, pins, sel, onHover, onPick, playing, spec, floors, only, fanMm, look, onFail, label }: Props) {
   const chip = useRef<HTMLSpanElement>(null);
   const box = useRef<HTMLDivElement>(null);
-  const live = useRef({ floors, look, playing });
-  live.current = { floors, look, playing };
-  const shape = [spec.length, spec.width, spec.height, spec.tiers, spec.housing, spec.fans, spec.pad_area > 0, spec.inlet, fanMm, floors.length, only, spec.levels, spec.deck, spec.void_width, spec.deck_open, spec.cage_form, spec.rows, spec.nests, spec.perch].join("|");
+  const tags = useRef<HTMLDivElement>(null);
+  const live = useRef({ floors, look, playing, sky, pins, sel, onHover, onPick });
+  live.current = { floors, look, playing, sky, pins, sel, onHover, onPick };
+  const shape = [spec.length, spec.width, spec.height, spec.tiers, spec.housing, spec.fans, spec.pad_area > 0, spec.inlet, fanMm, floors.length, only, spec.levels, spec.deck, spec.void_width, spec.deck_open, spec.cage_form, spec.rows, spec.nests, spec.perch, !!sky, !!onHover, JSON.stringify(spec.items ?? null)].join("|");
 
   useEffect(() => {
     const el = box.current;
@@ -68,7 +76,7 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
     ctl.enableDamping = true; ctl.enablePan = false; ctl.maxPolarAngle = Math.PI / 2 - 0.02; ctl.minDistance = W * 0.6; ctl.maxDistance = L * 3.2;
     gl.domElement.style.touchAction = "pan-y"; // 휴대폰: 한 손가락은 스크롤, 두 손가락이 돌리기
     scene.add(new THREE.HemisphereLight(0xffffff, 0x8a9a92, 2.4));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.5);
+    const sun = new THREE.DirectionalLight(0xffffff, 1.5), hemi = scene.children.find((x) => x instanceof THREE.HemisphereLight) as THREE.HemisphereLight;
     sun.position.set(L * 0.3, 80, 70);
     scene.add(sun);
     const own: { dispose(): void }[] = [], keep = <T extends { dispose(): void }>(x: T) => { own.push(x); return x; };
@@ -84,6 +92,22 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
 
     const frontG = keep(new THREE.BoxGeometry(0.4, storey * 0.82, W * 0.96)), deckM = solid({ color: 0x5b7f9c, transparent: true, opacity: spec.deck === "walk" ? 0.4 : 0.6, depthWrite: false });
     const shutG = keep(new THREE.CircleGeometry(D * 0.44, 26)), shutM = solid({ color: 0x8d9b94 }), slatG = keep(new THREE.BoxGeometry(D * 0.8, D * 0.035, 0.04)), fogG = keep(new THREE.BoxGeometry(L, H, W)), sheetG = keep(new THREE.PlaneGeometry(1, 1)), lineM = keep(new LineMaterial({ vertexColors: true, linewidth: 2.2 }));
+
+    // 바깥: 땅, 비와 눈
+    const out = new THREE.Group(), DROPS = 700, wet = new Float32Array(DROPS * 6), rainG = keep(new THREE.BufferGeometry()), rainM = keep(new THREE.LineBasicMaterial({ color: 0x9cc7ea, transparent: true, opacity: 0.5 })), snowG = keep(new THREE.BufferGeometry()), snowM = keep(new THREE.PointsMaterial({ color: 0xffffff, size: 0.35, transparent: true, opacity: 0.85 })), flakes = new Float32Array(DROPS * 3);
+    const drop = (a: Float32Array, i: number, top: boolean) => { let x = 0, z = 0; do { x = (Math.random() - 0.5) * L * 1.7; z = (Math.random() - 0.5) * (W + L * 0.7); } while (Math.abs(x) < L / 2 + 1 && Math.abs(z) < W / 2 + 1); a[i] = x; a[i + 1] = top ? 26 + Math.random() * 6 : Math.random() * 30; a[i + 2] = z; };
+    if (sky) {
+      const el2 = document.createElement("canvas"); el2.width = el2.height = 256;
+      const c = el2.getContext("2d")!, gr = c.createRadialGradient(128, 128, 10, 128, 128, 128); gr.addColorStop(0, "rgba(86,120,104,.55)"); gr.addColorStop(0.6, "rgba(60,90,84,.25)"); gr.addColorStop(1, "rgba(40,60,60,0)"); c.fillStyle = gr; c.fillRect(0, 0, 256, 256);
+      const land = new THREE.Mesh(keep(new THREE.PlaneGeometry(L * 2.4, L * 2.4)), keep(new THREE.MeshBasicMaterial({ map: keep(new THREE.CanvasTexture(el2)), transparent: true, depthWrite: false }))); land.rotation.x = -Math.PI / 2; land.position.y = -0.25; land.renderOrder = -2; out.add(land);
+      const grid = new THREE.GridHelper(L * 1.8, 36, 0x4d7a70, 0x335650); (grid.material as THREE.Material).transparent = true; (grid.material as THREE.Material).opacity = 0.28; (grid.material as THREE.Material).depthWrite = false; keep(grid.geometry); keep(grid.material as THREE.Material); grid.position.y = -0.22; grid.renderOrder = -1; out.add(grid);
+      for (let i = 0; i < DROPS; i++) { drop(flakes, i * 3, false); drop(wet, i * 6, false); }
+      rainG.setAttribute("position", new THREE.BufferAttribute(wet, 3)); snowG.setAttribute("position", new THREE.BufferAttribute(flakes, 3));
+      const a = new THREE.LineSegments(rainG, rainM), b = new THREE.Points(snowG, snowM); a.frustumCulled = b.frustumCulled = false; a.name = "rain"; b.name = "snow"; out.add(a, b);
+      scene.add(out);
+    }
+    const mark = new THREE.LineSegments(keep(new THREE.EdgesGeometry(keep(new THREE.BoxGeometry(1, 1, 1)))), keep(new THREE.LineBasicMaterial({ color: 0xffd34d, depthTest: false, transparent: true }))); // 고른 물건의 테두리
+    mark.visible = false; mark.renderOrder = 9;
 
     const units = floors.map((_, f) => {
       const grp = new THREE.Group(), on = only === null || only === f;
@@ -115,8 +139,9 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
         return { hub, shut };
       });
       if (!on) return null;
-      const body = parts(spec, keep);
+      const body = parts(spec, keep), kit = onHover || spec.items ? fixtures(spec, spots, D, keep, one ? null : f) : null;
       grp.add(body.group);
+      if (kit) grp.add(kit.group);
       // 통로에서 볼 때만 보이는 벽과 천장
       const walls = new THREE.Group();
       for (const z of [-0.06, W + 0.06]) { const o = new THREE.Mesh(keep(new THREE.PlaneGeometry(L, H)), wallM); o.position.set(L / 2, H / 2, z); walls.add(o); }
@@ -143,7 +168,7 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
       const trail = new LineSegments2(lgeo, lineM);
       trail.frustumCulled = false; trail.renderOrder = 2;
       grp.add(trail);
-      return { f, hubs, body, walls, fronts, flaps, sheets, fog, fogM, pos, age, ends, col, lgeo, trail, seen: null as Floor | null, look: null as Look | null };
+      return { f, kit, hubs, body, walls, fronts, flaps, sheets, fog, fogM, pos, age, ends, col, lgeo, trail, seen: null as Floor | null, look: null as Look | null };
     }).filter((x) => x !== null);
     type Unit = (typeof units)[number];
 
@@ -159,7 +184,7 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
 
     let moved = false, inside = false;
     // 통로에서 보기: 가운데에 가까운 통로에 서서 팬 쪽을 본다
-    const lanes = spec.housing === "cage" ? g.at.map((z) => z + g.wide / 2 + g.room / 2).filter((z) => z < W - 0.3) : [(g.litter[0].z0 + g.litter[0].z1) / 2], lane = lanes.reduce((a, z) => (Math.abs(z - W / 2) < Math.abs(a - W / 2) ? z : a), lanes[0] ?? W / 2);
+    const lanes = spec.housing === "cage" && g.lanes.length ? g.lanes.map(([a, b]) => (a + b) / 2) : [g.litter.length ? (g.litter[0].z0 + g.litter[0].z1) / 2 : W / 2], lane = lanes.reduce((a, z) => (Math.abs(z - W / 2) < Math.abs(a - W / 2) ? z : a), lanes[0]);
     const stand = (walk: number) => {
       const y = (one ? 0 : lift * (only ?? 0)) + (one ? storey * Math.min(only ?? 0, spec.levels - 1) : 0) + 1.6, x = 0.6 + walk * (L - 4) - L / 2, look = ctl.target.clone().sub(cam.position).normalize();
       if (!inside) look.set(1, -0.03, 0).normalize();
@@ -193,9 +218,20 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
     const ro = new ResizeObserver(size);
     ro.observe(el);
     const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
-    let probe: { x: number; y: number } | null = null;
-    const move = (e: PointerEvent) => { const r = el.getBoundingClientRect(); probe = { x: e.clientX - r.left, y: e.clientY - r.top }; }, leave = () => { probe = null; };
-    el.addEventListener("pointermove", move); el.addEventListener("pointerdown", move); el.addEventListener("pointerleave", leave);
+    let probe: { x: number; y: number } | null = null, fresh = false, down: { x: number; y: number } | null = null, held = false;
+    const move = (e: PointerEvent) => { const r = el.getBoundingClientRect(); probe = { x: e.clientX - r.left, y: e.clientY - r.top }; fresh = true; }, leave = () => { probe = null; fresh = true; };
+    const press = (e: PointerEvent) => { down = { x: e.clientX, y: e.clientY }; held = true; }, lift_ = (e: PointerEvent) => { held = false; if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return; const h = find(); if (h) live.current.onPick?.(h); };
+    el.addEventListener("pointermove", move); el.addEventListener("pointerdown", move); el.addEventListener("pointerleave", leave); gl.domElement.addEventListener("pointerdown", press); window.addEventListener("pointerup", lift_);
+
+    /** 마우스 아래에 있는 것 */
+    const find = (): Hover | null => {
+      if (!probe) return null;
+      ptr.set((probe.x / el.clientWidth) * 2 - 1, 1 - (probe.y / el.clientHeight) * 2); ray.setFromCamera(ptr, cam);
+      const hit = ray.intersectObjects(units.flatMap((u) => u.kit?.picks ?? []), false).find((h) => h.distance > 0.3);
+      if (!hit) return null;
+      const f = units.find((u) => u.kit!.picks.includes(hit.object as THREE.Mesh))!.f;
+      return { ...(hit.object.userData as Pick), x: hit.point.x + L / 2, y: hit.point.y - lift * f, z: hit.point.z + W / 2, f, sx: probe.x, sy: probe.y, w: el.clientWidth, h: el.clientHeight };
+    };
 
     const c3 = new THREE.Color(), rgb = (k: Look, v: number) => { const [r, gg, b] = colorOf(k.metric, v, k.range); return c3.setRGB(r / 255, gg / 255, b / 255, THREE.SRGBColorSpace); };
     const paint = (u: Unit, F: Floor, k: Look) => {
@@ -246,7 +282,7 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
       });
     };
     const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const px = new THREE.Vector2(), ahead = new THREE.Vector3();
+    const vec = new THREE.Vector3(), px = new THREE.Vector2(), ahead = new THREE.Vector3();
     let measured = "", seen = true;
     const eyes = new IntersectionObserver(([e]) => { seen = e.isIntersecting; }); // 화면 밖이면 그리지 않는다
     eyes.observe(el);
@@ -258,8 +294,23 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
       last = now;
       if (!calm) turn += dt * 9;
       const { floors: fl, look: k } = live.current, dark = units.some((u) => u.fog.visible);
-      gl.setClearColor(DARK, dark ? 1 : 0); line.color.setHex(dark ? 0x5d7a80 : 0x7c8f86); lineM.linewidth = dark ? 1.4 : 2.2; lineM.transparent = dark; lineM.opacity = dark ? 0.7 : 1; for (const u of units) u.lgeo.instanceCount = dark ? 380 : DOTS; slab.opacity = dark ? 0.12 : 1; slab.transparent = dark;
+      const sk = live.current.sky;
+      gl.setClearColor(DARK, dark && !sk ? 1 : 0); line.color.setHex(dark ? 0x5d7a80 : 0x7c8f86); lineM.linewidth = dark ? 1.4 : 2.2; lineM.transparent = dark; lineM.opacity = dark ? 0.7 : 1; for (const u of units) u.lgeo.instanceCount = dark ? 380 : DOTS; slab.opacity = dark ? 0.12 : 1; slab.transparent = dark;
       place(k);
+      if (sk) {
+        const a = ((sk.hour - 6) / 12) * Math.PI, day = Math.max(0, Math.min(1, sk.sun / 500)), up = Math.max(0.12, Math.sin(a));
+        sun.position.set(-Math.cos(a) * 120, up * 120, 60); sun.intensity = 0.5 + 1.9 * day; sun.color.setHSL(0.1, 0.7 * (1 - up), 0.85); hemi.intensity = 1.5 + 0.9 * day; hemi.color.setHSL(0.58, 0.4 * (1 - day), 0.85);
+        const wetNow = !k.inside && sk.rain > 0.05, snowNow = !k.inside && sk.snow > 0.02;
+        out.visible = !k.inside; out.getObjectByName("rain")!.visible = wetNow; out.getObjectByName("snow")!.visible = snowNow;
+        if (wetNow) { const n = Math.min(DROPS, Math.round(120 + sk.rain * 130)); rainG.setDrawRange(0, n * 2); for (let i = 0; i < n; i++) { const q = i * 6; if (!calm) wet[q + 1] -= dt * 22; if (wet[q + 1] < 0) drop(wet, q, true); wet[q + 3] = wet[q] + 0.08; wet[q + 4] = wet[q + 1] + 0.9; wet[q + 5] = wet[q + 2]; } rainG.attributes.position.needsUpdate = true; }
+        if (snowNow) { const n = Math.min(DROPS, Math.round(200 + sk.snow * 400)); snowG.setDrawRange(0, n); for (let i = 0; i < n; i++) { const q = i * 3; if (!calm) { flakes[q + 1] -= dt * 1.6; flakes[q] += Math.sin(now / 900 + i) * dt * 0.5; } if (flakes[q + 1] < 0) drop(flakes, q, true); } snowG.attributes.position.needsUpdate = true; }
+      }
+      if (fresh && !held) { fresh = false; live.current.onHover?.(find()); }
+      { // 고른 물건의 테두리
+        const id = live.current.sel, u = id ? units.find((x) => x.kit?.picks.some((q) => q.userData.id === id)) : undefined, q = u?.kit!.picks.filter((x) => x.userData.id === id);
+        mark.visible = !!q?.length;
+        if (u && q?.length) { if (mark.parent !== u.kit!.group) u.kit!.group.add(mark); const b = new THREE.Box3(); for (const x of q) b.union(new THREE.Box3().setFromCenterAndSize(x.position, x.scale)); b.getCenter(mark.position); b.getSize(mark.scale); }
+      }
       for (const u of units) {
         const F = fl[u.f];
         if (!F) continue;
@@ -269,6 +320,7 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
           hub.visible = i < n; shut.visible = i >= n;
           if (i < n && !(i === n - 1 && part > 0 && Math.floor(now / 500) % 10 >= part * 10)) hub.rotation.z = turn + i;
         });
+        for (const h of u.kit?.spin ?? []) h.rotation.x = turn;
         if (!u.trail.visible) continue;
         const { pos: p, ends: e, col: c } = u, fd = F.field, val = fd[k.metric], go = calm ? 0 : dt * FAST;
         for (let i = 0; i < DOTS; i++) {
@@ -303,10 +355,19 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
         for (const u of units) { const q = u.fogM.uniforms; q.stop.value = stop; q.res.value.copy(px); q.fwd.value.copy(ahead); q.near.value = cam.near; q.far.value = cam.far; q.eye.value.copy(u.fog.worldToLocal(cam.position.clone())); }
       }
       gl.render(scene, cam);
+      const row = tags.current?.children, ps = live.current.pins;
+      if (row && ps) ps.forEach((q, i) => {
+        const o = row[i] as HTMLElement | undefined;
+        if (!o) return;
+        vec.set(q.x - L / 2, q.y + lift * (one ? 0 : q.f), q.z - W / 2).project(cam);
+        const on = vec.z < 1 && Math.abs(vec.x) < 1.05 && Math.abs(vec.y) < 1.05 && (one || only === null || only === q.f);
+        o.style.visibility = on ? "visible" : "hidden";
+        if (on) o.style.transform = `translate(${((vec.x + 1) / 2) * el.clientWidth}px, ${((1 - vec.y) / 2) * el.clientHeight}px) translate(-50%, -100%)`;
+      });
       const tag = chip.current;
       if (!tag) return;
       let hit: THREE.Intersection | undefined;
-      if (k.view === "heat" && probe) { ptr.set((probe.x / el.clientWidth) * 2 - 1, 1 - (probe.y / el.clientHeight) * 2); ray.setFromCamera(ptr, cam); hit = ray.intersectObjects(units.flatMap((u) => u.sheets.filter((s) => s.visible)))[0]; }
+      if (k.view === "heat" && probe && !onHover) { ptr.set((probe.x / el.clientWidth) * 2 - 1, 1 - (probe.y / el.clientHeight) * 2); ray.setFromCamera(ptr, cam); hit = ray.intersectObjects(units.flatMap((u) => u.sheets.filter((s) => s.visible)))[0]; }
       tag.hidden = !hit;
       if (hit && probe) {
         const f = hit.object.userData.f as number, q = fl[f].field;
@@ -317,12 +378,12 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
     raf = requestAnimationFrame(draw);
     return () => {
       cancelAnimationFrame(raf); ro.disconnect(); eyes.disconnect();
-      el.removeEventListener("pointermove", move); el.removeEventListener("pointerdown", move); el.removeEventListener("pointerleave", leave);
+      el.removeEventListener("pointermove", move); el.removeEventListener("pointerdown", move); el.removeEventListener("pointerleave", leave); gl.domElement.removeEventListener("pointerdown", press); window.removeEventListener("pointerup", lift_);
       ctl.dispose(); units.forEach((u) => { u.fogM.uniforms.map.value?.dispose(); u.fogM.uniforms.lut.value?.dispose(); });
       units.forEach((u) => u.sheets.forEach((s) => (s.material as THREE.MeshBasicMaterial).map?.dispose())); own.forEach((x) => x.dispose()); gl.dispose(); gl.domElement.remove();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shape]);
 
-  return <div className="vt-3d" ref={box} role="img" aria-label={label}><span className="vt-chip" ref={chip} hidden /></div>;
+  return <div className="vt-3d" ref={box} role="img" aria-label={label}><span className="vt-chip" ref={chip} hidden />{pins && <div className="b3-pins" ref={tags}>{pins.map((p) => <div key={p.id}>{p.node}</div>)}</div>}</div>;
 }
