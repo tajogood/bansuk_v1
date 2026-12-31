@@ -4541,8 +4541,6 @@ export const EN: Record<string, string> = {
   "층 바닥": "Floor deck",
   "급이라인": "Feed line",
   "급수라인": "Water line",
-  "닭도 그 자리의 값으로 칠했고, 일부만 그렸습니다": "Birds are colored by the value where they are; only some are drawn",
-  "닭은 일부만 그렸습니다": "Only some birds are drawn",
   "색은 위에서 고른 값, 화살표는 바람의 방향입니다.": "Color shows the value chosen above and arrows show wind direction.",
   "네모는 케이지, 그 밑의 굵은 선은 공기가 못 지나는 분뇨벨트입니다.": "Boxes are cages; the thick lines under them are manure belts that air cannot pass.",
   "네모는 케이지입니다.": "Boxes are cages.",

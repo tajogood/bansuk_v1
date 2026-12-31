@@ -1,7 +1,7 @@
 "use client";
 
 /* 3D 계사. 층마다 CFD 값(없으면 빠른 계산의 72칸)을 바람 선이나 히트맵 덩어리로 보여 준다.
-   값을 나타내는 것(선, 히트맵)은 빛을 받지 않고 비치지도 않게 칠해 범례의 색과 똑같이 보인다. 구조물은 parts.ts. 히트맵에서는 닭도 그 자리의 값으로 칠한다.
+   값을 나타내는 것(선, 히트맵)은 빛을 받지 않고 비치지도 않게 칠해 범례의 색과 똑같이 보인다. 구조물은 parts.ts.
    three.js 는 이 화면에서만 불러온다. 그림을 못 그리는 기기에서는 onFail 로 알린다. */
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
@@ -28,11 +28,11 @@ void main() {
   vec3 d = normalize(p - eye), a = (-0.5 * size - eye) / d, b = (0.5 * size - eye) / d, lo = min(a, b), hi = max(a, b);
   float t0 = max(0.0, max(lo.x, max(lo.y, lo.z))), t1 = min(hi.x, min(hi.y, hi.z));
   if (stop) { float z = near * far / (far - (far - near) * texture2D(deep, gl_FragCoord.xy / res).r); t1 = min(t1, z / dot(d, fwd)); } // 구조물 앞까지만
-  float h = (t1 - t0) / 120.0;
+  float h = (t1 - t0) / 72.0;
   if (h <= 0.0) discard;
   vec4 sum = vec4(0.0);
   float t = t0 + h * rnd(gl_FragCoord.xy);
-  for (int i = 0; i < 120 && sum.a < 0.985; i++, t += h) {
+  for (int i = 0; i < 72 && sum.a < 0.985; i++, t += h) {
     float v = texture(map, (eye + d * t) / size + 0.5).r, w = up ? 0.03 + pow(v, 1.7) : 0.035 + pow(abs(v - 0.5) * 2.0, 2.2);
     float k = 1.0 - exp(-w * dense * h);
     sum += (1.0 - sum.a) * k * vec4(texture2D(lut, vec2(v * 0.996 + 0.002, 0.5)).rgb, 1.0);
@@ -47,7 +47,7 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
   const box = useRef<HTMLDivElement>(null);
   const live = useRef({ floors, look, playing });
   live.current = { floors, look, playing };
-  const shape = [spec.length, spec.width, spec.height, spec.tiers, spec.housing, spec.fans, spec.pad_area > 0, spec.inlet, fanMm, floors.length, only, spec.levels, spec.deck, spec.void_width, spec.deck_open, spec.cage_form, spec.rows, spec.nests, spec.perch, spec.hens].join("|");
+  const shape = [spec.length, spec.width, spec.height, spec.tiers, spec.housing, spec.fans, spec.pad_area > 0, spec.inlet, fanMm, floors.length, only, spec.levels, spec.deck, spec.void_width, spec.deck_open, spec.cage_form, spec.rows, spec.nests, spec.perch].join("|");
 
   useEffect(() => {
     const el = box.current;
@@ -55,7 +55,7 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
     let gl: THREE.WebGLRenderer;
     try { gl = new THREE.WebGLRenderer({ antialias: true, alpha: true }); } catch { onFail(); return; }
     const { length: L, width: W, height: H } = spec, N = floors.length, one = spec.levels > 1;
-    gl.setPixelRatio(Math.min(2, window.devicePixelRatio));
+    gl.setPixelRatio(Math.min(1.5, window.devicePixelRatio));
     el.appendChild(gl.domElement);
     const scene = new THREE.Scene(), world = new THREE.Group();
     world.position.set(-L / 2, 0, -W / 2); // 안쪽 좌표는 앞 끝 0, 바닥 0, 왼벽 0
@@ -78,7 +78,7 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
     const D = fanMm / 1000, ring = keep(new THREE.TorusGeometry(D * 0.46, D * 0.05, 8, 26)), blade = keep(new THREE.BoxGeometry(D * 0.84, D * 0.15, 0.03));
     const spots = spotsOf(spec, fanMm), g = cageRows(spec), floorG = keep(new THREE.BoxGeometry(L, 0.18, W));
     const endM = solid({ color: 0x6d7f76, transparent: true, opacity: 0.5 }), padM = solid({ color: 0x2f8fd0, transparent: true, opacity: 0.8 }), flapM = solid({ color: 0x6d7f76 });
-    const storey = H / spec.levels, wallM = solid({ color: 0xcfd6d1 }), small = window.innerWidth < 700;
+    const storey = H / spec.levels, wallM = solid({ color: 0xcfd6d1 });
     // 구조물까지의 거리: 히트맵 안개를 그 앞에서 멈춘다
     const deep = keep(new THREE.WebGLRenderTarget(4, 4, { depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) }));
 
@@ -115,7 +115,7 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
         return { hub, shut };
       });
       if (!on) return null;
-      const body = parts(floors.length > 1 ? { ...spec, hens: [spec.floor_birds?.[f] ?? spec.birds] } : spec, keep, (small ? 2200 : 7000) / (only === null ? N : 1));
+      const body = parts(spec, keep);
       grp.add(body.group);
       // 통로에서 볼 때만 보이는 벽과 천장
       const walls = new THREE.Group();
@@ -187,7 +187,7 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
       stood = key;
       if (k.inside) { ctl.minDistance = 0.1; ctl.maxDistance = 1; ctl.enableZoom = false; ctl.maxPolarAngle = Math.PI - 0.3; ctl.rotateSpeed = -0.35; cam.fov = 68; cam.near = 0.1; cam.updateProjectionMatrix(); stand(k.walk); inside = true; }
       else if (inside) { inside = moved = false; ctl.minDistance = W * 0.6; ctl.maxDistance = L * 3.2; ctl.enableZoom = true; ctl.maxPolarAngle = Math.PI / 2 - 0.02; ctl.rotateSpeed = 1; cam.fov = 42; cam.near = 1; ctl.target.copy(look0); size(); }
-      for (const u of units) { u.walls.visible = k.inside; u.body.stand(k.inside ? [0.6 + k.walk * (L - 4), lane] : null); u.seen = null; }
+      for (const u of units) { u.walls.visible = k.inside; }
       roof.opacity = k.inside ? 0.95 : 0.13; roof.emissive.setHex(k.inside ? 0x5c6662 : 0);
     };
     const ro = new ResizeObserver(size);
@@ -202,7 +202,6 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
       const fd = F.field, val = fd[k.metric], play = live.current.playing, some = fd.real || play; // 풀기 전에는 건물만 그린다
       const heat = some && (play || k.view === "heat"), fog = heat && (k.solid === "fog" || k.view === "flow");
       u.body.set(heat && k.solid === "block" ? "off" : k.body);
-      u.body.tone(heat ? (x, y, z) => rgb(k, val[at(fd, x, y, z)]) : null);
       u.fog.visible = fog; u.trail.visible = fd.real && (!heat || (fog && k.wind)); u.sheets.forEach((s) => { s.visible = false; });
       u.fronts.forEach((o) => { o.material = F.step.pad ? padM : endM; });
       u.flaps.forEach((o) => { o.rotation.x = F.step.end ? 0 : (o.position.z > 0 ? 1 : -1) * Math.min(1.1, 0.1 + F.step.opening / 70); });
@@ -248,15 +247,19 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
     };
     const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     const px = new THREE.Vector2(), ahead = new THREE.Vector3();
+    let measured = "", seen = true;
+    const eyes = new IntersectionObserver(([e]) => { seen = e.isIntersecting; }); // 화면 밖이면 그리지 않는다
+    eyes.observe(el);
     let raf = 0, last = performance.now(), turn = 0;
     const draw = (now: number) => {
       raf = requestAnimationFrame(draw);
+      if (!seen || now - last < 24) return; // 1초에 30~40장이면 충분하다
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       if (!calm) turn += dt * 9;
       const { floors: fl, look: k } = live.current, dark = units.some((u) => u.fog.visible);
       gl.setClearColor(DARK, dark ? 1 : 0); line.color.setHex(dark ? 0x5d7a80 : 0x7c8f86); lineM.linewidth = dark ? 1.4 : 2.2; lineM.transparent = dark; lineM.opacity = dark ? 0.7 : 1; for (const u of units) u.lgeo.instanceCount = dark ? 380 : DOTS; slab.opacity = dark ? 0.12 : 1; slab.transparent = dark;
-      place(k); // 닭의 자리가 바뀌면 아래에서 색을 다시 칠한다
+      place(k);
       for (const u of units) {
         const F = fl[u.f];
         if (!F) continue;
@@ -286,10 +289,15 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
         gl.getDrawingBufferSize(px);
         if (stop) {
           if (deep.width !== px.x || deep.height !== px.y) deep.setSize(px.x, px.y);
+          cam.updateMatrixWorld();
+          const view = `${cam.matrixWorld.elements.map((x) => x.toFixed(4))}|${cam.projectionMatrix.elements[0]}|${px.x}|${px.y}|${k.inside}`;
+          if (view !== measured) {
+          measured = view;
           const show = units.map((u) => [u.fog.visible, u.trail.visible]);
           for (const u of units) u.fog.visible = u.trail.visible = false;
           gl.setRenderTarget(deep); gl.clear(); gl.render(scene, cam); gl.setRenderTarget(null);
           units.forEach((u, i) => { [u.fog.visible, u.trail.visible] = show[i]; });
+          }
         }
         cam.getWorldDirection(ahead);
         for (const u of units) { const q = u.fogM.uniforms; q.stop.value = stop; q.res.value.copy(px); q.fwd.value.copy(ahead); q.near.value = cam.near; q.far.value = cam.far; q.eye.value.copy(u.fog.worldToLocal(cam.position.clone())); }
@@ -308,7 +316,7 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
     };
     raf = requestAnimationFrame(draw);
     return () => {
-      cancelAnimationFrame(raf); ro.disconnect();
+      cancelAnimationFrame(raf); ro.disconnect(); eyes.disconnect();
       el.removeEventListener("pointermove", move); el.removeEventListener("pointerdown", move); el.removeEventListener("pointerleave", leave);
       ctl.dispose(); units.forEach((u) => { u.fogM.uniforms.map.value?.dispose(); u.fogM.uniforms.lut.value?.dispose(); });
       units.forEach((u) => u.sheets.forEach((s) => (s.material as THREE.MeshBasicMaterial).map?.dispose())); own.forEach((x) => x.dispose()); gl.dispose(); gl.domElement.remove();
