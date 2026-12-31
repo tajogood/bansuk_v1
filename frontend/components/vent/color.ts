@@ -37,3 +37,7 @@ export function legendCss(m: Metric, range?: Range): string {
   return `linear-gradient(90deg, ${Array.from({ length: 17 }, (_, i) => css(colorOf(m, a + ((b - a) * i) / 16, range))).join(", ")})`;
 }
 export const tempCss = (t: number) => css(colorOf("temp", t));
+
+/** 구조물의 색 (그림, 단면, 범례가 함께 쓴다) */
+export const PART = { cage: "#8fa39a", feed: "#c3ccd1", egg: "#e8c97a", manure: "#4a4036", deck: "#5b7f9c", nest: "#b98652", perch: "#9a7448", pan: "#d2453a", water: "#3f8fd0" };
+export type Body = "solid" | "faint" | "off";

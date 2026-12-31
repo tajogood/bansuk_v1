@@ -15,7 +15,7 @@ static int nx, ny, nz, nxy, n, cur, model, slipz, mask;
 static f32 nu, prl, bg, tref;
 static f32 *F[2][NF], *M[NF], *U, *V, *W, *nut, *K, *S2, *Gb, *lw, *drag, *heat, *wet, *gas, *ua, *tw, *rhs, *aux, *p, *tmp;
 static f32 *dx, *dy, *dz, *hx, *hy, *hz, *Fy, *By, *Fz, *Bz; /* hx[i]: 칸 i-1 과 i 가운데 사이 거리 */
-static f32 *shelf, *beta; static int shelves; /* 층 바닥: shelf[면 j + (ny+1)·k] <0 막힘, >0 저항 /m (구멍 난 판), 0 없음. beta: 압력이 그 면을 미는 비율 */
+static f32 *shelf, *beta; static int shelves; /* 가로 판(층 바닥, 분뇨벨트): shelf[V 와 같은 자리] <0 막힘, >0 저항 /m (구멍 난 판), 0 없음. beta: 압력이 그 면을 미는 비율 */
 static f32 *zz, *dd, *qq;
 static double *ey, *ez, *line;
 static unsigned char *at;
@@ -33,7 +33,7 @@ unsigned setup(unsigned char *base, int a, int b, int c) {
   rhs = take(n); aux = take(n); p = take(n); tmp = take(8 * nx + 160);
   dx = take(nx); dy = take(ny); dz = take(nz); hx = take(nx + 1); hy = take(ny + 1); hz = take(nz + 1);
   Fy = take(ny * ny); By = take(ny * ny); Fz = take(nz * nz); Bz = take(nz * nz);
-  shelf = take((ny + 1) * nz); beta = take(nx * (ny + 1) * nz); zz = take(n); dd = take(n); qq = take(n);
+  shelf = take(nx * (ny + 1) * nz); beta = take(nx * (ny + 1) * nz); zz = take(n); dd = take(n); qq = take(n);
   ey = (double *)take(2 * ny); ez = (double *)take(2 * nz); line = (double *)take(8 * nx);
   return (unsigned)at;
 }
@@ -49,7 +49,7 @@ EXPORT(option)
 void option(int m, int slip, int fields, f32 v, f32 pr, f32 b, f32 t0) { model = m; slipz = slip; mask = fields; nu = v; prl = pr; bg = b; tref = t0; }
 EXPORT(shelve)
 void shelve(int on) { shelves = on; }
-#define SHUT(j, k) (shelves && shelf[(j) + (ny + 1) * (k)] < 0)
+#define SHUT(i, j, k) (shelf[(i) + nx * ((j) + (ny + 1) * (k))] < 0)
 EXPORT(which)
 int which(void) { return cur; }
 
@@ -73,12 +73,13 @@ f32 prepare(f32 cap, f32 cfl, f32 floor) {
   const f32 *u = F[cur][0], *v = F[cur][1], *w = F[cur][2], *T = F[cur][3], *k = F[cur][6], *e = F[cur][7];
   f32 peak = floor;
   for (int c = 0, z = 0; z < nz; z++) for (int j = 0; j < ny; j++) {
-    int s1 = j && !SHUT(j, z) ? nx : 0, s2 = j < ny - 1 && !SHUT(j + 1, z) ? nx : 0, t1 = z ? nxy : 0, t2 = z < nz - 1 ? nxy : 0;
+    int s1 = j ? nx : 0, s2 = j < ny - 1 ? nx : 0, t1 = z ? nxy : 0, t2 = z < nz - 1 ? nxy : 0;
     f32 iy = 1.f / ((s1 ? hy[j] : 0) + (s2 ? hy[j + 1] : 0) + 1e-20f), iz = 1.f / ((t1 ? hz[z] : 0) + (t2 ? hz[z + 1] : 0) + 1e-20f), ry = 1.f / dy[j], rz = nz > 1 ? 1.f / dz[z] : 0;
     if (!s1 && !s2) iy = 0;
     if (!t1 && !t2) iz = 0;
     for (int i = 0; i < nx; i++, c++) {
       int a = i > 0, b = i < nx - 1;
+      if (shelves) { s1 = j && !SHUT(i, j, z) ? nx : 0; s2 = j < ny - 1 && !SHUT(i, j + 1, z) ? nx : 0; iy = s1 || s2 ? 1.f / ((s1 ? hy[j] : 0) + (s2 ? hy[j + 1] : 0)) : 0; }
       f32 ix = 1.f / ((a ? hx[i] : 0) + (b ? hx[i + 1] : 0) + 1e-20f), rx = 1.f / dx[i];
       f32 sp = SQRT(u[c] * u[c] + v[c] * v[c] + w[c] * w[c]), m = 0;
       if (model > ZERO) {
@@ -159,7 +160,7 @@ void transport(int fld, f32 dt) {
     if (j < ny - 1) {
       f32 h = hy[j + 1], r1 = dt / dy[j], r2 = dt / dy[j + 1];
       flux(o, V + nx * (j + 1 + (ny + 1) * k), j ? x - nx : x, x, x + nx, j < ny - 2 ? x + 2 * nx : x + nx, ka, ka + nx, j ? h / hy[j] : 0, j < ny - 2 ? h / hy[j + 2] : 0, 0.5f * dy[j] / h, 0.5f * dy[j + 1] / h, 1.f / h, nx, les);
-      if (SHUT(j + 1, k)) for (int i = 0; i < nx; i++) o[i] = 0;
+      if (shelves) { const f32 *s = shelf + nx * (j + 1 + (ny + 1) * k); for (int i = 0; i < nx; i++) o[i] = s[i] < 0 ? 0 : o[i]; }
       for (int i = 0; i < nx; i++) q[i] -= o[i] * r1;
       for (int i = 0; i < nx; i++) q[i + nx] += o[i] * r2;
     }
@@ -198,6 +199,7 @@ void sources(f32 dt) {
   f32 **a = F[cur], **g = F[1 - cur];
   const f32 *u = a[0], *v = a[1], *w = a[2], *k0 = a[6], *e0 = a[7];
   int turb = model == KE || model == RNG || model == SST;
+  f32 tall = 0; for (int j = 0; j < ny; j++) tall += dy[j];
   for (int c = 0; c < n; c++) {
     g[1][c] += dt * bg * (a[3][c] - tref);
     f32 r = 1.f / (1.f + 0.5f * dt * drag[c] * SQRT(u[c] * u[c] + v[c] * v[c] + w[c] * w[c]));
@@ -205,7 +207,8 @@ void sources(f32 dt) {
     g[3][c] = (g[3][c] + dt * (heat[c] + ua[c] * tw[c])) / (1.f + dt * ua[c]);
     g[4][c] += dt * wet[c]; g[5][c] += dt * gas[c];
   }
-  for (int c = 0, z = 0; z < nz; z++) for (int j = 0; j < ny; j++) { const int deck = SHUT(j, z) || SHUT(j + 1, z); for (int i = 0; i < nx; i++, c++) {
+  for (int c = 0, z = 0; z < nz; z++) for (int j = 0; j < ny; j++) { for (int i = 0; i < nx; i++, c++) {
+    const int deck = shelves && (SHUT(i, j, z) || SHUT(i, j + 1, z));
     int edge = i == 0 || i == nx - 1 || j == 0 || j == ny - 1 || deck || (!slipz && (z == 0 || z == nz - 1));
     f32 q[5] = {0, 0, 0, 0, 0};
     if (edge) {
@@ -237,7 +240,7 @@ void sources(f32 dt) {
       kn = (kn + dt * (P + Gp)) / (1.f + dt * (r + (Gp - G) / k));
       en = (en + dt * (c1 * r * (P + Gp) + MAX(-c2, 0.f) * r * e)) / (1.f + dt * MAX(c2, 0.f) * r);
       if (edge) en = q[1] / q[2];
-      en = MAX(en, 1e-10f);
+      { f32 q = MAX(kn, 1e-9f); en = MAX(en, C34 * q * SQRT(q) / (0.5f * tall)); } /* 소용돌이는 방 높이의 절반보다 클 수 없다 (엡실론이 0 에 가까워 점성이 터지는 것을 막는다) */
     }
     g[6][c] = MAX(kn, 1e-9f); g[7][c] = en;
   } }
@@ -307,12 +310,12 @@ int project(f32 dt) {
   for (int k = 0; k < nz; k++) for (int j = 0; j < ny; j++) { int c = nx * (j + ny * k); f32 *u = U + (nx + 1) * (j + ny * k); for (int i = 1; i < nx; i++) u[i] = (a[c + i - 1] * dx[i] + a[c + i] * dx[i - 1]) / (dx[i] + dx[i - 1]); }
   for (int k = 0; k < nz; k++) for (int j = 1; j < ny; j++) {
     int c = nx * (j + ny * k);
-    f32 *v = V + nx * (j + (ny + 1) * k), t = dy[j - 1] / (dy[j] + dy[j - 1]), s = shelves ? shelf[j + (ny + 1) * k] : 0, *g = beta + nx * (j + (ny + 1) * k);
-    if (s < 0) { for (int i = 0; i < nx; i++) v[i] = g[i] = 0; continue; }
-    if (s > 0) { for (int i = 0; i < nx; i++) { f32 r = 1.f / (1.f + dt * s * ABS(v[i])); v[i] = (b[c + i - nx] * (1.f - t) + b[c + i] * t) * r; g[i] = r; } continue; }
-    for (int i = 0; i < nx; i++) v[i] = b[c + i - nx] * (1.f - t) + b[c + i] * t;
-    if (shelves) for (int i = 0; i < nx; i++) g[i] = 1.f;
+    f32 *v = V + nx * (j + (ny + 1) * k), t = dy[j - 1] / (dy[j] + dy[j - 1]), *s = shelf + nx * (j + (ny + 1) * k), *g = beta + nx * (j + (ny + 1) * k);
+    if (shelves) for (int i = 0; i < nx; i++) { f32 r = s[i] < 0 ? 0 : 1.f / (1.f + dt * s[i] * ABS(v[i])); v[i] = (b[c + i - nx] * (1.f - t) + b[c + i] * t) * r; g[i] = r; }
+    else for (int i = 0; i < nx; i++) v[i] = b[c + i - nx] * (1.f - t) + b[c + i] * t;
   }
+  /* 막힌 판에 닿은 칸: 판이 그 면의 세로 속도를 모두 받아 낸다. 위아래가 다 막힌 칸은 세로로 움직이지 않는다 */
+  if (shelves) for (int k = 0; k < nz; k++) for (int j = 0; j < ny; j++) { f32 *v = b + nx * (j + ny * k); for (int i = 0; i < nx; i++) { int lo = j && SHUT(i, j, k), hi = j < ny - 1 && SHUT(i, j + 1, k); if (lo || hi) v[i] *= (lo && hi) || (lo && j == ny - 1) || (hi && !j) ? 0 : 0.5f; } }
   for (int k = 1; k < nz; k++) { f32 t = dz[k - 1] / (dz[k] + dz[k - 1]); for (int c = nxy * k; c < nxy * (k + 1); c++) W[c] = e[c - nxy] * (1.f - t) + e[c] * t; }
   diverge(1.f / dt);
   if (!shelves) lapsolve(rhs, p);

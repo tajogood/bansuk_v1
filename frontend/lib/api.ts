@@ -1293,7 +1293,7 @@ export const farmReportsApi = {
 export type VentSpec = {
   length: number; width: number; height: number; u_wall: number; u_roof: number; tightness: "tight" | "normal" | "loose"; birds: number; weight_kg: number; egg_kg: number; housing: "cage" | "floor"; tiers: number; heat_adj: number;
   fan_id: string; fan_watts: number; fan_curve: [number, number][]; fans: number; fan_condition: number; inlet: "combi" | "end" | "side"; tunnel_on: number; side_area: number; inlet_area: number;
-  pad_area: number; pad_eff: number; pad_on: number; free_area: number; target: number; co2_max: number; rh_max: number; dp_target: number; manure: "daily" | "semiweekly"; floors: number; shaft_area: number; floor_birds: number[] | null; floor_kind: "walk" | "side" | "sealed"; deck_open: number; void_width: number;
+  pad_area: number; pad_eff: number; pad_on: number; free_area: number; target: number; co2_max: number; rh_max: number; dp_target: number; manure: "daily" | "semiweekly"; floors: number; shaft_area: number; floor_birds: number[] | null; floor_kind: "walk" | "side" | "sealed"; deck_open: number; void_width: number; cage_form: "h" | "a"; rows: number; nests: "none" | "one" | "both"; perch: boolean;
 };
 export type VentControl = { fans: number; speed: number; opening: number; night_fans: number | null; night_from: number; night_to: number };
 export type VentWx = { kind: "live" | "hot" | "cold" | "swing" | "manual"; t_min?: number; t_max?: number; rh?: number };

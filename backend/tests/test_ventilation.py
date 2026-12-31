@@ -329,3 +329,12 @@ def test_shared_storeys():
     assert open_[0]["fans"] == open_[2]["fans"] and open_[0]["q"] == pytest.approx(3 * V.building(EXAMPLE, _flat(-5, hours=49), None, band=False)[0]["steps"][-1]["q"], rel=0.2)
     lone = run(floor_birds=[0, 0, EXAMPLE["birds"]])
     assert lone[0]["mean"] < lone[2]["mean"] and lone[0]["mean"] > 0
+
+
+def test_interior_fields():
+    """구조물 값은 저장된 예전 설계에도 채워지고, 복도 바닥 구조는 케이지에만 있다."""
+    from app.routers.ventilation import Spec
+    sp = Spec(**{k: v for k, v in EXAMPLE.items() if k not in ("cage_form", "rows", "nests", "perch")})
+    assert (sp.cage_form, sp.rows, sp.nests, sp.perch) == ("h", 0, "one", True)
+    three = {**EXAMPLE, "floors": 3, "floor_kind": "walk"}
+    assert V.shared(three) and not V.shared({**three, "housing": "floor"}) and V.shared({**three, "housing": "floor", "floor_kind": "side"})

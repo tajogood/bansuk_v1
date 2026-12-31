@@ -25,7 +25,8 @@ LIVE_S = 3 * 3600
 EXAMPLE = {"length": 100, "width": 16, "height": 5, "u_wall": 0.4, "u_roof": 0.35, "tightness": "normal", "birds": 100000, "weight_kg": 1.9, "egg_kg": 0.05, "housing": "cage", "tiers": 8,
            "heat_adj": 100, "fan_id": "munters-em50n-15", "fan_watts": 1500, "fan_curve": [[0, 42000], [25, 38000], [50, 33000]], "fans": 20, "fan_condition": 90,
            "inlet": "combi", "tunnel_on": 22, "side_area": 50, "inlet_area": 80, "pad_area": 0, "pad_eff": 68, "pad_on": 28, "free_area": 60,
-           "target": 21, "co2_max": 3000, "rh_max": 75, "dp_target": 20, "manure": "semiweekly", "floors": 1, "shaft_area": 2, "floor_birds": None, "floor_kind": "walk", "deck_open": 40, "void_width": 3}
+           "target": 21, "co2_max": 3000, "rh_max": 75, "dp_target": 20, "manure": "semiweekly", "floors": 1, "shaft_area": 2, "floor_birds": None, "floor_kind": "walk", "deck_open": 40, "void_width": 3,
+           "cage_form": "h", "rows": 0, "nests": "one", "perch": True}
 
 
 class Spec(BaseModel):
@@ -64,6 +65,11 @@ class Spec(BaseModel):
     floor_kind: Literal["walk", "side", "sealed"] = "sealed"
     deck_open: float = Field(default=40, ge=0, le=95)  # 복도 바닥판의 구멍 비율 %
     void_width: float = Field(default=3, ge=0.5, le=40)  # 가운데 뚫린 폭 m
+    # 계사 안 구조물 (CFD 와 그림). cage_form h: 수직으로 쌓고 단마다 분뇨벨트, a: 계단식. rows: 케이지 줄 수 (0 이면 폭에 맞춰)
+    cage_form: Literal["h", "a"] = "h"
+    rows: int = Field(default=0, ge=0, le=16)
+    nests: Literal["none", "one", "both"] = "one"  # 평사의 산란상: 한쪽 벽, 양쪽 벽
+    perch: bool = True  # 평사의 횃대
     floor_birds: list[int] | None = Field(default=None, max_length=3)  # 층마다 수수 (1층부터). 0 이면 빈 층, 없으면 모두 birds
     shaft_area: float = Field(default=2, ge=0, le=30)  # 층 사이로 뚫린 구멍 ㎡
 
@@ -333,7 +339,7 @@ def check(farm_id: int, body: CheckIn, user: User = Depends(current_user), db: S
 
 
 def _designs(db: Session, farm_id: int) -> list[dict]:
-    return [{"id": d.id, "name": d.name, "house_id": d.house_id, "spec": {"manure": "semiweekly", "floors": 1, "shaft_area": 2, "floor_birds": None, "floor_kind": "sealed", "deck_open": 40, "void_width": 3, **d.spec}, "control": d.control, "quote": d.quote or None}
+    return [{"id": d.id, "name": d.name, "house_id": d.house_id, "spec": {"manure": "semiweekly", "floors": 1, "shaft_area": 2, "floor_birds": None, "floor_kind": "sealed", "deck_open": 40, "void_width": 3, "cage_form": "h", "rows": 0, "nests": "one", "perch": True, **d.spec}, "control": d.control, "quote": d.quote or None}
             for d in db.query(VentDesign).filter(VentDesign.farm_id == farm_id).order_by(VentDesign.id)]
 
 

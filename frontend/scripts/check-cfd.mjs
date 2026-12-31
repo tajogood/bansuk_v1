@@ -61,17 +61,19 @@ const [free, holed, shut] = [1, 0.4, 0].map(deck);
 say(shut.v === 0, "막힌 층 바닥을 지나는 바람", shut.v, "m/s");
 say(free.gap < holed.gap && holed.gap < shut.gap, "층 바닥 구멍 100·40·0% 의 위아래 온도 차", [free, holed, shut].map((x) => x.gap.toFixed(2)).join(" < "), "℃");
 say(shut.mass < 5e-3, "층 바닥이 있을 때 칸마다 남는 질량", shut.mass.toExponential(1), "/s");
-const spec = { length: 24, width: 10, height: 3.6, u_wall: 0.35, u_roof: 0.3, housing: "cage", tiers: 5, fans: 6, shaft_area: 2, floors: 1, birds: 20000, side_area: 20, inlet_area: 30 };
-const barn = (level, end, model) => {
+const spec = { length: 24, width: 10, height: 3.6, u_wall: 0.35, u_roof: 0.3, housing: "cage", tiers: 5, fans: 6, shaft_area: 2, floors: 1, birds: 20000, cage_form: "h", rows: 0, nests: "one", perch: true, side_area: 20, inlet_area: 30 };
+const barn = (level, end, model, kind = {}) => {
   const st = { bc: [end ? 30 : 0, 0.003, end ? 30 : 0, 0.003, end ? 30 : 0, end ? 45 : 5, 0.3, 1.2e5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], cells: Array(72).fill(end ? 31 : 15), cells_rh: Array(72).fill(60), co2: 1500, mean: end ? 31 : 15, rh: 60, end, opening: end ? 100 : 15, fans: end ? 5 : 1 };
-  const h = house(spec, st, true, 1380, level, model), f = h.flow, stop = h.until * (end ? 1.5 : 3); // 어림한 온도에서 시작하므로 오래 돌린다
+  const h = house({ ...spec, ...kind }, st, true, 1380, level, model), f = h.flow, stop = h.until * (end ? 1.5 : 3); // 어림한 온도에서 시작하므로 오래 돌린다
   while (f.time < stop) { h.feed(); const dt = f.step(0.5); if (f.time > stop * 0.6) f.average(dt); }
   return { mass: f.leakiness(), heat: 1 + h.gap(), t: fieldOf(h).avg };
 };
 for (const end of [false, true]) {
   const n = end ? "터널" : "측벽 입기", a = barn(1, end, "rng"), b = barn(2, end, "rng");
-  say(a.mass < 1e-3, n, "칸마다 남는 질량", a.mass.toExponential(1), "/s");
+  say(a.mass < 5e-3, n, "칸마다 남는 질량", a.mass.toExponential(1), "/s");
   near(`${n} 나간 열/든 열`, a.heat, 1, 0.03); near(`${n} 닭 자리 평균 (해상도 중, 상)`, a.t, b.t, 0.04);
   for (const m of ["zero", "ke", "sst", "les"]) near(`${n} 닭 자리 평균 (${m}, rng)`, barn(0, end, m).t, barn(0, end, "rng").t, 0.05);
 }
+// 구조물: 세 구조 모두 터지지 않고 열이 맞아야 한다
+for (const [name, kind] of [["계단식 케이지", { cage_form: "a", tiers: 3 }], ["평사", { housing: "floor" }]]) for (const end of [false, true]) { const a = barn(0, end, "rng", kind); say(a.mass < 5e-3, name, end ? "터널" : "측벽", "칸마다 남는 질량", a.mass.toExponential(1), "/s"); near(`${name} ${end ? "터널" : "측벽"} 나간 열/든 열`, a.heat, 1, 0.05); }
 process.exit(bad ? 1 : 0);

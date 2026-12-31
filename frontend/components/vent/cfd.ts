@@ -12,7 +12,7 @@
              les   LES (WALE)         Cw .325                               Nicoud & Ducros 1999
            벽은 로그 법칙(벽함수). k-ε, SST 는 부력이 난류를 키우거나 누르는 항을 넣는다
    경계    서버의 15분 계산이 준 풍량·정압·축열 (barn.ts)
-   층바닥  막힌 판은 그 면의 속도를 0 으로, 구멍 난 판은 압력손실 K = (1/(0.62·구멍 비율))² - 1 로 둔다. 이때 압력은 켤레기울기로 푼다
+   가로판  층 바닥과 분뇨벨트. 막힌 판은 그 면의 속도를 0 으로, 구멍 난 판은 압력손실 K = (1/(0.62·구멍 비율))² - 1 로 둔다. 이때 압력은 켤레기울기로 푼다
    검증    scripts/check-cfd.mjs */
 import { KERNEL } from "./kernel.ts";
 
@@ -80,7 +80,7 @@ export class Flow {
     this.two = [0, 1].map((t) => Array.from({ length: 8 }, (_, q) => f32(t * 8 + q)));
     this.mean = Array.from({ length: 8 }, (_, q) => f32(16 + q));
     this.U = f32(24, (nx + 1) * ny * nz); this.V = f32(25, nx * (ny + 1) * nz); this.W = f32(26, nx * ny * (nz + 1));
-    this.nut = f32(27); this.wall = f32(29); this.drag = f32(30); this.heat = f32(31); this.wet = f32(32); this.gas = f32(33); this.ua = f32(34); this.tw = f32(35); this.rhs = f32(36); this.shelf = f32(51, (ny + 1) * nz);
+    this.nut = f32(27); this.wall = f32(29); this.drag = f32(30); this.heat = f32(31); this.wet = f32(32); this.gas = f32(33); this.ua = f32(34); this.tw = f32(35); this.rhs = f32(36); this.shelf = f32(51, nx * (ny + 1) * nz);
     [dx, dy, dz].forEach((d, a) => { f32(37 + a, d.length).set(d); const h = f32(40 + a, d.length + 1); for (let i = 1; i < d.length; i++) h[i] = (d[i] + d[i - 1]) / 2; h[0] = d[0]; h[d.length] = d[d.length - 1]; });
     // 압력: D^-1 L 을 대칭으로 바꿔 대각화한다
     [dy, dz].forEach((d, a) => {
@@ -111,10 +111,11 @@ export class Flow {
     } else if (q < 0) this.outs.push({ cell: c, q: -q });
   }
 
-  /** 높이 j 의 면(아래 칸 j-1, 위 칸 j)에 층 바닥을 둔다. open[k]: 폭 방향 칸마다 뚫린 비율 */
-  deck(j: number, open: number[]) {
-    open.forEach((o, k) => { this.shelf[j + (this.ny + 1) * k] = o < 0.03 ? -1 : o > 0.97 ? 0 : ((1 / (0.62 * o)) ** 2 - 1) / (this.dy[j] + this.dy[j - 1]); });
-    for (let k = 0, c = 0; k < this.nz; k++) for (let q = 0; q < this.ny; q++) for (let i = 0; i < this.nx; i++, c++) if (open[k] < 0.5) this.wall[c] = Math.min(this.wall[c], Math.abs(this.cy[q] - this.ey[j]));
+  /** 높이 j 의 면(아래 칸 j-1, 위 칸 j)에 가로 판을 둔다. open[k]: 폭 방향 칸마다 뚫린 비율, [from, to]: 길이 방향 범위 m */
+  deck(j: number, open: number[], from = 0, to = Infinity) {
+    const { nx, ny, nz } = this, on = this.cx.map((x) => x >= from && x <= to);
+    open.forEach((o, k) => { const v = o < 0.03 ? -1 : o > 0.97 ? 0 : ((1 / (0.62 * o)) ** 2 - 1) / (this.dy[j] + this.dy[j - 1]); for (let i = 0; i < nx; i++) if (on[i]) this.shelf[i + nx * (j + (ny + 1) * k)] = v; });
+    for (let k = 0, c = 0; k < nz; k++) for (let q = 0; q < ny; q++) for (let i = 0; i < nx; i++, c++) if (on[i] && open[k] < 0.5) this.wall[c] = Math.min(this.wall[c], Math.abs(this.cy[q] - this.ey[j]));
     this.c.shelve(1);
   }
 

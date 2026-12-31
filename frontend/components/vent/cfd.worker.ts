@@ -11,7 +11,7 @@ let run = 0, last: { h: House; shape: string } | null = null;
 me.onmessage = ({ data: job }) => {
   const id = ++run;
   if (!job) return;
-  const { spec: s, step, roof, fanMm, setup: { model, level } } = job, shape = [s.length, s.width, s.height, s.housing, s.floors, s.floor_kind].join();
+  const { spec: s, step, roof, fanMm, setup: { model, level } } = job, shape = [s.length, s.width, s.height, s.housing, s.floors, s.floor_kind, s.tiers, s.cage_form, s.rows, s.nests, s.perch].join();
   const fail = (e: unknown) => { last = null; me.postMessage({ key: job.key, error: String(e) }); };
   try {
     // 0단계(성긴 격자)부터 고른 단계까지. 일의 양은 칸 수 × 걸음 수

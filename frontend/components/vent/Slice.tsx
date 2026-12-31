@@ -2,8 +2,8 @@
 
 /* 자른 면을 펴서 크게: CFD 칸마다의 값을 색으로, 바람을 화살표로. 케이지 자리는 옅은 테두리. */
 import { useEffect, useRef, useState } from "react";
-import { cageRows, type Barn, type Field } from "./barn.ts";
-import { colorOf, show, type Metric, type Range } from "./color";
+import { cageRows, type Barn, type Box, type Field } from "./barn.ts";
+import { PART, colorOf, show, type Metric, type Range } from "./color";
 
 export type Plane = "flat" | "long" | "cross";
 
@@ -38,10 +38,25 @@ export default function Slice({ spec, field, plane, pos, metric, range, label }:
     c.imageSmoothingQuality = "high";
     c.drawImage(small, 0, 0, w, h);
     const g = cageRows(spec), X = plane === "cross" ? w / W : w / L, Y = plane === "flat" ? h / W : h / H;
-    c.strokeStyle = "rgba(10,20,16,.38)"; c.lineWidth = 1;
-    if (plane === "cross") g.bands.forEach(([y0, y1]) => g.at.forEach((z) => { for (let t = 0; t < g.tiers; t++) { const th = (y1 - y0) / g.tiers, y = y0 + th * t; c.strokeRect((z - g.wide / 2) * X, h - (y + th * 0.86) * Y, g.wide * X, th * 0.78 * Y); } }));
-    else if (plane === "flat") { if (g.bands.some(([a, b]) => pos * H >= a && pos * H < b)) g.at.forEach((z) => c.strokeRect(g.x0 * X, (z - g.wide / 2) * Y, (g.x1 - g.x0) * X, g.wide * Y)); }
-    else g.bands.forEach(([y0, y1]) => c.strokeRect(g.x0 * X, h - y1 * Y, (g.x1 - g.x0) * X, (y1 - y0) * Y));
+    // 구조물
+    const zs = pos * W, ys = pos * H, cross = plane === "cross", ink = "rgba(10,20,16,.55)";
+    const rect = (o: Box, fill: string | null, line: string) => {
+      if (plane === "long" && !(zs >= o.z0 && zs <= o.z1)) return;
+      if (plane === "flat" && !(ys >= o.y0 && ys < o.y1)) return;
+      const x = cross ? o.z0 * X : g.x0 * X, a = cross ? (o.z1 - o.z0) * X : (g.x1 - g.x0) * X, y = plane === "flat" ? o.z0 * Y : h - o.y1 * Y, b = plane === "flat" ? (o.z1 - o.z0) * Y : (o.y1 - o.y0) * Y;
+      if (fill) { c.fillStyle = fill; c.fillRect(x, y, a, b); }
+      c.strokeStyle = line; c.lineWidth = 1.2; c.strokeRect(x, y, a, b);
+    };
+    for (const o of g.cages) rect(o, null, ink);
+    for (const o of g.nests) rect(o, "rgba(150,100,55,.75)", ink);
+    if (plane !== "flat") {
+      for (const o of g.belts) { if (!cross && !(zs >= o.z0 && zs <= o.z1)) continue; c.fillStyle = PART.manure; c.fillRect(cross ? o.z0 * X : g.x0 * X, h - o.y * Y - 1.5, cross ? (o.z1 - o.z0) * X : (g.x1 - g.x0) * X, 3); }
+      for (const o of g.perches) { if (!cross && !(zs >= o.z0 && zs <= o.z1)) continue; c.fillStyle = "#6b4a28"; c.fillRect(cross ? o.z0 * X : g.x0 * X, h - o.y0 * Y - 2, cross ? (o.z1 - o.z0) * X : (g.x1 - g.x0) * X, 4); }
+    }
+    if (cross) {
+      for (const [i, o] of g.cages.entries()) { const z = i % 2 ? o.z1 : o.z0 - 0.12, y = h - (o.y0 + g.pitch * 0.45) * Y; c.fillStyle = "#e9eff2"; c.fillRect(z * X, y, 0.12 * X, Math.max(3, 0.09 * Y)); c.fillStyle = PART.egg; c.fillRect(z * X, h - (o.y0 + 0.09) * Y, 0.12 * X, 3); }
+      for (let q = 0; q < spec.levels; q++) for (const z of g.feeders) { const y = h - ((q * H) / spec.levels) * Y; c.fillStyle = PART.pan; c.beginPath(); c.moveTo((z - 0.2) * X, y - 0.3 * Y); c.lineTo((z + 0.2) * X, y - 0.3 * Y); c.lineTo((z + 0.13) * X, y - 0.15 * Y); c.lineTo((z - 0.13) * X, y - 0.15 * Y); c.fill(); }
+    }
     // 층 바닥: 막힌 곳은 굵은 선, 구멍 난 판은 점선
     if (plane !== "flat") for (let q = 1; q < spec.levels; q++) {
       const y = h - ((H * q) / spec.levels) * Y;

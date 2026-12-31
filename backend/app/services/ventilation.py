@@ -490,7 +490,8 @@ def march(specs: list[dict], plans: list[dict], shake: list[dict]) -> dict:
 
 def shared(spec: dict) -> bool:
     """여러 층이 한 공간인지 (층 바닥이 복도에만 있거나 가운데가 뚫렸거나)."""
-    return int(spec.get("floors", 1)) > 1 and spec.get("floor_kind", "sealed") != "sealed"
+    kind = spec.get("floor_kind", "sealed")  # 복도 바닥 구조는 케이지에만 있다
+    return int(spec.get("floors", 1)) > 1 and (kind == "side" or (kind == "walk" and spec["housing"] == "cage"))
 
 
 def whole(spec: dict) -> dict:

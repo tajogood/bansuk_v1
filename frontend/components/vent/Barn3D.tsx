@@ -1,7 +1,7 @@
 "use client";
 
 /* 3D 계사. 층마다 CFD 값(없으면 빠른 계산의 72칸)을 바람 선이나 히트맵 덩어리로 보여 준다.
-   값을 나타내는 것(선, 히트맵)은 빛을 받지 않고 비치지도 않게 칠해 범례의 색과 똑같이 보인다. 케이지는 회색 틀로만 그린다.
+   값을 나타내는 것(선, 히트맵)은 빛을 받지 않고 비치지도 않게 칠해 범례의 색과 똑같이 보인다. 구조물은 parts.ts. 히트맵에서는 닭도 그 자리의 값으로 칠한다.
    three.js 는 이 화면에서만 불러온다. 그림을 못 그리는 기기에서는 onFail 로 알린다. */
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
@@ -10,22 +10,25 @@ import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import type { VentStep } from "@/lib/api";
+import { parts } from "./parts";
 import { cageRows, spotsOf, type Barn, type Field } from "./barn.ts";
-import { colorOf, FULL, show as text, type Metric, type Range } from "./color";
+import { type Body, colorOf, FULL, show as text, type Metric, type Range } from "./color";
 import type { Plane } from "./Slice";
 
-export type Look = { view: "flow" | "heat"; metric: Metric; plane: Plane; pos: number; solid: "fog" | "block" | "many" | "one"; dense: number; wind: boolean; range: Range };
+export type Look = { view: "flow" | "heat"; metric: Metric; plane: Plane; pos: number; solid: "fog" | "block" | "many" | "one"; dense: number; wind: boolean; range: Range; body: Body; inside: boolean; walk: number };
 type Floor = { step: VentStep; field: Field };
 /** playing: 시간을 흘려 보는 중. 이때는 바람을 풀지 않으므로 선을 그리지 않고 온도 안개만 보인다 */
 type Props = { playing: boolean; spec: Barn; floors: Floor[]; only: number | null; fanMm: number; look: Look; onFail: () => void; label: string };
 /** 반투명 히트맵: 시선을 따라가며 칸마다의 값을 색 안개로 겹친다. 가운데 값은 맑게, 양 끝(차갑고 더운 곳)은 진하게 */
 const FOG_V = "varying vec3 p; void main() { p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }";
 const FOG_F = `precision highp float; precision highp sampler3D;
-uniform sampler3D map; uniform sampler2D lut; uniform vec3 size, eye; uniform float dense; uniform bool up; varying vec3 p;
+uniform sampler3D map; uniform sampler2D lut; uniform sampler2D deep; uniform vec2 res; uniform vec3 size, eye, fwd; uniform float dense, near, far; uniform bool stop; uniform bool up; varying vec3 p;
 float rnd(vec2 s) { return fract(sin(dot(s, vec2(12.9898, 78.233))) * 43758.5453); }
 void main() {
   vec3 d = normalize(p - eye), a = (-0.5 * size - eye) / d, b = (0.5 * size - eye) / d, lo = min(a, b), hi = max(a, b);
-  float t0 = max(0.0, max(lo.x, max(lo.y, lo.z))), t1 = min(hi.x, min(hi.y, hi.z)), h = (t1 - t0) / 120.0;
+  float t0 = max(0.0, max(lo.x, max(lo.y, lo.z))), t1 = min(hi.x, min(hi.y, hi.z));
+  if (stop) { float z = near * far / (far - (far - near) * texture2D(deep, gl_FragCoord.xy / res).r); t1 = min(t1, z / dot(d, fwd)); } // 구조물 앞까지만
+  float h = (t1 - t0) / 120.0;
   if (h <= 0.0) discard;
   vec4 sum = vec4(0.0);
   float t = t0 + h * rnd(gl_FragCoord.xy);
@@ -44,14 +47,14 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
   const box = useRef<HTMLDivElement>(null);
   const live = useRef({ floors, look, playing });
   live.current = { floors, look, playing };
-  const shape = [spec.length, spec.width, spec.height, spec.tiers, spec.housing, spec.fans, spec.pad_area > 0, spec.inlet, fanMm, floors.length, only, spec.levels, spec.deck, spec.void_width, spec.deck_open].join("|");
+  const shape = [spec.length, spec.width, spec.height, spec.tiers, spec.housing, spec.fans, spec.pad_area > 0, spec.inlet, fanMm, floors.length, only, spec.levels, spec.deck, spec.void_width, spec.deck_open, spec.cage_form, spec.rows, spec.nests, spec.perch, spec.hens].join("|");
 
   useEffect(() => {
     const el = box.current;
     if (!el) return;
     let gl: THREE.WebGLRenderer;
     try { gl = new THREE.WebGLRenderer({ antialias: true, alpha: true }); } catch { onFail(); return; }
-    const { length: L, width: W, height: H } = spec, N = floors.length;
+    const { length: L, width: W, height: H } = spec, N = floors.length, one = spec.levels > 1;
     gl.setPixelRatio(Math.min(2, window.devicePixelRatio));
     el.appendChild(gl.domElement);
     const scene = new THREE.Scene(), world = new THREE.Group();
@@ -73,12 +76,13 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
     const slab = solid({ color: 0xb4beb8 }), roof = solid({ color: 0xcdd8d1, transparent: true, opacity: 0.13, depthWrite: false }), line = keep(new THREE.LineBasicMaterial({ color: 0x7c8f86 }));
     const frame = solid({ color: 0x52615a }), bladeOn = solid({ color: 0x25c486, emissive: 0x0f6b47 });
     const D = fanMm / 1000, ring = keep(new THREE.TorusGeometry(D * 0.46, D * 0.05, 8, 26)), blade = keep(new THREE.BoxGeometry(D * 0.84, D * 0.15, 0.03));
-    const spots = spotsOf(spec, fanMm), g = cageRows(spec), floorG = keep(new THREE.BoxGeometry(L, 0.18, W)), cage = spec.housing === "cage";
+    const spots = spotsOf(spec, fanMm), g = cageRows(spec), floorG = keep(new THREE.BoxGeometry(L, 0.18, W));
     const endM = solid({ color: 0x6d7f76, transparent: true, opacity: 0.5 }), padM = solid({ color: 0x2f8fd0, transparent: true, opacity: 0.8 }), flapM = solid({ color: 0x6d7f76 });
-    const zone = 30, tiers = g.tiers, storey = H / spec.levels, th = (g.bands[0][1] - g.bands[0][0]) / tiers, len = (g.x1 - g.x0) / zone, count = zone * g.at.length * tiers * spec.levels;
-    const cageG = keep(new THREE.BoxGeometry(len * 0.96, th * 0.76, g.wide)), m4 = new THREE.Matrix4();
+    const storey = H / spec.levels, wallM = solid({ color: 0xcfd6d1 }), small = window.innerWidth < 700;
+    // 구조물까지의 거리: 히트맵 안개를 그 앞에서 멈춘다
+    const deep = keep(new THREE.WebGLRenderTarget(4, 4, { depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) }));
 
-    const frontG = keep(new THREE.BoxGeometry(0.4, storey * 0.82, W * 0.96)), deckM = solid({ color: 0x55665e, transparent: true, opacity: spec.deck === "walk" ? 0.28 : 0.5, depthWrite: false });
+    const frontG = keep(new THREE.BoxGeometry(0.4, storey * 0.82, W * 0.96)), deckM = solid({ color: 0x5b7f9c, transparent: true, opacity: spec.deck === "walk" ? 0.4 : 0.6, depthWrite: false });
     const shutG = keep(new THREE.CircleGeometry(D * 0.44, 26)), shutM = solid({ color: 0x8d9b94 }), slatG = keep(new THREE.BoxGeometry(D * 0.8, D * 0.035, 0.04)), fogG = keep(new THREE.BoxGeometry(L, H, W)), sheetG = keep(new THREE.PlaneGeometry(1, 1)), lineM = keep(new LineMaterial({ vertexColors: true, linewidth: 2.2 }));
 
     const units = floors.map((_, f) => {
@@ -111,10 +115,14 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
         return { hub, shut };
       });
       if (!on) return null;
-      const cages = new THREE.InstancedMesh(cageG, solid({ color: 0x5f7169, transparent: true, opacity: 0.05, depthWrite: false }), count);
-      own.push(cages);
-      for (let i = 0, k = 0; i < zone; i++) for (const z of g.at) for (const [y0] of g.bands) for (let j = 0; j < tiers; j++, k++) { m4.makeTranslation(g.x0 + (i + 0.5) * len, y0 + th * (j + 0.45), z); cages.setMatrixAt(k, m4); }
-      grp.add(cages);
+      const body = parts(floors.length > 1 ? { ...spec, hens: [spec.floor_birds?.[f] ?? spec.birds] } : spec, keep, (small ? 2200 : 7000) / (only === null ? N : 1));
+      grp.add(body.group);
+      // 통로에서 볼 때만 보이는 벽과 천장
+      const walls = new THREE.Group();
+      for (const z of [-0.06, W + 0.06]) { const o = new THREE.Mesh(keep(new THREE.PlaneGeometry(L, H)), wallM); o.position.set(L / 2, H / 2, z); walls.add(o); }
+      { const o = new THREE.Mesh(keep(new THREE.PlaneGeometry(W, H)), wallM); o.position.set(L + 0.3, H / 2, W / 2); o.rotation.y = Math.PI / 2; walls.add(o); }
+      if (f < N - 1) { const o = new THREE.Mesh(floorG, wallM); o.position.set(L / 2, H + 0.1, W / 2); walls.add(o); }
+      grp.add(walls);
       const fronts = g.bands.map((_b, q) => { const o = new THREE.Mesh(frontG, endM); o.position.set(0, storey * (q + 0.47), W / 2); if (spec.inlet !== "side") grp.add(o); return o; });
       // 층 바닥: 복도 바닥(구멍 난 판) 또는 양옆 바닥
       for (let q = 1; q < spec.levels; q++) {
@@ -124,7 +132,7 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
       const flaps: THREE.Mesh[] = [];
       if (spec.inlet !== "end") { const n = Math.max(4, Math.round(L / 3)), fg = keep(new THREE.BoxGeometry(1.2, 0.4, 0.08)); for (let i = 0; i < n; i++) for (let q = 0; q < spec.levels; q++) for (const z of [0, W]) { const o = new THREE.Mesh(fg, flapM); o.position.set(((i + 0.5) * L) / n, storey * (q + 0.88), z); grp.add(o); flaps.push(o); } }
       const sheets = Array.from({ length: 8 }, () => { const s = new THREE.Mesh(sheetG, keep(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }))); s.userData.f = f; s.visible = false; grp.add(s); return s; });
-      const fogM = keep(new THREE.ShaderMaterial({ vertexShader: FOG_V, fragmentShader: FOG_F, side: THREE.BackSide, transparent: true, depthWrite: false, premultipliedAlpha: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: { map: { value: null }, lut: { value: null }, size: { value: new THREE.Vector3(L, H, W) }, eye: { value: new THREE.Vector3() }, dense: { value: 0.3 }, up: { value: false } } }));
+      const fogM = keep(new THREE.ShaderMaterial({ vertexShader: FOG_V, fragmentShader: FOG_F, side: THREE.BackSide, transparent: true, depthWrite: false, depthTest: false, premultipliedAlpha: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: { map: { value: null }, lut: { value: null }, size: { value: new THREE.Vector3(L, H, W) }, eye: { value: new THREE.Vector3() }, dense: { value: 0.3 }, up: { value: false }, deep: { value: deep.depthTexture }, res: { value: new THREE.Vector2(1, 1) }, fwd: { value: new THREE.Vector3() }, near: { value: 1 }, far: { value: 3000 }, stop: { value: false } } }));
       const fog = new THREE.Mesh(fogG, fogM);
       fog.position.set(L / 2, H / 2, W / 2);
       fog.visible = false;
@@ -135,7 +143,7 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
       const trail = new LineSegments2(lgeo, lineM);
       trail.frustumCulled = false; trail.renderOrder = 2;
       grp.add(trail);
-      return { f, hubs, cages, fronts, flaps, sheets, fog, fogM, pos, age, ends, col, lgeo, trail, seen: null as Floor | null, look: null as Look | null };
+      return { f, hubs, body, walls, fronts, flaps, sheets, fog, fogM, pos, age, ends, col, lgeo, trail, seen: null as Floor | null, look: null as Look | null };
     }).filter((x) => x !== null);
     type Unit = (typeof units)[number];
 
@@ -149,13 +157,20 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
     };
     for (const u of units) for (let i = 0; i < DOTS; i++) spawn(u, live.current.floors[u.f].field, live.current.floors[u.f].step.end, i);
 
-    let moved = false;
+    let moved = false, inside = false;
+    // 통로에서 보기: 가운데에 가까운 통로에 서서 팬 쪽을 본다
+    const lanes = spec.housing === "cage" ? g.at.map((z) => z + g.wide / 2 + g.aisle / 2).filter((z) => z < W - 0.3) : [(g.litter[0].z0 + g.litter[0].z1) / 2], lane = lanes.reduce((a, z) => (Math.abs(z - W / 2) < Math.abs(a - W / 2) ? z : a), lanes[0] ?? W / 2);
+    const stand = (walk: number) => {
+      const y = (one ? 0 : lift * (only ?? 0)) + (one ? storey * Math.min(only ?? 0, spec.levels - 1) : 0) + 1.6, x = 0.6 + walk * (L - 4) - L / 2, look = ctl.target.clone().sub(cam.position).normalize();
+      if (!inside) look.set(1, -0.03, 0).normalize();
+      cam.position.set(x, y, lane - W / 2); ctl.target.copy(cam.position).addScaledVector(look, 0.4); cam.lookAt(ctl.target);
+    };
     ctl.addEventListener("start", () => { moved = true; });
     const size = () => {
       const w = el.clientWidth, h = el.clientHeight;
       if (!w || !h) return;
       gl.setSize(w, h); lineM.resolution.set(w, h); cam.aspect = w / h; cam.updateProjectionMatrix();
-      if (moved) return;
+      if (moved || inside) return;
       const dir = new THREE.Vector3(1.25, N > 1 ? 0.5 : 0.62, 1).normalize(), v = new THREE.Vector3();
       for (let d = W; d < L * 4; d *= 1.03) {
         cam.position.copy(look0).addScaledVector(dir, d); cam.lookAt(look0); cam.updateMatrixWorld();
@@ -165,6 +180,16 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
       }
     };
     size();
+    let stood = "";
+    const place = (k: Look) => {
+      const key = `${k.inside}|${k.walk}`;
+      if (key === stood) return;
+      stood = key;
+      if (k.inside) { ctl.minDistance = 0.1; ctl.maxDistance = 1; ctl.enableZoom = false; ctl.maxPolarAngle = Math.PI - 0.3; ctl.rotateSpeed = -0.35; cam.fov = 68; cam.near = 0.1; cam.updateProjectionMatrix(); stand(k.walk); inside = true; }
+      else if (inside) { inside = moved = false; ctl.minDistance = W * 0.6; ctl.maxDistance = L * 3.2; ctl.enableZoom = true; ctl.maxPolarAngle = Math.PI / 2 - 0.02; ctl.rotateSpeed = 1; cam.fov = 42; cam.near = 1; ctl.target.copy(look0); size(); }
+      for (const u of units) u.walls.visible = k.inside;
+      roof.opacity = k.inside ? 0.95 : 0.13; roof.emissive.setHex(k.inside ? 0x5c6662 : 0);
+    };
     const ro = new ResizeObserver(size);
     ro.observe(el);
     const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
@@ -176,7 +201,8 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
     const paint = (u: Unit, F: Floor, k: Look) => {
       const fd = F.field, val = fd[k.metric], play = live.current.playing, some = fd.real || play; // 풀기 전에는 건물만 그린다
       const heat = some && (play || k.view === "heat"), fog = heat && (k.solid === "fog" || k.view === "flow");
-      u.cages.visible = !(heat && (k.solid === "block" || fog));
+      u.body.set(heat && k.solid === "block" ? "off" : k.body);
+      u.body.tone(heat ? (x, y, z) => rgb(k, val[at(fd, x, y, z)]) : null);
       u.fog.visible = fog; u.trail.visible = fd.real && (!heat || (fog && k.wind)); u.sheets.forEach((s) => { s.visible = false; });
       u.fronts.forEach((o) => { o.material = F.step.pad ? padM : endM; });
       u.flaps.forEach((o) => { o.rotation.x = F.step.end ? 0 : (o.position.z > 0 ? 1 : -1) * Math.min(1.1, 0.1 + F.step.opening / 70); });
@@ -221,6 +247,7 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
       });
     };
     const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const px = new THREE.Vector2(), ahead = new THREE.Vector3();
     let raf = 0, last = performance.now(), turn = 0;
     const draw = (now: number) => {
       raf = requestAnimationFrame(draw);
@@ -238,7 +265,6 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
           hub.visible = i < n; shut.visible = i >= n;
           if (i < n && !(i === n - 1 && part > 0 && Math.floor(now / 500) % 10 >= part * 10)) hub.rotation.z = turn + i;
         });
-        if (u.fog.visible) u.fogM.uniforms.eye.value.copy(u.fog.worldToLocal(cam.position.clone()));
         if (!u.trail.visible) continue;
         const { pos: p, ends: e, col: c } = u, fd = F.field, val = fd[k.metric], go = calm ? 0 : dt * FAST;
         for (let i = 0; i < DOTS; i++) {
@@ -252,7 +278,21 @@ export default function Barn3D({ playing, spec, floors, only, fanMm, look, onFai
         }
         for (const [name, from] of [["instanceStart", e], ["instanceColorStart", c]] as const) { const d = (u.lgeo.attributes[name] as THREE.InterleavedBufferAttribute).data; (d.array as Float32Array).set(from); d.needsUpdate = true; }
       }
+      place(k);
       ctl.update();
+      if (dark) {
+        const stop = k.body === "solid";
+        gl.getDrawingBufferSize(px);
+        if (stop) {
+          if (deep.width !== px.x || deep.height !== px.y) deep.setSize(px.x, px.y);
+          const show = units.map((u) => [u.fog.visible, u.trail.visible]);
+          for (const u of units) u.fog.visible = u.trail.visible = false;
+          gl.setRenderTarget(deep); gl.clear(); gl.render(scene, cam); gl.setRenderTarget(null);
+          units.forEach((u, i) => { [u.fog.visible, u.trail.visible] = show[i]; });
+        }
+        cam.getWorldDirection(ahead);
+        for (const u of units) { const q = u.fogM.uniforms; q.stop.value = stop; q.res.value.copy(px); q.fwd.value.copy(ahead); q.near.value = cam.near; q.far.value = cam.far; q.eye.value.copy(u.fog.worldToLocal(cam.position.clone())); }
+      }
       gl.render(scene, cam);
       const tag = chip.current;
       if (!tag) return;
