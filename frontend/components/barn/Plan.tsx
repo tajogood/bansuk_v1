@@ -7,7 +7,7 @@ import { useT } from "@/lib/i18n";
 import { cageRows, barnOf, r2, spotsOf, wallOf } from "../vent/barn.ts";
 import { KIND } from "./kinds";
 
-export default function Plan({ spec, items, sel, floor, fanMm, onSel, onMove }: { spec: VentSpec; items: BarnItem[]; sel: string | null; floor: number; fanMm: number; onSel: (id: string | null) => void; onMove: (id: string, p: Partial<BarnItem>) => void }) {
+export default function Plan({ spec, items, sel, fanMm, onSel, onMove }: { spec: VentSpec; items: BarnItem[]; sel: string | null; fanMm: number; onSel: (id: string | null) => void; onMove: (id: string, p: Partial<BarnItem>) => void }) {
   const t = useT(), svg = useRef<SVGSVGElement>(null), drag = useRef<{ id: string; dx: number; dz: number } | null>(null);
   const [zoom, setZoom] = useState(1);
   const { length: L, width: W } = spec, pad = 5, one = barnOf({ ...spec, floors: 1, items }), g = cageRows(one), spots = spotsOf(one, fanMm), hasFans = items.some((i) => i.kind === "fan");
@@ -25,7 +25,6 @@ export default function Plan({ spec, items, sel, floor, fanMm, onSel, onMove }: 
     e.preventDefault();
     const m = e.shiftKey ? 1 : 0.1; onMove(i.id, hold(i, i.x + d[0] * m, i.z + d[1] * m));
   };
-  const shown = items.filter((i) => i.q === floor || ["cage", "nest", "perch", "feed", "water", "fan", "silo"].includes(i.kind));
   const rank = (i: BarnItem) => (sel === i.id ? 9 : { struct: 0, line: 2, device: 4, etc: 1 }[KIND[i.kind].group]);
   const gaps = spec.housing === "cage" ? g.lanes : [];
   return (
@@ -42,7 +41,7 @@ export default function Plan({ spec, items, sel, floor, fanMm, onSel, onMove }: 
           {Array.from({ length: Math.floor(L / 10) + 1 }, (_, n) => <text key={n} x={n * 10} y={-1.2} className="bp-num" textAnchor="middle">{n * 10}</text>)}
           {gaps.map(([a, b], n) => <text key={n} x={1} y={(a + b) / 2 + 0.35} className={b - a < 0.9 ? "bp-gap is-bad" : "bp-gap"}>{(b - a).toFixed(1)}m</text>)}
           {!hasFans && spots.map((p, n) => <rect key={n} x={p.wall === "end" ? L : p.x - 0.6} y={p.wall === "end" ? p.z - 0.6 : p.wall === "left" ? -0.5 : W} width={p.wall === "end" ? 0.5 : 1.2} height={p.wall === "end" ? 1.2 : 0.5} className="bp-fan" />)}
-          {[...shown].sort((a, b) => rank(a) - rank(b)).map((i) => {
+          {[...items].sort((a, b) => rank(a) - rank(b)).map((i) => {
             const c = KIND[i.kind], round = i.kind === "sensor" || i.kind === "silo" || i.kind === "stir" || i.kind === "camera", R = i.kind === "silo" ? i.wid / 2 : i.kind === "sensor" ? 0.65 : 0.5;
             const a = i.kind === "fan" ? (wallOf(spec, i.x, i.z) === "end" ? 0.7 : i.wid) : Math.max(i.len, 0.3), b = i.kind === "fan" ? (wallOf(spec, i.x, i.z) === "end" ? i.wid : 0.7) : Math.max(i.wid, 0.3);
             const grab = (e: React.PointerEvent) => { e.stopPropagation(); onSel(i.id); svg.current!.focus({ preventScroll: true }); const [x, z] = flat(e); drag.current = { id: i.id, dx: x - i.x, dz: z - i.z }; svg.current!.setPointerCapture(e.pointerId); };

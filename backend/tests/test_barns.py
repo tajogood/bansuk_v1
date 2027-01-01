@@ -119,10 +119,12 @@ def test_readings_fill_only_empty_cells(client):
     assert len(client.get(url, headers=h).json()["rows"]) == 3
 
 
-def test_shared_storeys_run(client):
+def test_building_is_one_storey(client):
+    """여러 층으로 보내도 단층으로 저장되고 전체 수수는 그대로다."""
     h = _h(client)
-    sp = {**client.get(client.base, headers=h).json()["houses"][0]["start"], "housing": "cage", "tiers": 4, "floors": 3, "floor_kind": "walk", "height": 3}
+    sp = {**client.get(client.base, headers=h).json()["houses"][0]["start"], "housing": "cage", "tiers": 3, "floors": 3, "floor_kind": "walk", "height": 3, "birds": 1000}
     _put(client, h, spec=sp, items=[{"id": "s1", "kind": "sensor", "x": 10, "z": 8, "y": 1.5, "q": 2}])
-    client.post(f"{client.base}/{client.house}/readings", json={"rows": [{"sensor": "s1", "temp": 40}]}, headers=h)
+    got = client.get(client.base, headers=h).json()["houses"][0]["layout"]
+    assert (got["spec"]["floors"], got["spec"]["tiers"], got["spec"]["birds"], got["items"][0]["q"]) == (1, 3, 3000, 0)
     r = client.post(f"{client.base}/{client.house}/live", json={}, headers=h).json()
-    assert r["shared"] and len(r["floors"]) == 3 and "sensor_gap" in {a["code"] for a in r["alerts"]}
+    assert len(r["floors"]) == 1 and r["spec"]["floors"] == 1

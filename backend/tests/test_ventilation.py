@@ -284,7 +284,7 @@ def test_choose_api(client):
     lows = [f["auto"]["summary"]["min"] for f in s["floors"]]
     assert lows[0] < lows[1] < lows[2] and len(s["floors"][0]["mine"]["steps"][0]["bc"]) == 20
     d = client.post(client.base + "/designs", json={"name": "3층", "spec": {**o["example"], "floors": 3}, "control": CTRL, "quote": q}, headers=h).json()["designs"][0]
-    assert d["spec"]["floors"] == 3 and d["quote"]["mine"][0]["name"] == "국산 50인치"
+    assert (d["spec"]["floors"], d["spec"]["birds"]) == (1, o["example"]["birds"] * 3) and d["quote"]["mine"][0]["name"] == "국산 50인치"  # 건물은 단층으로 읽는다
 
 
 def test_storeys_warm_air_rises():

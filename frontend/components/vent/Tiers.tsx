@@ -31,13 +31,6 @@ export function TierSelect({ spec, on }: { spec: VentSpec; on: (n: number) => vo
   return <label>{t("케이지 층수")}<select value={spec.tiers} onChange={(e) => on(Number(e.target.value))}>{Array.from({ length: 14 }, (_, n) => <option key={n} value={n + 1}>{t("{n}층", { n: n + 1 })}</option>)}</select></label>;
 }
 
-/** 건물 층수를 케이지 층수로 잘못 넣은 것을 한 번에 바로잡는다 */
-export function FloorHint({ spec, on }: { spec: VentSpec; on: (tiers: number) => void }) {
-  const t = useT(), n = spec.floors;
-  if (n < 2) return null;
-  return <p className="vt-floorhint">{t("지금은 건물 자체가 {n}층입니다. 케이지가 {n}층으로 쌓인 계사라면 바꿔 주세요.", { n })} <button type="button" className="btn-ghost" onClick={() => on(n)}>{t("케이지 {n}층으로 바꾸기", { n })}</button></p>;
-}
-
 export function TierTable({ barn, field, storey, pick, onPick }: { barn: Barn; field: Field; storey: number; pick: TierPick; onPick: (v: TierPick) => void }) {
   const t = useT(), rows = useMemo(() => tierStats(field, barn, Math.min(storey, barn.levels - 1)), [field, barn, storey]);
   if (!rows.length) return null;

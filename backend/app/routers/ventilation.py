@@ -342,8 +342,17 @@ def check(farm_id: int, body: CheckIn, user: User = Depends(current_user), db: S
     return {**out, "hot_day": hot[1], "cold_day": cold[1]}
 
 
+def one_storey(spec: dict) -> dict:
+    """건물은 모두 단층이다. 예전에 여러 층으로 저장한 것은 전체 수수를 한 층에 담는다."""
+    n = spec.get("floors") or 1
+    if n == 1:
+        return {**spec, "floor_birds": None}
+    birds = sum(spec["floor_birds"]) if spec.get("floor_birds") else spec["birds"] * n
+    return {**spec, "floors": 1, "floor_birds": None, "birds": max(100, min(500_000, birds))}
+
+
 def _designs(db: Session, farm_id: int) -> list[dict]:
-    return [{"id": d.id, "name": d.name, "house_id": d.house_id, "spec": {"manure": "semiweekly", "floors": 1, "shaft_area": 2, "floor_birds": None, "floor_kind": "sealed", "deck_open": 40, "void_width": 3, "cage_form": "h", "rows": 0, "nests": "one", "perch": True, **d.spec}, "control": d.control, "quote": d.quote or None}
+    return [{"id": d.id, "name": d.name, "house_id": d.house_id, "spec": one_storey({"manure": "semiweekly", "floors": 1, "shaft_area": 2, "floor_birds": None, "floor_kind": "sealed", "deck_open": 40, "void_width": 3, "cage_form": "h", "rows": 0, "nests": "one", "perch": True, **d.spec}), "control": d.control, "quote": d.quote or None}
             for d in db.query(VentDesign).filter(VentDesign.farm_id == farm_id).order_by(VentDesign.id)]
 
 

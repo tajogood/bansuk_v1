@@ -6,7 +6,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import NeedLogin from "@/components/NeedLogin";
 import FanChoice from "@/components/vent/FanChoice";
-import { FloorHint, TierSelect, TierTable, tierKey, tierOf, tierOptions, tierPins, type TierPick } from "@/components/vent/Tiers";
+import { TierSelect, TierTable, tierKey, tierOf, tierOptions, tierPins, type TierPick } from "@/components/vent/Tiers";
 import Kinds from "@/components/vent/Kinds";
 import { PART, type Body } from "@/components/vent/color";
 import Tip from "@/components/vent/Tip";
@@ -181,13 +181,6 @@ export default function VentilationPage() {
   const fansText = (n: number) => (n > 0 && n < 1 ? t("1대 타이머 {p}%", { p: Math.round(n * 100) }) : n % 1 ? t("{n}대 + 1대 타이머 {p}%", { n: Math.floor(n), p: Math.round((n % 1) * 100) }) : t("{n}대", { n }));
   const span = (f: number, s: VentRun["steps"][number]) => { const r = play ? null : cfd.reports[one ? 0 : f], v = r && (one ? r.floors[f] : [r.lo, r.hi]); return v ? `${v[0].toFixed(1)}~${v[1].toFixed(1)}℃` : `${s.tmin.toFixed(0)}~${s.tmax.toFixed(0)}℃`; }; // CFD 가 있으면 그 값
   const meanOf = (f: number, s: VentRun["steps"][number]) => { const r = play ? null : cfd.reports[one ? 0 : f]; return r?.done ? r.floors[one ? f : 0][2] : s.mean; }; // 다 풀었으면 CFD 의 닭 자리 평균
-  // 층마다 수수: 하나라도 다르면 목록으로 두고, 모두 같으면 비운다
-  const hens = spec ? Array.from({ length: spec.floors }, (_, f) => spec.floor_birds?.[f] ?? spec.birds) : [];
-  const setHens = (f: number, v: number) => setSpec((s) => { if (!s) return s; const a = Array.from({ length: s.floors }, (_, n) => (n === f ? v : s.floor_birds?.[n] ?? s.birds)); return { ...s, floor_birds: a.every((x) => x === s.birds) ? null : a }; });
-  const nameOf = (f: number) => t("건물 {n}층", { n: f + 1 });
-  // 동 기록에서 가져온 수수는 동 전체이므로 층수를 바꾸면 층마다 나눠 담는다
-  // 여러 층은 칸이 많아 오래 걸리므로 성긴 칸부터
-  const setFloors = (n: number) => { if (n > 1) setSetup((x) => ({ ...x, level: 0 })); setSpec((s) => (s ? { ...s, floors: n, floor_birds: null, birds: pick === "new" ? s.birds : Math.max(100, Math.round((s.birds * s.floors) / n)) } : s)); setChk(null); setOnly(null); };
   const current = o?.designs.find((d) => `d${d.id}` === pick);
 
   const save = async (asNew: boolean) => {
@@ -285,7 +278,7 @@ export default function VentilationPage() {
           {pick !== "new" && !current && <p className="vt-note">{t("수수와 체중은 이 동의 기록에서 가져왔습니다. 계사 치수와 팬은 예시값이니 아래 '계사와 설비'에서 실제 값으로 바꿔 주세요.")}</p>}
           {pick === "new" && <p className="vt-note">{t("10만 수 계사를 가정한 예시값에서 시작합니다. 아래에서 바꿔 가며 설계해 보세요.")}</p>}
 
-          <section className="vt-inner"><h2>{t("계사 안 구조")}<Tip k="inner" /></h2><Kinds spec={spec} on={(s) => { setSpec(s); setChk(null); setOnly(null); setTier(null); }} /><p>{spec.housing === "cage" ? <><TierSelect spec={spec} on={(n) => { set("tiers", n); setTier(null); }} /><label>{t("케이지 줄 수")}<select value={spec.rows} onChange={(e) => set("rows", Number(e.target.value))}><option value={0}>{t("폭에 맞춰 자동")}</option>{Array.from({ length: 12 }, (_, n) => <option key={n + 1} value={n + 1}>{t("{n}줄", { n: n + 1 })}</option>)}</select></label>{cages && <span>{t("{n}줄, 통로 {a}m, 층 간격 {p}cm, 케이지 높이 {h}m", { n: cages.at.length, a: cages.aisle.toFixed(2), p: Math.round(cages.pitch * 100), h: cages.bands[0][1].toFixed(1) })}{cages.pitch < (cages.stair ? 0.42 : 0.55) && <b className="is-bad"> {t("처마가 낮아 케이지 층 간격이 실제보다 좁습니다. {n}층이면 처마 높이가 {h}m 이상이어야 합니다.", { n: spec.tiers, h: ((cages.stair ? 0.45 : 0.59) * spec.tiers + 0.35).toFixed(1) })}</b>}{cages.aisle < 0.8 && <b className="is-bad"> {t("통로가 좁습니다. 줄 수를 줄이거나 폭을 넓히세요.")}</b>}</span>}</> : <><label>{t("산란상")}<select value={spec.nests} onChange={(e) => set("nests", e.target.value as VentSpec["nests"])}><option value="none">{t("없음")}</option><option value="one">{t("한쪽 벽")}</option><option value="both">{t("양쪽 벽")}</option></select></label><label className="vt-boost"><input type="checkbox" checked={spec.perch} onChange={(e) => set("perch", e.target.checked)} />{t("횃대")}</label></>}</p><FloorHint spec={spec} on={(n) => { setSpec((s) => (s ? { ...s, housing: "cage", cage_form: s.housing === "cage" ? s.cage_form : "h", rows: 0, tiers: n, floors: 1, floor_birds: null, birds: pick === "new" ? s.birds : s.birds * s.floors } : s)); setChk(null); setOnly(null); setTier(null); }} /></section>
+          <section className="vt-inner"><h2>{t("계사 안 구조")}<Tip k="inner" /></h2><Kinds spec={spec} on={(s) => { setSpec(s); setChk(null); setOnly(null); setTier(null); }} /><p>{spec.housing === "cage" ? <><TierSelect spec={spec} on={(n) => { set("tiers", n); setTier(null); }} /><label>{t("케이지 줄 수")}<select value={spec.rows} onChange={(e) => set("rows", Number(e.target.value))}><option value={0}>{t("폭에 맞춰 자동")}</option>{Array.from({ length: 12 }, (_, n) => <option key={n + 1} value={n + 1}>{t("{n}줄", { n: n + 1 })}</option>)}</select></label>{cages && <span>{t("{n}줄, 통로 {a}m, 층 간격 {p}cm, 케이지 높이 {h}m", { n: cages.at.length, a: cages.aisle.toFixed(2), p: Math.round(cages.pitch * 100), h: cages.bands[0][1].toFixed(1) })}{cages.pitch < (cages.stair ? 0.42 : 0.55) && <b className="is-bad"> {t("처마가 낮아 케이지 층 간격이 실제보다 좁습니다. {n}층이면 처마 높이가 {h}m 이상이어야 합니다.", { n: spec.tiers, h: ((cages.stair ? 0.45 : 0.59) * spec.tiers + 0.35).toFixed(1) })}</b>}{cages.aisle < 0.8 && <b className="is-bad"> {t("통로가 좁습니다. 줄 수를 줄이거나 폭을 넓히세요.")}</b>}</span>}</> : <><label>{t("산란상")}<select value={spec.nests} onChange={(e) => set("nests", e.target.value as VentSpec["nests"])}><option value="none">{t("없음")}</option><option value="one">{t("한쪽 벽")}</option><option value="both">{t("양쪽 벽")}</option></select></label><label className="vt-boost"><input type="checkbox" checked={spec.perch} onChange={(e) => set("perch", e.target.checked)} />{t("횃대")}</label></>}</p></section>
 
           <div className="vt-main">
             <section className="vt-stage">
@@ -294,12 +287,6 @@ export default function VentilationPage() {
                 <button type="button" aria-pressed={who === "mine"} onClick={() => setWho("mine")}>{t("내 설정")}</button>
                 <button type="button" aria-pressed={who === "auto"} onClick={() => setWho("auto")}>{t("자동 조절")}</button>
               </div>
-              {spec.floors > 1 && !one && (
-                <div className="vt-toggle" role="group" aria-label={t("보는 건물 층")}>
-                  <button type="button" aria-pressed={only === null} onClick={() => setOnly(null)}>{t("모두")}</button>
-                  {Array.from({ length: spec.floors }, (_, f) => <button key={f} type="button" aria-pressed={only === f} onClick={() => setOnly(f)}>{nameOf(f)}</button>)}
-                </div>
-              )}
               {!flat && (
                 <div className="vt-toggle" role="group" aria-label={t("보기 방식")}>
                   <button type="button" aria-pressed={view === "flow"} onClick={() => setView("flow")}>{t("공기 흐름")}</button>
@@ -337,17 +324,13 @@ export default function VentilationPage() {
                   <div className="vt-legend"><div><i style={{ background: legendCss(metric, range) }} /><p>{[0, 0.25, 0.5, 0.75, 1].map((p) => { const [a, b] = range ?? FULL[metric]; return <span key={p}>{show(metric, a + (b - a) * p)}</span>; })}</p></div><span className="is-note">{range ? ((one || scene.length > 1) && only === null ? t("모든 층을 같은 눈금으로 칠했습니다") : t("지금 계사 안의 차이를 넓혀 칠한 색입니다")) : ""}</span></div>
                   {!flat && view === "heat" && solid === "fog" && (tier === null || spec.housing !== "cage") && <div className="vt-cut vt-fog"><Range label={t("진하기")} unit="%" min={0} max={100} v={Math.round(dense * 100)} on={(v) => setDense(v / 100)} /><label className="vt-boost"><input type="checkbox" checked={wind} onChange={(e) => setWind(e.target.checked)} />{t("바람도 함께")}</label></div>}
                   {!flat && view === "heat" && (solid === "block" || solid === "one") && (tier === null || spec.housing !== "cage") && <div className="vt-cut"><CutBar t={t} spec={barn ?? spec} plane={plane} pos={pos} onPlane={setPlane} onPos={setPos} /></div>}
-                  <Cfd t={t} reports={cfd.reports} failed={cfd.failed} play={play} setup={setup} onSetup={setSetup} nameOf={nameOf} />
+                  <Cfd t={t} reports={cfd.reports} failed={cfd.failed} play={play} setup={setup} onSetup={setSetup} />
                   <div className="vt-time">
                     <button type="button" className="btn-ghost" disabled={!play && !flat && !cfd.failed && !solved} title={!play && !flat && !cfd.failed && !solved ? t("공기 흐름 계산이 끝나면 누를 수 있습니다") : undefined} onClick={() => setPlay(!play)} aria-label={play ? t("멈춤") : t("시간 흘려 보기")}>{play ? "❚❚" : "▶"}</button>
                     <input type="range" min={0} max={total - 1} value={Math.min(i, total - 1)} onChange={(e) => { setPlay(false); setI(Number(e.target.value)); }} aria-label={t("시각")} />
                     <b>{when(step.at)}</b>
                   </div>
                   {cages && barn && scene[one ? 0 : cur]?.field.real && <TierTable barn={barn} field={scene[one ? 0 : cur].field} storey={one ? cur : 0} pick={tier} onPick={setTier} />}
-                  {now && now.length > 1 && (
-                    <table className="vt-floors"><thead><tr><th>{t("건물 층")}</th><th>{t("닭")}<Tip k="floorbirds" /></th><th>{t("평균 온도")}</th><th>{t("닭 자리 온도")}</th><th>{t("습도")}</th><th>CO₂</th><th>{one ? t("도는 팬 (건물 전체)") : t("도는 팬")}</th></tr></thead>
-                      <tbody>{now.map((x, f) => ({ x, f })).reverse().map(({ x, f }) => <tr key={f} className={f === cur ? "is-now" : undefined}><th scope="row"><button type="button" onClick={() => setOnly(f)}>{nameOf(f)}</button></th><td><label className="vt-hen"><input type="checkbox" checked={hens[f] > 0} onChange={(e) => setHens(f, e.target.checked ? spec.birds : 0)} />{hens[f] > 0 ? t("{n}수", { n: n0(hens[f]) }) : t("빈 층")}</label></td><td><b>{meanOf(f, x).toFixed(1)}℃</b></td><td>{span(f, x)}</td><td>{x.rh}%</td><td>{n0(x.co2)}ppm</td><td>{fansText(x.fans)}</td></tr>)}</tbody></table>
-                  )}
                   <dl className="vt-now">
                     <div><dt>{t("바깥")}</dt><dd>{step.out.toFixed(1)}℃<small>{step.out_rh}%</small></dd></div>
                     <div className="is-main"><dt>{t("계사 안 평균")}<Tip k="mean" /></dt><dd style={{ color: "var(--bs-ink)" }}><i style={{ background: tempCss(meanOf(cur, step)) }} />{meanOf(cur, step).toFixed(1)}℃<small>({step.lo.toFixed(0)}~{step.hi.toFixed(0)})</small></dd></div>
@@ -382,7 +365,6 @@ export default function VentilationPage() {
                   </p>
                 </>
               )}
-              {spec.floors > 1 && <p className="vt-other">{t("아래는 {n}의 결과입니다.", { n: nameOf(cur) })} {only === null && (all?.floors.some((f) => f.empty) ? t("닭이 있는 층 가운데 가장 추운 층을 골랐습니다.") : t("가장 추운 층을 골랐습니다."))}</p>}
               {res && <Verdict t={t} a={res.mine.summary} b={res.auto.summary} spec={spec} fansText={fansText} go={(at) => { setWho("mine"); setPlay(false); setI(Math.max(0, res.mine.steps.findIndex((s) => s.at === at))); }} />}
             </section>
           </div>
@@ -393,7 +375,7 @@ export default function VentilationPage() {
                 <h2>{t("잘라 보기")}<Tip k="heatmap" /> <small>{step && when(step.at)}</small></h2>
               </div>
               <CutBar t={t} spec={barn ?? spec} plane={plane} pos={pos} onPlane={setPlane} onPos={setPos} />
-              <div className="vs-list">{scene.map((x, f) => ({ x, f })).filter(({ x, f }) => (one || only === null || only === f) && (x.field.real || play || cfd.failed)).reverse().map(({ x, f }) => <Slice key={f} spec={barn!} field={x.field} plane={plane} pos={pos} metric={metric} range={range} label={scene.length > 1 ? nameOf(f) : plane === "cross" ? t("팬 쪽에서 본 단면") : plane === "long" ? t("옆에서 본 단면") : t("위에서 본 단면")} />)}</div>
+              <div className="vs-list">{scene.map((x, f) => ({ x, f })).filter(({ x, f }) => (one || only === null || only === f) && (x.field.real || play || cfd.failed)).reverse().map(({ x, f }) => <Slice key={f} spec={barn!} field={x.field} plane={plane} pos={pos} metric={metric} range={range} label={plane === "cross" ? t("팬 쪽에서 본 단면") : plane === "long" ? t("옆에서 본 단면") : t("위에서 본 단면")} />)}</div>
               <p className="vt-cap">{t("색은 위에서 고른 값, 화살표는 바람의 방향입니다.")} {spec.housing === "cage" ? (spec.cage_form === "h" ? t("네모는 케이지, 그 밑의 굵은 선은 공기가 못 지나는 분뇨벨트입니다.") : t("네모는 케이지입니다.")) : t("갈색은 산란상과 횃대, 빨간 것은 급이기입니다.")} {barn && barn.levels > 1 && plane !== "flat" && t("굵은 가로선은 층 바닥이고, 점선은 구멍 난 바닥입니다.")} {plane === "long" && t("보기 쉽게 높이를 늘려 그렸습니다.")} {plane !== "cross" && t("왼쪽이 앞 끝, 오른쪽이 팬 쪽입니다.")}</p>
             </section>
           )}
@@ -407,7 +389,6 @@ export default function VentilationPage() {
                 { name: t("자동 조절"), color: "#2a9d6f", values: res.auto.steps.map((s) => s.mean), lo: res.auto.steps.map((s) => s.lo), hi: res.auto.steps.map((s) => s.hi) },
               ]} />
               <p className="vt-cap">{t("선 둘레의 옅은 폭은 계산이 틀릴 수 있는 범위입니다.")} {t("초록 띠는 닭에게 알맞은 {a}~{b}℃ (농촌진흥청)", { a: o.comfort[0], b: o.comfort[1] })}. {res.weather_source === "hourly" ? t("시간별 예보로 계산했습니다.") : t("하루 최저·최고 기온으로 시간대 흐름을 그려 계산했습니다.")}</p>
-              {all && all.floors.length > 1 && <TimeChart label={t("층마다 평균 온도")} times={res.mine.steps.map((s) => s.at)} cursor={i} onCursor={(x) => { setPlay(false); setI(x); }} band={o.comfort} unit="℃" digits={1} height={200} lines={[{ name: t("바깥"), color: "#8a9a92", values: res.mine.steps.map((s) => s.out), dash: true }, ...all.floors.map((f, n) => ({ name: nameOf(n), color: ["#3a7bd5", "#2a9d6f", "#d9730d"][n], values: f[who].steps.map((s) => s.mean) }))]} />}
               <TimeChart label={t("도는 팬 대수")} times={res.mine.steps.map((s) => s.at)} cursor={i} onCursor={(x) => { setPlay(false); setI(x); }} unit={t("대")} height={150} digits={1} zero lines={[
                 { name: t("내 설정 팬"), color: "#d9730d", values: res.mine.steps.map((s) => s.fans), step: true },
                 { name: t("자동 조절 팬"), color: "#2a9d6f", values: res.auto.steps.map((s) => s.fans), step: true },
@@ -436,21 +417,16 @@ export default function VentilationPage() {
                 <button type="button" className="btn-primary" disabled={!!busy} onClick={() => save(false)}>{t("저장")}</button>
               </div>
             </div>
-            {spec.floors > 1 && <p className="vt-note">{t("아래 값은 모두 한 층 기준입니다. 건물 전체로는 {a}수, 팬 {b}대입니다.", { a: n0(hens.reduce((x, y) => x + y, 0)), b: spec.fans * spec.floors })}</p>}
             <div className="vt-form">
               <fieldset><legend>{t("계사")}</legend>
-                <label><i>{t("건물 층수")}<Tip k="floors" /></i><select value={spec.floors} onChange={(e) => setFloors(Number(e.target.value))}>{[1, 2, 3].map((n) => <option key={n} value={n}>{n === 1 ? t("단층 건물") : t("{n}층 건물", { n })}</option>)}</select></label>
-                {spec.floors > 1 && <label><i>{t("층 바닥 모양")}<Tip k="kind" /></i><select value={spec.housing === "floor" && spec.floor_kind === "walk" ? "sealed" : spec.floor_kind} onChange={(e) => set("floor_kind", e.target.value as VentSpec["floor_kind"])}>{spec.housing === "cage" && <option value="walk">{t("복도에만 바닥 (한 공간)")}</option>}<option value="side">{t("양옆 바닥, 가운데 뚫림 (한 공간)")}</option><option value="sealed">{t("층마다 막힌 바닥")}</option></select></label>}
-                {((one && spec.floor_kind === "walk") || !!cages?.walks.length) && <F tip="deck" s={spec} k="deck_open" l={t("복도 바닥의 구멍 비율")} u="%" step={5} on={set} />}
-                {spec.floors > 1 && spec.floor_kind === "side" && <F s={spec} k="void_width" l={t("가운데 뚫린 폭")} u="m" step={0.5} on={set} />}
-                {spec.floors > 1 && spec.floor_kind === "sealed" && <F tip="shaft" s={spec} k="shaft_area" l={t("층 사이 뚫린 넓이")} u="㎡" step={0.5} on={set} />}
+                {!!cages?.walks.length && <F tip="deck" s={spec} k="deck_open" l={t("복도 바닥의 구멍 비율")} u="%" step={5} on={set} />}
                 <F s={spec} k="length" l={t("길이")} u="m" on={set} /><F s={spec} k="width" l={t("폭")} u="m" on={set} /><F tip="height" s={spec} k="height" l={t("처마 높이")} u="m" step={0.1} on={set} />
                 <label><i>{t("단열·틈새")}<Tip k="tight" /></i><select value={spec.tightness} onChange={(e) => set("tightness", e.target.value as VentSpec["tightness"])}><option value="tight">{t("새 건물, 틈새 적음")}</option><option value="normal">{t("보통")}</option><option value="loose">{t("오래됨, 틈새 많음")}</option></select></label>
                 <F tip="u" s={spec} k="u_wall" l={t("벽 열관류율")} u="W/㎡K" step={0.05} on={set} /><F tip="u" s={spec} k="u_roof" l={t("지붕 열관류율")} u="W/㎡K" step={0.05} on={set} />
                 <F tip="free" s={spec} k="free_area" l={t("공기 지나는 단면")} u="%" on={set} />
               </fieldset>
               <fieldset><legend>{t("닭")}</legend>
-                <F s={spec} k="birds" l={spec.floors > 1 ? t("한 층을 채운 수수") : t("수수")} u={t("수")} step={1000} on={set} />{spec.floors > 1 && hens.map((h, f) => <label key={f}><i>{t("건물 {n}층 수수", { n: f + 1 })}{f === 0 && <Tip k="floorbirds" />}</i><span><input type="number" inputMode="numeric" min={0} max={500000} step={1000} value={h} onChange={(e) => setHens(f, Math.max(0, Math.min(500000, Math.round(Number(e.target.value) || 0))))} /><em>{t("수")}</em></span></label>)}<F s={spec} k="weight_kg" l={t("체중")} u="kg" step={0.05} on={set} /><F tip="egg" s={spec} k="egg_kg" l={t("수당 산란량")} u={t("kg/일")} step={0.005} on={set} />
+                <F s={spec} k="birds" l={t("수수")} u={t("수")} step={1000} on={set} /><F s={spec} k="weight_kg" l={t("체중")} u="kg" step={0.05} on={set} /><F tip="egg" s={spec} k="egg_kg" l={t("수당 산란량")} u={t("kg/일")} step={0.005} on={set} />
                 {spec.housing === "cage" && <label><i>{t("계분 치우기")}<Tip k="manure" /></i><select value={spec.manure} onChange={(e) => set("manure", e.target.value as VentSpec["manure"])}><option value="daily">{t("날마다")}</option><option value="semiweekly">{t("3~4일마다")}</option></select></label>}
                 <F tip="heat" s={spec} k="heat_adj" l={t("닭 발열 보정")} u="%" on={set} />
               </fieldset>
@@ -537,7 +513,6 @@ export default function VentilationPage() {
             </table></div>
             <p>{t("온도 차로 도는 공기의 표준문제(de Vahl Davis 1983)에서는 열전달이 1% 안으로 맞았습니다. 하지만 실제 계사에서 잰 바람과는 아직 견주지 못했습니다. 팬 날개, 닭 한 마리, 입기창 모서리처럼 칸보다 작은 것은 풀지 않습니다. 시공을 확정하는 보고서용 해석은 전문 업체의 검토를 받으세요.")}</p>
             <p><b>{t("보여 주지 못하는 것")}</b> {t("바람이 부는 방향, 긴 통로에서 생기는 압력 손실은 계산하지 않습니다.")}</p>
-            <p><b>{t("여러 층은 어떻게 보나요?")}</b> {t("'한 공간'은 건물 하나를 통째로 풀고, 층 바닥이 있는 자리에서 공기가 막히거나 구멍으로 새어 지나가게 합니다. 국내 2층 계사를 잰 연구(2026)의 건물도 5줄 8단 케이지를 층마다 4단씩 나눈 구조였고, 축산 시설기준은 케이지 3~5단마다 고정식 복도를 두게 합니다. '층마다 막힌 바닥'은 층을 따로 풀고 계단이나 벨트 구멍으로 오르는 공기와 바닥을 지나는 열로 잇습니다.")} {t("아래층에서 빠진 공기가 위층 입기창으로 다시 드는 것은 넣지 않습니다.")}</p>
             <p><b>{t("근거 자료 없이 가정한 값")}</b> {o.assume.map((a) => `${t(a.label)} ${a.value}${t(a.unit)}`).join(", ")}</p>
           </details>
         </>
@@ -576,7 +551,7 @@ function CutBar({ t, spec, plane, pos, onPlane, onPos }: { t: T; spec: VentSpec;
 }
 
 /** CFD 진행과 결과 한 줄 */
-function Cfd({ t, reports, failed, play, setup, onSetup, nameOf }: { t: T; reports: (Report | null)[]; failed: boolean; play: boolean; setup: Setup; onSetup: (v: Setup) => void; nameOf: (f: number) => string }) {
+function Cfd({ t, reports, failed, play, setup, onSetup }: { t: T; reports: (Report | null)[]; failed: boolean; play: boolean; setup: Setup; onSetup: (v: Setup) => void }) {
   const got = reports.filter((r) => r !== null), done = got.length === reports.length && got.every((r) => r.done), p = reports.reduce((a, r) => a + (r?.progress ?? 0), 0) / Math.max(1, reports.length);
   const left = Math.max(0, ...got.map((r) => r.left)), wait = left < 90 ? t("{n}초", { n: Math.ceil(left / 5) * 5 }) : t("{n}분", { n: Math.round(left / 60) });
   return (
@@ -584,7 +559,7 @@ function Cfd({ t, reports, failed, play, setup, onSetup, nameOf }: { t: T; repor
       <p role="status">
         <b>{t("CFD")}</b><Tip k="cfd" />{" "}
         {failed ? t("이 기기에서는 CFD 를 돌리지 못해 72칸 빠른 계산으로 보여 줍니다.") : play ? t("재생하는 동안에는 72칸 빠른 계산으로 보여 줍니다. 멈추면 그 시각을 CFD 로 풉니다.") : done
-          ? <>{t("{n}칸 계산 끝.", { n: n0(got.reduce((a, r) => a + r.cells, 0)) })} {t("닭 자리 온도")} {got.map((r, f) => `${got.length > 1 ? `${nameOf(f)} ` : ""}${r.lo.toFixed(1)}~${r.hi.toFixed(1)}℃`).join(", ")}. {t("들고 난 열의 차이 {p}%", { p: (Math.max(...got.map((r) => r.gap)) * 100).toFixed(1) })}</>
+          ? <>{t("{n}칸 계산 끝.", { n: n0(got.reduce((a, r) => a + r.cells, 0)) })} {t("닭 자리 온도")} {got.map((r, f) => `${r.lo.toFixed(1)}~${r.hi.toFixed(1)}℃`).join(", ")}. {t("들고 난 열의 차이 {p}%", { p: (Math.max(...got.map((r) => r.gap)) * 100).toFixed(1) })}</>
           : <>{t("공기 흐름을 푸는 중 {p}%. 다 되기 전에도 그림은 계속 정확해집니다.", { p: Math.round(p * 100) })} {got.length > 0 && t("남은 시간 약 {s}", { s: wait })}</>}
       </p>
       {!failed && !play && !done && <progress max={1} value={p} />}
@@ -662,8 +637,8 @@ function Check({ t, c, spec, pick }: { t: T; c: VentCheck; spec: VentSpec; pick:
 
 function Compare({ t, rows, fans }: { t: T; rows: { d: VentDesign; r: VentCheckRow }[]; fans: VentOptions["fans"] }) {
   const line: [string, (x: { d: VentDesign; r: VentCheckRow }) => string][] = [
-    [t("크기"), ({ d }) => `${d.spec.length}×${d.spec.width}×${d.spec.height}m`], [t("건물 층수"), ({ d }) => (d.spec.floors === 1 ? t("단층 건물") : t("{n}층 건물", { n: d.spec.floors }))], [t("케이지 층수"), ({ d }) => (d.spec.housing === "cage" ? t("{n}층", { n: d.spec.tiers }) : t("평사"))], [t("전체 수수"), ({ d }) => n0(Array.from({ length: d.spec.floors }, (_, f) => d.spec.floor_birds?.[f] ?? d.spec.birds).reduce((a, b) => a + b, 0))],
-    [t("팬"), ({ d }) => `${fans.find((f) => f.id === d.spec.fan_id)?.name ?? t("직접 입력")} ${d.spec.fans * d.spec.floors}`], [t("쿨링패드"), ({ d }) => (d.spec.pad_area ? `${d.spec.pad_area}㎡` : t("없음"))],
+    [t("크기"), ({ d }) => `${d.spec.length}×${d.spec.width}×${d.spec.height}m`], [t("케이지 층수"), ({ d }) => (d.spec.housing === "cage" ? t("{n}층", { n: d.spec.tiers }) : t("평사"))], [t("전체 수수"), ({ d }) => n0(d.spec.birds)],
+    [t("팬"), ({ d }) => `${fans.find((f) => f.id === d.spec.fan_id)?.name ?? t("직접 입력")} ${d.spec.fans}`], [t("쿨링패드"), ({ d }) => (d.spec.pad_area ? `${d.spec.pad_area}㎡` : t("없음"))],
     [t("더운 날 최고"), ({ r }) => `${r.hot_max}℃`], [t("30℃ 넘는 시간"), ({ r }) => t("{h}시간", { h: r.hot_h })], [t("추운 날 최저"), ({ r }) => `${r.cold_min}℃`], [t("수당 풍량"), ({ r }) => `${r.q_bird}㎥/h`], [t("1년 팬 전력"), ({ r }) => (r.kwh_year == null ? "–" : `${n0(r.kwh_year)}kWh`)],
   ];
   return (

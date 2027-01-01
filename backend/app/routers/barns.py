@@ -18,7 +18,7 @@ from ..services import daily as daily_svc
 from ..services import stats, ventilation, weather, weather_engine
 from ..services.flocks import age_label
 from ..services.vaccines import local_now, local_today
-from .ventilation import EXAMPLE, Control, Spec, _days, _live_hours, _row, _spec, known_of
+from .ventilation import EXAMPLE, Control, Spec, _days, _live_hours, _row, _spec, known_of, one_storey
 
 router = APIRouter(prefix="/api/farms/{farm_id}/barns", tags=["barns"])
 _runs: dict[str, tuple[float, dict]] = {}  # 같은 계사를 여럿이 볼 때 다시 풀지 않게
@@ -91,7 +91,7 @@ def _house(db: Session, farm_id: int, house_id: int) -> House:
 
 
 def _layout(b: BarnLayout | None) -> dict | None:
-    return b and {"spec": Spec(**b.spec).model_dump(), "control": b.control, "items": b.items or [], "options": Options(**(b.options or {})).model_dump(), "updated_at": b.updated_at.isoformat() if b.updated_at else None}
+    return b and {"spec": one_storey(Spec(**b.spec).model_dump()), "control": b.control, "items": [{**i, "q": 0} for i in b.items or []], "options": Options(**(b.options or {})).model_dump(), "updated_at": b.updated_at.isoformat() if b.updated_at else None}
 
 
 def _start(h: House, known: dict) -> dict:
@@ -152,7 +152,7 @@ def barns(farm_id: int, user: User = Depends(current_user), db: Session = Depend
     saved = {b.house_id: b for b in db.query(BarnLayout).filter(BarnLayout.farm_id == farm_id)}
     designs: dict[int, list] = {}
     for d in db.query(VentDesign).filter(VentDesign.farm_id == farm_id, VentDesign.house_id.isnot(None)).order_by(VentDesign.id):
-        designs.setdefault(d.house_id, []).append({"id": d.id, "name": d.name, "spec": Spec(**d.spec).model_dump(), "control": d.control})
+        designs.setdefault(d.house_id, []).append({"id": d.id, "name": d.name, "spec": one_storey(Spec(**d.spec).model_dump()), "control": d.control})
     read = _latest(db, farm_id)
     edit, mine = _can(db, user)
     houses = []
@@ -175,7 +175,7 @@ def save(farm_id: int, house_id: int, body: LayoutIn, user: User = Depends(curre
     if not b:
         b = BarnLayout(farm_id=farm_id, house_id=house_id)
         db.add(b)
-    b.spec, b.control, b.items = _spec(body.spec), body.control.model_dump() if body.control else None, [i.model_dump() for i in body.items]
+    b.spec, b.control, b.items = one_storey(_spec(body.spec)), body.control.model_dump() if body.control else None, [i.model_dump() for i in body.items]
     b.options, b.updated_by = body.options.model_dump(), user.id
     audit(db, user.id, "barn_layout_saved", target_farm_id=farm_id, detail={"house": h.name, "items": len(b.items)})
     db.commit()
@@ -365,7 +365,7 @@ def live(farm_id: int, house_id: int, body: LiveIn, user: User = Depends(current
     require_farm(db, user, farm_id)
     farm, h = db.get(Farm, farm_id), _house(db, farm_id, house_id)
     b = db.query(BarnLayout).filter(BarnLayout.house_id == house_id).one_or_none()
-    layout = {**body.layout.model_dump(), "spec": _spec(body.layout.spec)} if body.layout else _layout(b)
+    layout = {**body.layout.model_dump(), "spec": one_storey(_spec(body.layout.spec))} if body.layout else _layout(b)
     if not layout:
         raise HTTPException(409, "아직 만들지 않은 계사입니다")
     it = next((x for x in stats.current_houses(db, farm, local_today()) if x["house"].id == h.id), None)

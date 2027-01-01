@@ -11,7 +11,7 @@ export const kindOf = (s: VentSpec): Kind => (s.housing === "floor" ? "floor" : 
 export const switchTo = (s: VentSpec, k: Kind): VentSpec => {
   if (k === kindOf(s)) return s;
   if (k === "floor") return { ...s, housing: "floor", floor_kind: s.floor_kind === "walk" ? "sealed" : s.floor_kind };
-  return { ...s, housing: "cage", cage_form: k, rows: 0, tiers: k === "a" ? 3 : 4, floor_kind: s.housing === "floor" && s.floor_kind === "sealed" ? "walk" : s.floor_kind };
+  return { ...s, housing: "cage", cage_form: k, rows: 0, tiers: s.housing === "cage" ? s.tiers : 3, floor_kind: s.housing === "floor" && s.floor_kind === "sealed" ? "walk" : s.floor_kind };
 };
 
 function Sketch({ kind }: { kind: Kind }) {
