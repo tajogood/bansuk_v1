@@ -810,7 +810,7 @@ export const HELP: HelpTopic[] = [
         title: l("보는 법", "Reading it"),
         steps: [
           l("팬, 케이지, 센서에 마우스를 올리면 그 자리의 값이 나옵니다. 아래 시간 줄을 끌면 어제부터 앞으로 이틀까지 볼 수 있습니다.", "Point at a fan, cage or sensor for its values. Drag the timeline to see from yesterday to two days ahead."),
-          l("'센서 값 넣기'로 잰 값을 넣으면 계산과 나란히 비교합니다.", "Use Enter sensor values to compare measurements with the calculation."),
+          l("'센서 값 넣기'로 잰 값을 넣으면 센서 자리에 맞춰 계사 전체를 다시 계산합니다. 센서가 앞, 가운데, 뒤로 나뉘어 있을수록 나머지 자리도 잘 맞습니다.", "Use Enter sensor values and the whole house is recalculated to match them. Sensors spread over the front, middle and rear give better estimates elsewhere."),
         ],
       },
       {

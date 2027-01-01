@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models import DailyRecord, Farm, Flock, FlockLocation, House, UserFarm, WeatherDay  # noqa: E402
+from app.models import SensorReading, DailyRecord, Farm, Flock, FlockLocation, House, UserFarm, WeatherDay  # noqa: E402
 from app.routers import barns  # noqa: E402
 from app.services import weather  # noqa: E402
 from app.services.vaccines import local_now, local_today  # noqa: E402
@@ -113,7 +113,7 @@ def test_readings_fill_only_empty_cells(client):
     assert r["filled"] == []  # 이미 있는 값은 그대로
     assert len(client.get(url, headers=h).json()["rows"]) == 3
     codes = {a["code"]: a for a in client.post(f"{client.base}/{client.house}/live", json={}, headers=h).json()["alerts"]}
-    assert codes["sensor_hot"]["sensor"] in ("s1", "s2") and "sensor_gap" in codes
+    assert codes["sensor_hot"]["sensor"] in ("s1", "s2") and "sensor_gap" not in codes  # 잰 값은 계산에 반영한다
     # 배치를 지워도 센서 값은 남는다
     assert client.delete(f"{client.base}/{client.house}", headers=h).status_code == 200
     assert len(client.get(url, headers=h).json()["rows"]) == 3
@@ -128,3 +128,25 @@ def test_building_is_one_storey(client):
     assert (got["spec"]["floors"], got["spec"]["tiers"], got["spec"]["birds"], got["items"][0]["q"]) == (1, 3, 3000, 0)
     r = client.post(f"{client.base}/{client.house}/live", json={}, headers=h).json()
     assert len(r["floors"]) == 1 and r["spec"]["floors"] == 1
+
+
+def test_live_follows_sensor(client):
+    """잰 값이 있으면 계산이 그 값을 따라가고, 지우거나 자리가 없으면 그대로다. 찬 공기 경고도 그대로 나온다."""
+    h = _h(client)
+    sp = client.get(client.base, headers=h).json()["houses"][0]["start"]
+    _put(client, h, spec=sp, items=[{"id": "s9", "kind": "sensor", "x": 37, "z": 8, "y": 1.4, "q": 0}])
+    db = SessionLocal()
+    db.query(SensorReading).delete()
+    db.commit()
+    live = lambda: client.post(f"{client.base}/{client.house}/live", json={}, headers=h)  # noqa: E731
+    a = live().json()
+    assert a["fit"] is None or a["fit"]["daily"]
+    was = a["floors"][0]["run"]["steps"][a["now"]]["mean"]
+    client.post(f"{client.base}/{client.house}/readings", json={"rows": [{"sensor": "s9", "temp": was + 5, "rh": 70}]}, headers=h)
+    b = live()
+    assert b.status_code == 200
+    b = b.json()
+    one = b["fit"]["sensors"][0]
+    assert abs(one["after"] - (was + 5)) < 1 and b["floors"][0]["run"]["steps"][b["now"]]["mean"] > was + 2
+    assert len(one["t"]) == len(b["floors"][0]["run"]["steps"])
+    db.close()

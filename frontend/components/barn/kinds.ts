@@ -16,7 +16,7 @@ export const KIND: Record<BarnKind, KindInfo> = {
   fan: { name: k("환기팬"), group: "device", len: 0.3, wid: 1.4, hei: 1.4, y: 0.6, color: "#25a878", air: true, note: k("가까운 벽에 붙습니다. 하나라도 놓으면 놓은 자리와 대수로 계산합니다") },
   stir: { name: k("순환팬"), group: "device", len: 0.3, wid: 0.8, hei: 0.8, y: 2, color: "#3b82c4", air: false, note: k("그림에만 나옵니다") },
   heater: { name: k("열풍기"), group: "device", len: 1.2, wid: 0.7, hei: 0.7, y: 1.2, color: "#e8873a", air: false, note: k("그림에만 나옵니다") },
-  sensor: { name: k("센서"), group: "device", len: 0.2, wid: 0.2, hei: 0.3, y: 1.4, color: "#17a673", air: false, note: k("잰 값을 넣고, 그 자리의 계산값과 비교합니다") },
+  sensor: { name: k("센서"), group: "device", len: 0.2, wid: 0.2, hei: 0.3, y: 1.4, color: "#17a673", air: false, note: k("잰 값을 넣으면 계사 전체를 그 값에 맞춰 계산합니다") },
   panel: { name: k("환기 조절기"), group: "device", len: 0.7, wid: 0.2, hei: 0.9, y: 1.1, color: "#5b7f9c", air: false, note: k("그림에만 나옵니다") },
   camera: { name: k("카메라"), group: "device", len: 0.3, wid: 0.2, hei: 0.2, y: 2.4, color: "#455a64", air: false, note: k("그림에만 나옵니다") },
   door: { name: k("출입문"), group: "etc", len: 0.1, wid: 1.2, hei: 2, y: 0, color: "#4d7fb0", air: false, note: k("그림에만 나옵니다") },

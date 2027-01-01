@@ -1,6 +1,7 @@
 """3D 계사 대시보드: 계사마다 크기·환기·안쪽 배치·센서를 저장하고, 지금 날씨로 환기 계산을 돌려 경고를 낸다."""
 from __future__ import annotations
 
+import copy
 import datetime as dt
 import json
 import time
@@ -15,13 +16,14 @@ from ..db import get_db
 from ..models import BarnLayout, DailyRecord, Farm, House, SensorReading, User, VentDesign
 from ..security import BANSUK_ROLES, current_user, require_farm, require_house_write, require_manage, worker_houses
 from ..services import daily as daily_svc
-from ..services import stats, ventilation, weather, weather_engine
+from ..services import assimilate, stats, ventilation, weather, weather_engine
 from ..services.flocks import age_label
 from ..services.vaccines import local_now, local_today
 from .ventilation import EXAMPLE, Control, Spec, _days, _live_hours, _row, _spec, known_of, one_storey
 
 router = APIRouter(prefix="/api/farms/{farm_id}/barns", tags=["barns"])
 _runs: dict[str, tuple[float, dict]] = {}  # 같은 계사를 여럿이 볼 때 다시 풀지 않게
+_fits: dict[str, dict | None] = {}  # 잰 값에 맞춘 조건
 RUN_S = 600
 AHEAD_H = 48  # 경고를 찾는 앞 시간
 FRESH_H = 24  # 이보다 오래된 센서 값은 지금 값으로 보지 않는다
@@ -308,7 +310,7 @@ def _step_of(steps: list[dict], at: str) -> int:
     return max(0, min(len(steps) - 1, round((t - a) / (b - a))))
 
 
-def _alerts(sp: dict, h: House, layout: dict, floors: list[dict], shared: bool, now: int, record: dict | None, read: dict[str, dict]) -> list[dict]:
+def _alerts(sp: dict, h: House, layout: dict, floors: list[dict], shared: bool, now: int, record: dict | None, read: dict[str, dict], fit: dict | None = None) -> list[dict]:
     """경고. 문장은 화면에서 code 와 값으로 만든다. 기준은 닭의 쾌적 범위(농촌진흥청)와 농장이 정한 상한."""
     out: list[dict] = []
     add = lambda level, code, **v: out.append({"level": level, "code": code, **v})  # noqa: E731
@@ -325,7 +327,7 @@ def _alerts(sp: dict, h: House, layout: dict, floors: list[dict], shared: bool, 
             hit = [s for s in ahead if cond(s)]  # noqa: B023
             if len(hit) >= 2:  # 15분 한 번만 넘은 것은 알리지 않는다
                 w = pick(hit, key=lambda s: s[key])
-                add(level(w[key]) if callable(level) else level, code, at=hit[0]["at"], peak_at=w["at"], value=w[key], hours=round(len(hit) / 4, 1), now=cond(ahead[0]), **tag, **v)  # noqa: B023
+                add(level(w[key]) if callable(level) else level, code, at=hit[0]["at"], peak_at=w["at"], value=w[key], hours=round(len(hit) / 4, 1), now=bool(cond(ahead[0])), **tag, **v)  # noqa: B023
 
         if laying:
             first(lambda s: s["mean"] < lo, "mean", min, lambda v: "danger" if v < lo - 6 else "warn", "cold", limit=lo)
@@ -352,8 +354,8 @@ def _alerts(sp: dict, h: House, layout: dict, floors: list[dict], shared: bool, 
                 s = steps[_step_of(steps, r["at"])]
                 y = i["y"] + (i["q"] * sp["height"] if shared else 0)
                 calc = s["cells"][cell_at(s, sp, i["x"], y, i["z"])]
-                # 계산이 스스로 말하는 불확실한 폭과 자리별 차이를 모두 벗어났을 때만
-                if not s["tmin"] - (s["mean"] - s["lo"]) <= r["temp"] <= s["tmax"] + (s["hi"] - s["mean"]):
+                # 잰 값은 계산에 반영하므로, 다른 센서들과 너무 달라 뺀 것만 알린다
+                if fit and sid in fit["excluded"]:
                     add("info", "sensor_gap", sensor=sid, value=r["temp"], calc=round(calc, 1), at=r["at"])
         if r["co2"] is not None and r["co2"] > sp["co2_max"]:
             add("warn", "sensor_co2", sensor=sid, value=r["co2"], at=r["at"], limit=sp["co2_max"])
@@ -379,18 +381,38 @@ def live(farm_id: int, house_id: int, body: LiveIn, user: User = Depends(current
         if v:
             aim = sp["target"] = max(10.0, min(34.0, sum(v) / len(v)))
     wx, source = _wx(db, farm)
-    key = json.dumps([house_id, sp, layout["control"], wx[0]["at"], len(wx), wx[24]["t"], source], sort_keys=True)
+    where = {i["id"]: {k: i[k] for k in "xyz"} for i in layout["items"] if i["kind"] == "sensor"}
+    used = [_reading(r) for r in db.query(SensorReading).filter(SensorReading.house_id == house_id, SensorReading.at >= dt.datetime.fromisoformat(wx[0]["at"]), SensorReading.at <= local_now()).order_by(SensorReading.at).limit(20000)]
+    used = [r for r in used if r["sensor"] in where]
+    daily = None  # 어제 적은 온도도 잰 값이면 쓴다. 센서로 잰 날은 센서가 먼저
+    if record and not used and opt["means"] in ("mean", "sensor") and record["date"] == wx[0]["at"][:10] and (opt["means"] == "mean" or opt["sensor"] in where):
+        daily = {"lo": record["temp_min"], "hi": record["temp_max"], "date": record["date"], "at": opt["sensor"] if opt["means"] == "sensor" else None}
+        daily = daily if daily["lo"] is not None or daily["hi"] is not None else None
+    key = json.dumps([house_id, where, [(r["sensor"], r["at"], r["temp"], r["rh"], r["co2"]) for r in used], daily, sp, layout["control"], wx[0]["at"], len(wx), wx[24]["t"], source], sort_keys=True)
     hit = _runs.get(key)
     if not hit or time.time() - hit[0] > RUN_S:
         if len(_runs) > 40:
             _runs.clear()
-        got = ventilation.building(sp, wx, layout["control"])
-        _runs[key] = hit = (time.time(), {"floors": [{"run": {"steps": x["steps"], "summary": x["summary"]}, "empty": bool(x["empty"])} for x in got]})
+        fit = None
+        if it and (used or daily):  # 잰 값이 있으면 그 값에 맞는 조건을 찾아 다시 푼다
+            # 조건 찾기는 몇 초 걸리므로 잰 값이나 계사가 바뀔 때만 다시 한다
+            same = json.dumps([house_id, where, [(r["sensor"], r["at"], r["temp"], r["rh"], r["co2"]) for r in used], daily, sp, layout["control"], wx[0]["at"], len(wx)], sort_keys=True)
+            if same not in _fits:
+                if len(_fits) > 40:
+                    _fits.clear()
+                _fits[same] = assimilate.fit(sp, wx, layout["control"], where, used, daily)
+            fit = copy.deepcopy(_fits[same])
+        got = ventilation.building(fit["spec"] if fit else sp, wx, layout["control"])
+        if fit:
+            assimilate.correct(sp, got[0]["steps"], fit)
+            got[0]["summary"].update(ventilation.summary(got[0]["steps"]))
+            fit = {**assimilate.public(fit, got[0]["steps"]), "daily": daily}
+        _runs[key] = hit = (time.time(), {"fit": fit, "floors": [{"run": {"steps": x["steps"], "summary": x["summary"]}, "empty": bool(x["empty"])} for x in got]})
     floors, shared = hit[1]["floors"], ventilation.shared(sp)
     steps = floors[0]["run"]["steps"]
     now = _step_of(steps, local_now().isoformat(timespec="minutes"))
     read = _latest(db, farm_id, house_id).get(house_id, {})
-    alerts = _alerts(sp, h, layout, floors, shared, now, record, read) if it else []
+    alerts = _alerts(sp, h, layout, floors, shared, now, record, read, hit[1]["fit"]) if it else []
     compare = None
     if record and it and opt["means"] != "set" and record["date"] >= steps[0]["at"][:10] and (record["temp_min"] is not None or record["temp_max"] is not None):
         day = [s for s in steps[:now + 1] if s["at"][:10] == record["date"]]
@@ -403,7 +425,7 @@ def live(farm_id: int, house_id: int, body: LiveIn, user: User = Depends(current
             v = [pick(s) for s in day]
             compare = {"min": round(min(v), 1), "max": round(max(v), 1), "hours": round(len(day) / 4)}
     wx_warn = [{"title": w["rule"]["title"], "level": w["level"], "phase": w["phase"], "start": w["start"], "end": w["end"], "guidance": (w["rule"].get("guidance") or [])[:2]} for w in _outlook(db, farm) if w["phase"] != "after"]
-    return {"spec": sp, "floors": floors, "shared": shared, "now": now, "has_flock": bool(it), "weather": wx, "weather_source": source, "alerts": alerts, "weather_warnings": wx_warn, "record": record, "compare": compare, "aim": aim, "readings": read}
+    return {"spec": sp, "floors": floors, "shared": shared, "now": now, "has_flock": bool(it), "weather": wx, "weather_source": source, "alerts": alerts, "weather_warnings": wx_warn, "record": record, "compare": compare, "aim": aim, "readings": read, "fit": hit[1]["fit"]}
 
 
 def _outlook(db: Session, farm: Farm) -> list[dict]:

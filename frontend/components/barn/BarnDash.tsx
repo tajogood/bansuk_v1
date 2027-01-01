@@ -8,6 +8,7 @@ import Barn3D, { type Hover, type Look, type Pin, type Sky } from "../vent/Barn3
 import { barnOf, quickField, spotsOf, type Field } from "../vent/barn.ts";
 import { FULL, legendCss, show, spanOf, tempCss, type Metric } from "../vent/color";
 import { TierTable, tierKey, tierOf, tierOptions, tierPins, type TierPick } from "../vent/Tiers";
+import { nudge } from "../vent/nudge";
 import { useCfd } from "../vent/useCfd";
 import BarnEditor from "./BarnEditor";
 import { KIND } from "./kinds";
@@ -80,7 +81,8 @@ export default function BarnDash({ token, farmId }: { token: string; farmId: num
   const cfd = useCfd(spec, play || flat || !live?.has_flock ? null : cases, fanMm, setup);
   const key = cfd.reports.map((r) => (r ? r.progress : -1)).join(), solved = cfd.reports.length > 0 && cfd.reports.every((r) => r?.done);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const scene = useMemo(() => cases?.map((s, f) => ({ step: s, field: (!play && cfd.reports[f]?.field) || quickField(s) })) ?? [], [cases, key, play]);
+  const scene = useMemo(() => cases?.map((s, f) => { const F = (!play && cfd.reports[f]?.field) || null; return { step: s, ...(F && barn ? nudge(F, barn, live?.fit, i) : { field: F ?? quickField(s), shift: 0 }) }; }) ?? [], [cases, key, play, barn, live, i]);
+  const fitted = !!live?.fit && (Object.keys(live.fit.params).length > 0 || live.fit.sensors.length > 0);
   const range = useMemo(() => (scene.length ? spanOf(scene.filter((_, f) => only === null || shared || f === only).map((x) => x.field), metric) : null), [scene, metric, only, shared]);
   const look = useMemo<Look>(() => ({ view, metric, plane: "cross", pos: 0.5, solid: "fog", dense: 0.42, wind: true, range, body, inside, walk, tier }), [view, metric, range, body, inside, walk, tier]);
   const step = steps?.[only ?? 0] ?? null, when = step?.at ?? "";
@@ -123,7 +125,8 @@ export default function BarnDash({ token, farmId }: { token: string; farmId: num
   const saved = async () => { setEdit(null); setEntry(false); const d = await barnApi.list(token, farmId).catch(() => null); if (d) { setLives((m) => { const n = { ...m }; delete n[house.id]; return n; }); setData(d); } };
   const layout = house.layout, alerts = live?.alerts ?? [], hours = live ? Math.round((i - nowI) / 4) : 0, waiting = !!layout && !live;
   const progress = cfd.reports.length ? Math.round((cfd.reports.reduce((a, r) => a + (r?.progress ?? 0), 0) / cfd.reports.length) * 100) : 0;
-  const mean = step && solved && !play ? cfd.reports[shared ? 0 : only ?? 0]!.floors[shared ? only ?? 0 : 0]?.[2] ?? step.mean : step?.mean;
+  const raw = step && solved && !play ? cfd.reports[shared ? 0 : only ?? 0]!.floors[shared ? only ?? 0 : 0]?.[2] : undefined;
+  const mean = raw !== undefined ? raw + (scene[shared ? 0 : only ?? 0]?.shift ?? 0) : step?.mean;
   const goto = (iso?: string) => { if (!live || !iso) return; const k = live.floors[0].run.steps.findIndex((s) => s.at >= iso.slice(0, 16)); if (k >= 0) { setPlay(false); setAt(k); } };
   const night = sky ? Math.max(0, Math.min(1, sky.sun / 450)) : 0.5;
   const placeholder = [{ step: { ...EMPTY }, field: quickField(EMPTY) }];
@@ -166,7 +169,7 @@ export default function BarnDash({ token, farmId }: { token: string; farmId: num
               </div>
               {live.has_flock ? (
                 <div className="bd-hud bd-in">
-                  <small>{t("계사 안 평균 (계산)")}</small>
+                  <small>{fitted ? t("계사 안 평균 (실측 반영)") : t("계사 안 평균 (계산)")}</small>
                   <strong style={{ color: tempCss(mean!) }}>{mean!.toFixed(1)}<em>℃</em></strong>
                   <dl>
                     <div><dt>{t("습도")}</dt><dd className={step.rh > spec.rh_max ? "is-bad" : undefined}>{step.rh}%</dd></div>
@@ -221,11 +224,12 @@ export default function BarnDash({ token, farmId }: { token: string; farmId: num
           {barn.housing === "cage" && live.has_flock && <section className="panel vt-tierpanel"><h2>{t("케이지 층별")}</h2>{scene[shared ? 0 : only ?? 0]?.field.real ? <TierTable barn={barn} field={scene[shared ? 0 : only ?? 0].field} storey={shared ? only ?? 0 : 0} pick={tier} onPick={setTier} /> : <p className="bd-quiet">{t("공기 흐름 계산이 끝나면 층마다 온도와 바람이 나옵니다.")}</p>}</section>}
           <section className="panel">
             <h2>{t("센서")}</h2>
-            {sensors.length === 0 ? <p className="bd-quiet">{t("계사 고치기에서 센서 자리를 정하면 잰 값과 계산을 비교합니다.")}</p> : (
-              <table className="bd-sensors"><thead><tr><th>{t("센서")}</th><th>{t("잰 값")}</th><th>{t("그때 계산")}</th><th>{t("차이")}</th></tr></thead><tbody>
-                {sensors.map((x) => { const r = reads[x.id], c = r?.temp != null ? pastCalc(live, x, r.at) : null, gap = c !== null && r?.temp != null ? r.temp - c : null; return <tr key={x.id} className={bad.has(x.id) ? `lv-${bad.get(x.id)}` : undefined}><th scope="row">{names.get(x.id)}</th><td>{r ? <><b>{r.temp != null ? `${r.temp.toFixed(1)}℃` : "–"}</b>{r.rh != null ? ` ${Math.round(r.rh)}%` : ""}<small>{md(r.at)} {hm(r.at)}</small></> : <span className="bd-none">{t("없음")}</span>}</td><td>{c !== null ? `${c.toFixed(1)}℃` : "–"}</td><td>{gap !== null ? `${gap > 0 ? "+" : ""}${gap.toFixed(1)}` : "–"}</td></tr>; })}
+            {sensors.length === 0 ? <p className="bd-quiet">{t("계사 고치기에서 센서 자리를 정하고 잰 값을 넣으면 그 값에 맞춰 계산합니다.")}</p> : (
+              <table className="bd-sensors"><thead><tr><th>{t("센서")}</th><th>{t("잰 값")}</th><th>{t("반영 전 계산")}</th><th>{t("반영한 계산")}</th></tr></thead><tbody>
+                {sensors.map((x) => { const r = reads[x.id], f = live.fit?.sensors.find((q) => q.id === x.id && q.at !== null); return <tr key={x.id} className={bad.has(x.id) ? `lv-${bad.get(x.id)}` : undefined}><th scope="row">{names.get(x.id)}</th><td>{r ? <><b>{r.temp != null ? `${r.temp.toFixed(1)}℃` : "–"}</b>{r.rh != null ? ` ${Math.round(r.rh)}%` : ""}<small>{md(r.at)} {hm(r.at)}</small></> : <span className="bd-none">{t("없음")}</span>}</td><td>{f?.before != null ? `${f.before.toFixed(1)}℃` : "–"}</td><td>{live.fit?.excluded.includes(x.id) ? t("뺌") : f?.after != null ? `${f.after.toFixed(1)}℃` : "–"}</td></tr>; })}
               </tbody></table>
             )}
+            {live.has_flock && sensors.length > 0 && <FitNote t={t} live={live} names={names} />}
             {house.can_input && sensors.length > 0 && <button type="button" className="btn-ghost" onClick={() => setEntry(true)}>{t("센서 값 넣기")}</button>}
           </section>
           <section className="panel">
@@ -251,12 +255,21 @@ function weatherName(t: T, w: { rain?: number; snow?: number; cloud?: number | n
   return w.cloud > 80 ? t("흐림") : w.cloud > 40 ? t("구름 조금") : t("맑음");
 }
 
-/** 그 센서 자리의, 잰 때의 계산값 (72칸) */
-function pastCalc(live: BarnLive, x: { x: number; y: number; z: number; q: number }, at: string): number | null {
-  const st = live.floors[live.shared ? 0 : Math.min(x.q, live.floors.length - 1)].run.steps, a = Date.parse(st[0].at), k = Math.round((Date.parse(at) - a) / 9e5);
-  if (k < 0 || k >= st.length || !live.has_flock) return null;
-  const s = live.spec, H = s.height * (live.shared ? s.floors : 1), y = x.y + (live.shared ? x.q * s.height : 0), f = (v: number, n: number) => Math.max(0, Math.min(n - 1, Math.floor(v * n)));
-  return st[k].cells[f(x.x / s.length, 12) * 6 + f(y / H, 3) * 2 + (Math.min(x.z, s.width - x.z) > s.width / 4 ? 1 : 0)];
+/** 잰 값을 어떻게 반영했는지 */
+function FitNote({ t, live, names }: { t: T; live: BarnLive; names: Map<string, string> }) {
+  const f = live.fit;
+  if (!f) return <p className="bd-quiet">{t("어제부터 잰 값이 있으면 계사 전체를 그 값에 맞춰 다시 계산합니다.")}</p>;
+  const p = f.params, seen = [
+    p.target && t("실제 설정 온도 {v}℃", { v: p.target.to.toFixed(1) }), p.fan_condition && t("팬 성능 {v}%", { v: Math.round(p.fan_condition.to) }),
+    p.co2_max && t("최소 환기 {v}%", { v: Math.round(((p.co2_max.from - 420) / (p.co2_max.to - 420)) * 100) }), p.heat_adj && t("닭이 내는 열 {v}%", { v: Math.round(p.heat_adj.to) }), p.leak_k && t("틈새 바람 {v}배", { v: p.leak_k.to.toFixed(1) }),
+  ].filter(Boolean);
+  return (
+    <>
+      <p className="bd-quiet">{f.daily ? t("{d} 일일기록의 온도에 맞춰 계사 전체를 계산했습니다.", { d: md(f.daily.date) }) : t("잰 값에 맞춰 계사 전체를 계산했습니다. 잰 때에서 멀어질수록 예보 계산에 가까워집니다.")}{f.blind !== null && ` ${t("센서를 하나씩 빼고 그 자리를 맞혀 보면 평균 {v}℃ 차이가 납니다.", { v: f.blind.toFixed(1) })}`}</p>
+      {seen.length > 0 && <p className="bd-quiet">{t("잰 값으로 짐작한 계사 상태: {x}.", { x: seen.join(", ") })} {t("센서가 적으면 실제 원인은 다를 수 있습니다.")}</p>}
+      {f.excluded.length > 0 && <p className="bd-hint">{t("{s} 값은 다른 센서와 너무 달라 계산에서 뺐습니다. 센서나 자리를 확인해 주세요.", { s: f.excluded.map((x) => names.get(x) ?? t("센서")).join(", ") })}</p>}
+    </>
+  );
 }
 
 /** 경고 한 건의 제목과 설명 */
@@ -271,7 +284,7 @@ function say(t: T, a: BarnAlert, names: Map<string, string>): [string, string] {
     case "sensor_cold": return [t("{s} 센서가 {v}℃입니다", { s, v: v.toFixed(1) }), t("{w}에 잰 값이 {l}℃보다 낮습니다.", { w, l: a.limit! })];
     case "sensor_hot": return [t("{s} 센서가 {v}℃입니다", { s, v: v.toFixed(1) }), t("{w}에 잰 값이 {l}℃ 이상입니다.", { w, l: a.limit! })];
     case "sensor_co2": return [t("{s} 센서의 CO₂가 {v}ppm입니다", { s, v: n0(v) }), t("{w}에 잰 값이 상한 {l}ppm을 넘습니다.", { w, l: n0(a.limit!) })];
-    default: return [t("{s} 센서가 계산과 많이 다릅니다", { s }), t("{w}에 잰 값 {v}℃, 계산 {c}℃입니다. 센서, 팬, 입기창 상태나 계사 설정값을 확인하세요.", { w, v: v.toFixed(1), c: (a.calc ?? 0).toFixed(1) })];
+    default: return [t("{s} 센서 값을 계산에서 뺐습니다", { s }), t("{w}에 잰 {v}℃가 다른 센서와 너무 다릅니다. 센서가 고장 났거나 열풍기, 햇볕 가까이에 있지 않은지 확인하세요.", { w, v: v.toFixed(1) })];
   }
 }
 

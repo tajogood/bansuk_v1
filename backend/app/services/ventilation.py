@@ -167,7 +167,7 @@ def fan_watts(fan: dict, dp: float, speed: float = 1.0) -> float:
 def envelope(spec: dict) -> dict:
     L, W, H = spec["length"], spec["width"], spec["height"]
     wall = 2 * (L + W) * H
-    return {"floor": L * W, "wall": wall, "roof": L * W, "volume": L * W * H, "ua": wall * spec["u_wall"] + L * W * spec["u_roof"], "leak": (wall + L * W) * LEAK[spec["tightness"]]}
+    return {"floor": L * W, "wall": wall, "roof": L * W, "volume": L * W * H, "ua": wall * spec["u_wall"] + L * W * spec["u_roof"], "leak": (wall + L * W) * LEAK[spec["tightness"]] * spec.get("leak_k", 1.0)}
 
 
 def tunnel(spec: dict, t_out: float) -> bool:
