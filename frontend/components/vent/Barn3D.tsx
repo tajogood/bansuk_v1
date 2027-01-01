@@ -25,7 +25,9 @@ export type Hover = Pick & { x: number; y: number; z: number; f: number; sx: num
 export type Pin = { id: string; f: number; x: number; y: number; z: number; node: ReactNode };
 /** 바깥 하늘: 시각, 일사 W/㎡, 비 mm/h, 눈 cm/h */
 export type Sky = { hour: number; sun: number; rain: number; snow: number };
-type Props = { sky?: Sky; pins?: Pin[]; sel?: string | null; onHover?: (h: Hover | null) => void; onPick?: (h: Hover) => void; playing: boolean; spec: Barn; floors: Floor[]; only: number | null; fanMm: number; look: Look; onFail: () => void; label: string };
+/** 마우스로 배치할 때. ghost: 놓거나 옮기는 중인 물건의 테두리, tool: 새로 놓는 중. 자리는 계사 안 좌표 m */
+export type Edit = { ghost: { x: number; y: number; z: number; len: number; wid: number; hei: number } | null; tool: boolean; over: (x: number, z: number) => void; press: (x: number, z: number) => void; drop: () => void };
+type Props = { edit?: Edit; sky?: Sky; pins?: Pin[]; sel?: string | null; onHover?: (h: Hover | null) => void; onPick?: (h: Hover) => void; playing: boolean; spec: Barn; floors: Floor[]; only: number | null; fanMm: number; look: Look; onFail: () => void; label: string };
 /** 반투명 히트맵: 시선을 따라가며 칸마다의 값을 색 안개로 겹친다. 가운데 값은 맑게, 양 끝(차갑고 더운 곳)은 진하게 */
 const FOG_V = "varying vec3 p; void main() { p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }";
 const FOG_F = `precision highp float; precision highp sampler3D;
@@ -49,22 +51,24 @@ void main() {
 const DARK = 0x101c22;
 const DOTS = 1300, TAIL = 0.5, FAST = 5; // 층마다 선 개수, 꼬리 길이(초), 실제보다 빠르게
 
-export default function Barn3D({ sky, pins, sel, onHover, onPick, playing, spec, floors, only, fanMm, look, onFail, label }: Props) {
+export default function Barn3D({ edit, sky, pins, sel, onHover, onPick, playing, spec, floors, only, fanMm, look, onFail, label }: Props) {
   const chip = useRef<HTMLSpanElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const tags = useRef<HTMLDivElement>(null);
-  const live = useRef({ floors, look, playing, sky, pins, sel, onHover, onPick });
-  live.current = { floors, look, playing, sky, pins, sel, onHover, onPick };
+  const live = useRef({ floors, look, playing, sky, pins, sel, onHover, onPick, edit });
+  // 물건을 하나 옮길 때마다 화면을 새로 만들지 않도록 그리개와 보던 자리를 이어 쓴다
+  const kept = useRef<{ gl: THREE.WebGLRenderer; eye: { key: string; pos: THREE.Vector3; to: THREE.Vector3 } | null } | null>(null);
+  live.current = { floors, look, playing, sky, pins, sel, onHover, onPick, edit };
   const shape = [spec.length, spec.width, spec.height, spec.tiers, spec.housing, spec.fans, spec.pad_area > 0, spec.inlet, fanMm, floors.length, only, spec.levels, spec.deck, spec.void_width, spec.deck_open, spec.cage_form, spec.rows, spec.nests, spec.perch, !!sky, !!onHover, JSON.stringify(spec.items ?? null)].join("|");
 
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    let gl: THREE.WebGLRenderer;
-    try { gl = new THREE.WebGLRenderer({ antialias: true, alpha: true }); } catch { onFail(); return; }
+    if (!kept.current) { try { kept.current = { gl: new THREE.WebGLRenderer({ antialias: true, alpha: true }), eye: null }; } catch { onFail(); return; } }
+    const mem = kept.current, gl = mem.gl;
     const { length: L, width: W, height: H } = spec, N = floors.length, one = spec.levels > 1;
     gl.setPixelRatio(Math.min(1.5, window.devicePixelRatio));
-    el.appendChild(gl.domElement);
+    if (gl.domElement.parentNode !== el) el.appendChild(gl.domElement);
     const scene = new THREE.Scene(), world = new THREE.Group();
     world.position.set(-L / 2, 0, -W / 2); // 안쪽 좌표는 앞 끝 0, 바닥 0, 왼벽 0
     scene.add(world);
@@ -222,13 +226,15 @@ export default function Barn3D({ sky, pins, sel, onHover, onPick, playing, spec,
         if (ok) break;
       }
     };
+    const same = `${L}|${W}|${H}|${N}|${only}|${live.current.look.inside}|${live.current.look.walk}`;
+    if (mem.eye?.key === same && !live.current.look.inside) { moved = true; cam.position.copy(mem.eye.pos); ctl.target.copy(mem.eye.to); cam.lookAt(ctl.target); }
     size();
     let stood = "";
     const place = (k: Look) => {
       const key = `${k.inside}|${k.walk}`;
       if (key === stood) return;
       stood = key;
-      if (k.inside) { ctl.minDistance = 0.1; ctl.maxDistance = 1; ctl.enableZoom = false; ctl.maxPolarAngle = Math.PI - 0.3; ctl.rotateSpeed = -0.35; cam.fov = 68; cam.near = 0.1; cam.updateProjectionMatrix(); stand(k.walk); inside = true; }
+      if (k.inside) { ctl.minDistance = 0.1; ctl.maxDistance = 1; ctl.enableZoom = false; ctl.maxPolarAngle = Math.PI - 0.3; ctl.rotateSpeed = -0.35; cam.fov = 68; cam.near = 0.1; cam.updateProjectionMatrix(); stand(k.walk); if (mem.eye?.key === same) { cam.position.copy(mem.eye.pos); ctl.target.copy(mem.eye.to); cam.lookAt(ctl.target); } inside = true; }
       else if (inside) { inside = moved = false; ctl.minDistance = W * 0.6; ctl.maxDistance = L * 3.2; ctl.enableZoom = true; ctl.maxPolarAngle = Math.PI / 2 - 0.02; ctl.rotateSpeed = 1; cam.fov = 42; cam.near = 1; ctl.target.copy(look0); size(); }
       for (const u of units) { u.walls.visible = k.inside; }
       roof.opacity = k.inside ? 0.95 : 0.13; roof.emissive.setHex(k.inside ? 0x5c6662 : 0);
@@ -238,8 +244,28 @@ export default function Barn3D({ sky, pins, sel, onHover, onPick, playing, spec,
     const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
     let probe: { x: number; y: number } | null = null, fresh = false, down: { x: number; y: number } | null = null, held = false;
     const move = (e: PointerEvent) => { const r = el.getBoundingClientRect(); probe = { x: e.clientX - r.left, y: e.clientY - r.top }; fresh = true; }, leave = () => { probe = null; fresh = true; };
-    const press = (e: PointerEvent) => { down = { x: e.clientX, y: e.clientY }; held = true; }, lift_ = (e: PointerEvent) => { held = false; if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return; const h = find(); if (h) live.current.onPick?.(h); };
-    el.addEventListener("pointermove", move); el.addEventListener("pointerdown", move); el.addEventListener("pointerleave", leave); gl.domElement.addEventListener("pointerdown", press); window.addEventListener("pointerup", lift_);
+    // 배치: 새로 놓을 때는 바닥을 누르고, 고른 물건은 끌어서 옮긴다
+    const flat = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), spot = new THREE.Vector3();
+    let carry = false;
+    const aim = (): [number, number] | null => { if (!probe) return null; ptr.set((probe.x / el.clientWidth) * 2 - 1, 1 - (probe.y / el.clientHeight) * 2); ray.setFromCamera(ptr, cam); return ray.ray.intersectPlane(flat, spot) ? [spot.x + L / 2, spot.z + W / 2] : null; };
+    const grab = (e: PointerEvent) => {
+      const ed = live.current.edit;
+      if (!ed || e.button) return;
+      move(e); flat.constant = 0;
+      if (ed.tool) { const p = aim(); if (!p) return; ed.press(...p); carry = true; }
+      else {
+        const id = live.current.sel, list = id ? units.flatMap((u) => u.kit?.picks ?? []).filter((q) => q.userData.id === id) : [];
+        aim(); const hit = list.length ? ray.intersectObjects(list, false)[0] : undefined, c = new THREE.Vector3();
+        // 작은 물건은 조금 빗나가도 잡힌다
+        if (!hit && !(list.length === 1 && probe && (list[0].getWorldPosition(c), c.project(cam), Math.hypot(((c.x + 1) / 2) * el.clientWidth - probe.x, ((1 - c.y) / 2) * el.clientHeight - probe.y) < 20))) return;
+        flat.constant = -(hit ? hit.point.y : list[0].getWorldPosition(c).y); const p = aim(); if (!p) return;
+        ed.press(...p); carry = true;
+      }
+      ctl.enabled = false; gl.domElement.setPointerCapture(e.pointerId);
+    };
+    const drag = () => { const ed = live.current.edit; if (!ed || (!carry && !ed.tool)) return; if (!carry) flat.constant = 0; const p = aim(); if (p) ed.over(...p); };
+    const press = (e: PointerEvent) => { down = { x: e.clientX, y: e.clientY }; held = true; }, lift_ = (e: PointerEvent) => { held = false; if (carry) { carry = false; down = null; ctl.enabled = true; live.current.edit?.drop(); return; } if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return; const h = find(); if (h) live.current.onPick?.(h); };
+    el.addEventListener("pointerdown", grab, true); el.addEventListener("pointermove", move); el.addEventListener("pointermove", drag); el.addEventListener("pointerdown", move); el.addEventListener("pointerleave", leave); gl.domElement.addEventListener("pointerdown", press); window.addEventListener("pointerup", lift_);
 
     /** 마우스 아래에 있는 것 */
     const find = (): Hover | null => {
@@ -334,8 +360,10 @@ export default function Barn3D({ sky, pins, sel, onHover, onPick, playing, spec,
       if (fresh && !held) { fresh = false; live.current.onHover?.(find()); }
       { // 고른 물건의 테두리
         const id = live.current.sel, u = id ? units.find((x) => x.kit?.picks.some((q) => q.userData.id === id)) : undefined, q = u?.kit!.picks.filter((x) => x.userData.id === id);
-        mark.visible = !!q?.length;
-        if (u && q?.length) { if (mark.parent !== u.kit!.group) u.kit!.group.add(mark); const b = new THREE.Box3(); for (const x of q) b.union(new THREE.Box3().setFromCenterAndSize(x.position, x.scale)); b.getCenter(mark.position); b.getSize(mark.scale); }
+        const ghost = live.current.edit?.ghost;
+        mark.visible = !!q?.length || !!ghost;
+        if (ghost) { const to = units[0].kit!.group; if (mark.parent !== to) to.add(mark); mark.position.set(ghost.x, ghost.y + ghost.hei / 2, ghost.z); mark.scale.set(Math.max(0.3, ghost.len), Math.max(0.3, ghost.hei), Math.max(0.3, ghost.wid)); }
+        else if (u && q?.length) { if (mark.parent !== u.kit!.group) u.kit!.group.add(mark); const b = new THREE.Box3(); for (const x of q) b.union(new THREE.Box3().setFromCenterAndSize(x.position, x.scale)); b.getCenter(mark.position); b.getSize(mark.scale); }
       }
       for (const u of units) {
         const F = fl[u.f];
@@ -405,13 +433,15 @@ export default function Barn3D({ sky, pins, sel, onHover, onPick, playing, spec,
     };
     raf = requestAnimationFrame(draw);
     return () => {
-      cancelAnimationFrame(raf); ro.disconnect(); eyes.disconnect();
+      if (moved || inside) mem.eye = { key: same, pos: cam.position.clone(), to: ctl.target.clone() };
+      el.removeEventListener("pointerdown", grab, true); el.removeEventListener("pointermove", drag); cancelAnimationFrame(raf); ro.disconnect(); eyes.disconnect();
       el.removeEventListener("pointermove", move); el.removeEventListener("pointerdown", move); el.removeEventListener("pointerleave", leave); gl.domElement.removeEventListener("pointerdown", press); window.removeEventListener("pointerup", lift_);
       ctl.dispose(); units.forEach((u) => { u.fogM.uniforms.map.value?.dispose(); u.fogM.uniforms.lut.value?.dispose(); });
-      units.forEach((u) => u.sheets.forEach((s) => (s.material as THREE.MeshBasicMaterial).map?.dispose())); own.forEach((x) => x.dispose()); gl.dispose(); gl.domElement.remove();
+      units.forEach((u) => u.sheets.forEach((s) => (s.material as THREE.MeshBasicMaterial).map?.dispose())); own.forEach((x) => x.dispose());
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shape]);
+  useEffect(() => () => { const k = kept.current; if (k) { k.gl.dispose(); k.gl.forceContextLoss(); k.gl.domElement.remove(); kept.current = null; } }, []);
 
   return <div className="vt-3d" ref={box} role="img" aria-label={label}><span className="vt-chip" ref={chip} hidden />{pins && <div className="b3-pins" ref={tags}>{pins.map((p) => <div key={p.id}>{p.node}</div>)}</div>}</div>;
 }

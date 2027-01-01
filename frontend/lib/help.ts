@@ -802,7 +802,7 @@ export const HELP: HelpTopic[] = [
         title: l("계사 만들기", "Building a house"),
         steps: [
           l("대시보드에서 '3D 계사'를 누르고 계사를 고른 뒤 '계사 만들기'를 누릅니다.", "On the dashboard choose 3D house, pick a house and press Build this house."),
-          l("크기와 구조, 환기, 배치, 센서와 기록 순서로 넣습니다. 배치에서는 평면도의 물건을 끌어 옮깁니다.", "Go through Size and structure, Ventilation, Layout, and Sensors and log. In Layout, drag items on the floor plan."),
+          l("크기와 구조, 환기, 배치, 센서와 기록 순서로 넣습니다. 배치에서는 놓을 것을 누른 뒤 그림에서 자리를 누르고, 놓은 것은 끌어 옮깁니다. 높이는 앞에서 본 그림에서 끌어 맞춥니다.", "Go through Size and structure, Ventilation, Layout, and Sensors and log. In Layout, pick an item and click where it goes, then drag to move it. Set the height by dragging in the front view."),
           l("'센서와 기록'에서 일일기록과 엑셀의 온도가 센서 평균인지, 조절기 설정값인지 고릅니다. 설정값이면 비교하지 않고 계산의 목표 온도로 씁니다.", "Under Sensors and log, say whether logged temperatures are a sensor average or the controller set point. A set point is used as the calculation target instead of being compared."),
         ],
       },

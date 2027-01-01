@@ -1,16 +1,17 @@
 "use client";
 
 /* 계사 만들기: 크기·구조 → 환기 → 배치 → 센서·기록. 오른쪽(아래)에서 바로 3D 로 확인한다. */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { barnApi, type BarnHouse, type BarnItem, type BarnKind, type BarnLayout, type Barns, type VentSpec, type VentStep } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import { TierSelect } from "../vent/Tiers";
-import Barn3D, { type Look } from "../vent/Barn3D";
-import { barnOf, cageRows, isShared, quickField, r2, seedItems, spotsOf, STRUCT } from "../vent/barn.ts";
+import Barn3D, { type Edit, type Look } from "../vent/Barn3D";
+import { barnOf, cageRows, quickField, r2, seedItems, spotsOf, STRUCT } from "../vent/barn.ts";
 import Kinds, { kindOf } from "../vent/Kinds";
 import Tip from "../vent/Tip";
 import { GROUPS, KIND, make } from "./kinds";
-import Plan from "./Plan";
+import { draw, hold, lowOf, marks, near } from "./move";
+import { Plan, Section, type Draft } from "./Plan";
 
 type Num = { [K in keyof VentSpec]-?: VentSpec[K] extends number ? K : never }[keyof VentSpec];
 const BLANK: VentStep = { at: "", out: 0, out_rh: 0, zones: [], cells: Array(72).fill(20), cells_rh: Array(72).fill(60), layers: [], mean: 20, lo: 20, hi: 20, tmin: 20, tmax: 20, et: 20, rh: 60, rh_max: 60, co2: 1000, nh3: 0, arc: 0, fans: 0, opening: 0, dp: 0, q: 0, v: 0, kw: 0, pad: false, end: false, bc: [] };
@@ -34,7 +35,12 @@ export default function BarnEditor({ first = 0, token, farmId, house, data, onCl
   const [past, setPast] = useState<BarnLayout[]>([]);
   const [dirty, setDirty] = useState(!house.layout);
   const spec = d.spec, items = d.items, fanMm = data.fans.find((f) => f.id === spec.fan_id)?.size_mm ?? 1380, picked = items.find((i) => i.id === sel) ?? null;
-  const put = (n: BarnLayout) => { setPast((p) => [...p.slice(-40), d]); setD(n); setDirty(true); };
+  const [tool, setTool] = useState<BarnKind | null>(null); // 새로 놓을 것
+  const [ghost, setGhost] = useState<BarnItem | null>(null);
+  const [moving, setMoving] = useState(false);
+  const step = useRef<boolean | null>(null); // 끄는 동안의 변화는 되돌리기 한 번으로 묶는다. true: 이미 적어 둠
+  const put = (n: BarnLayout) => { if (step.current !== true) setPast((p) => [...p.slice(-40), d]); if (step.current === false) step.current = true; setD(n); setDirty(true); };
+  const grab = () => { step.current = false; setMoving(true); }, release = () => { step.current = null; setMoving(false); };
   useEffect(() => { document.body.style.overflow = "hidden"; return () => { document.body.style.overflow = ""; }; }, []);
 
   /** 구조가 바뀌면 자동으로 놓은 것은 다시 놓고, 손으로 옮긴 것이 있으면 크기만 맞춘다 */
@@ -57,12 +63,29 @@ export default function BarnEditor({ first = 0, token, farmId, house, data, onCl
   const spread = (kind: BarnKind) => { const same = items.filter((i) => i.kind === kind).sort((a, b) => a.z - b.z), w = same.reduce((a, i) => a + i.wid, 0), gap = (spec.width - w) / (same.length + 1); let z = 0; const at = new Map(same.map((i) => { z += gap + i.wid; return [i.id, r2(z - i.wid / 2)]; })); setItems(items.map((i) => (at.has(i.id) ? { ...i, z: at.get(i.id)!, auto: false } : i))); };
   const ownFans = () => { const spots = spotsOf(barnOf({ ...spec, floors: 1, items: undefined }), fanMm); setItems([...items, ...spots.map((p) => { const i = make("fan", spec, 0); return { ...i, x: r2(p.x), z: r2(p.z), y: r2(Math.max(0, p.y - fanMm / 2000)), wid: r2(fanMm / 1000), hei: r2(fanMm / 1000) }; })]); };
 
-  const shared = isShared(spec), full = useMemo(() => ({ ...spec, items }), [spec, items]), barn = useMemo(() => barnOf(shared ? full : { ...full, floors: 1 }), [full, shared]);
+  const add = (i: BarnItem) => { const same = items.filter((x) => x.kind === i.kind).length; setItems([...items, i.kind === "sensor" ? { ...i, name: t("센서 {n}", { n: same + 1 }) } : i]); setSel(i.id); setTool(null); setGhost(null); };
+  const arm = (k: BarnKind | null) => { setTool((x) => (x === k ? null : k)); setGhost(null); setSel(null); };
+  const barn = useMemo(() => barnOf({ ...spec, items, floors: 1 }), [spec, items]);
+  // 끄는 동안 3D 는 그대로 두고 테두리만 따라가게 한 뒤, 놓으면 다시 그린다
+  const still = useRef(barn);
+  if (!moving) still.current = barn;
+  const solid = still.current;
   const cages = spec.housing === "cage" ? cageRows(barn) : null, clash = !!cages && cages.at.slice(1).some((z, i) => z - cages.at[i] < cages.wide + 0.3);
-  const scene = useMemo(() => Array.from({ length: shared ? 1 : spec.floors }, () => ({ step: BLANK, field: quickField(BLANK) })), [shared, spec.floors]);
+  const scene = useMemo(() => [{ step: BLANK, field: quickField(BLANK) }], []);
   const look = useMemo<Look>(() => ({ view: "flow", metric: "temp", plane: "cross", pos: 0.5, solid: "fog", dense: 0.5, wind: false, range: null, body: "solid", inside, walk: 0.1, tier: null }), [inside]);
   const sensors = items.filter((i) => i.kind === "sensor");
-  const pins = useMemo(() => items.filter((i) => i.kind === "sensor").map((i) => ({ id: i.id, f: shared ? 0 : i.q, x: i.x, y: i.y + 0.5 + (shared ? i.q * spec.height : 0), z: i.z, node: <span className="b3-pin is-plain">{i.name || t("센서")}</span> })), [items, shared, spec.height, t]);
+  const pins = useMemo(() => items.filter((i) => i.kind === "sensor").map((i) => ({ id: i.id, f: 0, x: i.x, y: i.y + 0.5, z: i.z, node: <span className="b3-pin is-plain">{i.name || t("센서")}</span> })), [items, t]);
+  const from = useRef<[number, number] | null>(null), last = useRef<BarnItem | null>(null), edge = picked ? { ...picked, y: lowOf(picked) } : null;
+  const edit3: Edit = {
+    tool: !!tool, ghost: ghost ? { ...ghost, y: lowOf(ghost) } : moving ? edge : null,
+    press: (x, z) => { if (tool) { from.current = [x, z]; last.current = draw(spec, tool, null, [x, near(z, marks(spec, items, tool, null).z, 0.4)[0]]); } else if (picked) { from.current = [x - picked.x, z - picked.z]; grab(); } },
+    over: (x, z) => {
+      if (tool) { last.current = draw(spec, tool, from.current, [x, near(z, marks(spec, items, tool, null).z, 0.4)[0]]); setGhost(last.current); return; }
+      const o = from.current; if (o && picked) edit(picked.id, hold(spec, picked, near(x - o[0], [], 0)[0], near(z - o[1], marks(spec, items, picked.kind, picked.id).z, 0.3)[0]));
+    },
+    drop: () => { from.current = null; if (tool) { if (last.current) add(last.current); last.current = null; } else release(); },
+  };
+  const draft: Draft = { spec, items, sel, tool, ghost, fanMm, onSel: setSel, onMove: edit, onGrab: grab, onDrop: release, onGhost: setGhost, onAdd: add };
 
   const save = async () => {
     setBusy(true); setErr(null);
@@ -76,7 +99,7 @@ export default function BarnEditor({ first = 0, token, farmId, house, data, onCl
   const undo = () => { const p = past[past.length - 1]; if (p) { setD(p); setPast(past.slice(0, -1)); } };
 
   return (
-    <div className="be" role="dialog" aria-modal="true" aria-label={t("{n} 만들기", { n: house.name })} onKeyDown={(e) => { if (e.key === "Escape") close(); if ((e.key === "Delete" || e.key === "Backspace") && picked && !(e.target as HTMLElement).matches("input, select")) drop(); if ((e.metaKey || e.ctrlKey) && e.key === "z" && !(e.target as HTMLElement).matches("input")) { e.preventDefault(); undo(); } }}>
+    <div className="be" role="dialog" aria-modal="true" aria-label={t("{n} 만들기", { n: house.name })} onKeyDown={(e) => { if (e.key === "Escape") { if (tool) arm(null); else close(); } if ((e.key === "Delete" || e.key === "Backspace") && picked && !(e.target as HTMLElement).matches("input, select")) drop(); if ((e.metaKey || e.ctrlKey) && e.key === "z" && !(e.target as HTMLElement).matches("input")) { e.preventDefault(); undo(); } }}>
       <header>
         <h2>{t("{n} 3D 계사", { n: house.name })}</h2>
         <nav>{[t("크기와 구조"), t("환기"), t("배치"), t("센서와 기록")].map((x, i) => <button key={x} type="button" aria-pressed={tab === i} onClick={() => setTab(i)}><b>{i + 1}</b>{x}</button>)}</nav>
@@ -120,7 +143,7 @@ export default function BarnEditor({ first = 0, token, farmId, house, data, onCl
             <p className="be-info be-wide">{t("상한을 넘는 때가 예보되면 대시보드에 경고가 나옵니다.")}</p>
           </div>}
           {tab === 2 && <>
-            {GROUPS.map(([g, name]) => <div key={g} className="be-pal"><h3>{t(name)}</h3><div>{(Object.keys(KIND) as BarnKind[]).filter((k) => KIND[k].group === g && (!KIND[k].only || KIND[k].only === spec.housing)).map((k) => <button key={k} type="button" onClick={() => addOne(k)} title={t(KIND[k].note)}><i style={{ background: KIND[k].color }} />{t(KIND[k].name)}</button>)}</div></div>)}
+            {GROUPS.map(([g, name]) => <div key={g} className="be-pal"><h3>{t(name)}</h3><div>{(Object.keys(KIND) as BarnKind[]).filter((k) => KIND[k].group === g && (!KIND[k].only || KIND[k].only === spec.housing)).map((k) => <button key={k} type="button" aria-pressed={tool === k} onPointerDown={(e) => { if (!e.button) arm(k); }} onClick={(e) => { if (!e.detail) addOne(k); }} title={t(KIND[k].note)}><i style={{ background: KIND[k].color }} />{t(KIND[k].name)}</button>)}</div></div>)}
             <div className="be-tools">
               {(spec.housing === "cage" ? (["cage"] as const) : (["feed", "water"] as const)).map((k) => <button key={k} type="button" className="btn-ghost" onClick={() => spread(k)}>{t("{n} 고르게", { n: t(KIND[k].name) })}</button>)}
               {!items.some((i) => i.kind === "fan") && <button type="button" className="btn-ghost" onClick={ownFans}>{t("환기팬 자리 직접 정하기")}</button>}
@@ -135,18 +158,27 @@ export default function BarnEditor({ first = 0, token, farmId, house, data, onCl
             {d.options.means === "sensor" && <label className="be-wide">{t("어느 센서인가요?")}<select value={d.options.sensor ?? ""} onChange={(e) => put({ ...d, options: { ...d.options, sensor: e.target.value || null } })}><option value="">{t("고르세요")}</option>{sensors.map((i) => <option key={i.id} value={i.id}>{i.name || t("센서")}</option>)}</select></label>}
             <h3>{t("센서")} <small>{t("{n}개", { n: sensors.length })}</small></h3>
             <ul className="be-list">{sensors.map((i) => <li key={i.id}><button type="button" aria-pressed={sel === i.id} onClick={() => setSel(i.id)}>{i.name || t("센서")}<small>{t("앞에서 {x}m, 왼벽에서 {z}m, 높이 {y}m", { x: i.x, z: i.z, y: i.y })}</small></button></li>)}</ul>
-            <button type="button" className="btn-ghost" onClick={() => addOne("sensor")}>{t("센서 더하기")}</button>
+            <button type="button" className="btn-ghost" aria-pressed={tool === "sensor"} onPointerDown={(e) => { if (!e.button) arm("sensor"); }} onClick={(e) => { if (!e.detail) addOne("sensor"); }}>{t("센서 더하기")}</button>
           </>}
-          {(tab === 2 || tab === 3) && picked && <Props key={picked.id} t={t} i={picked} spec={spec} on={(p) => edit(picked.id, p)} drop={drop} twin={twin} />}
         </section>
         <section className="be-view">
+          <div className="be-top">
           <div className="be-3d">
-            <Barn3D playing={false} spec={barn} floors={scene} only={null} fanMm={fanMm} look={look} onFail={() => setErr(t("이 기기에서는 3D 그림을 그리지 못합니다."))} label={t("계사 3D 미리 보기")} sel={sel} pins={pins} onHover={() => undefined} onPick={(h) => { if (h.id) { setSel(h.id); if (tab < 2) setTab(2); } }} />
+            <Barn3D edit={tab >= 2 ? edit3 : undefined} playing={false} spec={solid} floors={scene} only={null} fanMm={fanMm} look={look} onFail={() => setErr(t("이 기기에서는 3D 그림을 그리지 못합니다."))} label={t("계사 3D 미리 보기")} sel={sel} pins={pins} onHover={() => undefined} onPick={(h) => { if (h.id && !tool) { setSel(h.id); if (tab < 2) setTab(2); } }} />
             <div className="vt-toggle be-eye" role="group" aria-label={t("보는 자리")}><button type="button" aria-pressed={!inside} onClick={() => setInside(false)}>{t("밖에서")}</button><button type="button" aria-pressed={inside} onClick={() => setInside(true)}>{t("통로에서")}</button></div>
+          </div>
+            {tab >= 2 && <aside className="be-cut">
+              <h3>{t("앞에서 본 모습")}<small>{t("좌우와 높이")}</small></h3>
+              <Section {...draft} />
+              {picked ? <Props key={picked.id} t={t} i={picked} spec={spec} on={(p) => edit(picked.id, p)} drop={drop} twin={twin} /> : <p className="be-info">{t("물건을 누르면 이름과 숫자가 여기에 나옵니다.")}</p>}
+            </aside>}
           </div>
           {tab >= 2 && <>
             {clash && <p className="warn warn-error">{t("케이지 줄이 겹치거나 통로가 너무 좁습니다. 간격을 벌려 주세요.")}</p>}
-            <Plan spec={spec} items={items} sel={sel} fanMm={fanMm} onSel={setSel} onMove={edit} />
+            <div className="bp">
+              <div className="bp-top"><h3>{t("위에서 본 모습")}<small>{t("왼쪽이 앞 끝, 오른쪽이 팬 쪽")}</small></h3><p className={tool ? "bp-hint is-on" : "bp-hint"}>{tool ? <><b>{t(KIND[tool].name)}</b> {KIND[tool].len === "long" ? t("놓을 곳을 누르세요. 누른 채 끌면 그 길이만큼 놓입니다.") : t("놓을 곳을 누르세요.")} <button type="button" onClick={() => arm(null)}>{t("그만")}</button></> : t("끌면 옮겨지고, 고른 것의 네모를 끌면 길이가 바뀝니다. 휠로 확대합니다.")}</p></div>
+              <Plan {...draft} />
+            </div>
           </>}
         </section>
       </div>
@@ -168,11 +200,13 @@ function Props({ t, i, spec, on, drop, twin }: { t: ReturnType<typeof useT>; i: 
       <p className="be-info">{t(c.note)}{i.kind === "cage" && kindOf(spec) === "h" ? `. ${t("바람이 케이지 사이로 돌아갑니다.")}` : ""}</p>
       <div className="be-form">
         <label className="be-wide">{t("이름")}<input value={i.name} maxLength={40} onChange={(e) => on({ name: e.target.value })} placeholder={t(c.name)} /></label>
+      </div>
+      <details><summary>{t("숫자로 정하기")}</summary><div className="be-form">
         <N l={t("앞 끝에서")} u="m" step={0.1} v={i.x} min={i.kind === "silo" ? -20 : 0} max={spec.length + (i.kind === "silo" ? 20 : 0)} on={(x) => on({ x })} /><N l={t("왼벽에서")} u="m" step={0.1} v={i.z} min={i.kind === "silo" ? -20 : 0} max={spec.width + (i.kind === "silo" ? 20 : 0)} on={(z) => on({ z })} />
         {!fixed && i.kind !== "silo" && i.kind !== "feed" && i.kind !== "water" && <N l={t("바닥에서 높이")} u="m" step={0.1} v={i.y} min={0} max={spec.height} on={(y) => on({ y })} />}
         {i.kind !== "sensor" && i.kind !== "camera" && i.kind !== "fan" && <N l={t("길이")} u="m" step={0.1} v={i.len} min={0.05} max={spec.length} on={(len) => on({ len })} />}
         {!fixed && !["sensor", "camera", "feed", "water", "light", "fan"].includes(i.kind) && <><N l={t("폭")} u="m" step={0.1} v={i.wid} min={0.05} max={spec.width} on={(wid) => on({ wid })} /><N l={t("높이")} u="m" step={0.1} v={i.hei} min={0.05} max={i.kind === "silo" ? 20 : spec.height} on={(hei) => on({ hei })} /></>}
-      </div>
+      </div></details>
       <div className="be-tools"><button type="button" className="btn-ghost" onClick={twin}>{t("하나 더")}</button><button type="button" className="btn-ghost" onClick={drop}>{t("빼기")}</button></div>
     </div>
   );
