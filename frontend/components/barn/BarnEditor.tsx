@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { barnApi, type BarnHouse, type BarnItem, type BarnKind, type BarnLayout, type Barns, type VentSpec, type VentStep } from "@/lib/api";
 import { useT } from "@/lib/i18n";
+import { FloorHint, TierSelect } from "../vent/Tiers";
 import Barn3D, { type Look } from "../vent/Barn3D";
 import { barnOf, cageRows, isShared, quickField, r2, seedItems, spotsOf, STRUCT } from "../vent/barn.ts";
 import Kinds, { kindOf } from "../vent/Kinds";
@@ -60,7 +61,7 @@ export default function BarnEditor({ first = 0, token, farmId, house, data, onCl
   const shared = isShared(spec), full = useMemo(() => ({ ...spec, items }), [spec, items]), barn = useMemo(() => barnOf(shared ? full : { ...full, floors: 1 }), [full, shared]);
   const cages = spec.housing === "cage" ? cageRows(barn) : null, clash = !!cages && cages.at.slice(1).some((z, i) => z - cages.at[i] < cages.wide + 0.3);
   const scene = useMemo(() => Array.from({ length: shared ? 1 : spec.floors }, () => ({ step: BLANK, field: quickField(BLANK) })), [shared, spec.floors]);
-  const look = useMemo<Look>(() => ({ view: "flow", metric: "temp", plane: "cross", pos: 0.5, solid: "fog", dense: 0.5, wind: false, range: null, body: "solid", inside, walk: 0.1 }), [inside]);
+  const look = useMemo<Look>(() => ({ view: "flow", metric: "temp", plane: "cross", pos: 0.5, solid: "fog", dense: 0.5, wind: false, range: null, body: "solid", inside, walk: 0.1, tier: null }), [inside]);
   const sensors = items.filter((i) => i.kind === "sensor");
   const pins = useMemo(() => items.filter((i) => i.kind === "sensor").map((i) => ({ id: i.id, f: shared ? 0 : i.q, x: i.x, y: i.y + 0.5 + (shared ? i.q * spec.height : 0), z: i.z, node: <span className="b3-pin is-plain">{i.name || t("센서")}</span> })), [items, shared, spec.height, t]);
 
@@ -74,7 +75,7 @@ export default function BarnEditor({ first = 0, token, farmId, house, data, onCl
   };
   const close = () => { if (!dirty || window.confirm(t("저장하지 않은 것이 있습니다. 닫을까요?"))) onClose(); };
   const undo = () => { const p = past[past.length - 1]; if (p) { setD(p); setPast(past.slice(0, -1)); } };
-  const floorPick = spec.floors > 1 && <label>{t("층")}<select value={floor} onChange={(e) => setFloor(Number(e.target.value))}>{Array.from({ length: spec.floors }, (_, q) => <option key={q} value={q}>{t("{n}층", { n: q + 1 })}</option>)}</select></label>;
+  const floorPick = spec.floors > 1 && <label>{t("건물 층")}<select value={floor} onChange={(e) => setFloor(Number(e.target.value))}>{Array.from({ length: spec.floors }, (_, q) => <option key={q} value={q}>{t("건물 {n}층", { n: q + 1 })}</option>)}</select></label>;
 
   return (
     <div className="be" role="dialog" aria-modal="true" aria-label={t("{n} 만들기", { n: house.name })} onKeyDown={(e) => { if (e.key === "Escape") close(); if ((e.key === "Delete" || e.key === "Backspace") && picked && !(e.target as HTMLElement).matches("input, select")) drop(); if ((e.metaKey || e.ctrlKey) && e.key === "z" && !(e.target as HTMLElement).matches("input")) { e.preventDefault(); undo(); } }}>
@@ -97,14 +98,15 @@ export default function BarnEditor({ first = 0, token, farmId, house, data, onCl
             <Kinds spec={spec} on={(s) => setSpec(s)} />
             <div className="be-form">
               <N l={t("길이")} u="m" min={10} max={300} {...n("length")} /><N l={t("폭")} u="m" step={0.5} min={5} max={60} {...n("width")} /><N tip="height" l={t("처마 높이")} u="m" step={0.1} min={2} max={20} {...n("height")} />
-              {spec.housing === "cage" ? <><N l={t("케이지 단수 (층)")} u={t("단")} min={1} max={14} {...n("tiers")} /><label>{t("케이지 줄 수")}<select value={spec.rows} onChange={(e) => setSpec({ rows: Number(e.target.value) })}><option value={0}>{t("폭에 맞춰 자동")}</option>{Array.from({ length: 12 }, (_, i) => <option key={i} value={i + 1}>{t("{n}줄", { n: i + 1 })}</option>)}</select></label></>
+              {spec.housing === "cage" ? <><TierSelect spec={spec} on={(tiers) => setSpec({ tiers })} /><label>{t("케이지 줄 수")}<select value={spec.rows} onChange={(e) => setSpec({ rows: Number(e.target.value) })}><option value={0}>{t("폭에 맞춰 자동")}</option>{Array.from({ length: 12 }, (_, i) => <option key={i} value={i + 1}>{t("{n}줄", { n: i + 1 })}</option>)}</select></label></>
                 : <><label>{t("산란상")}<select value={spec.nests} onChange={(e) => setSpec({ nests: e.target.value as VentSpec["nests"] })}><option value="none">{t("없음")}</option><option value="one">{t("한쪽 벽")}</option><option value="both">{t("양쪽 벽")}</option></select></label><label>{t("횃대")}<select value={spec.perch ? 1 : 0} onChange={(e) => setSpec({ perch: e.target.value === "1" })}><option value={1}>{t("있음")}</option><option value={0}>{t("없음")}</option></select></label></>}
-              <label><i>{t("건물 층수")}<Tip k="floors" /></i><select value={spec.floors} onChange={(e) => { const f = Number(e.target.value); setFloor(0); setSpec({ floors: f, floor_birds: null }); }}>{[1, 2, 3].map((x) => <option key={x} value={x}>{t("{n}층", { n: x })}</option>)}</select></label>
+              <label><i>{t("건물 층수")}<Tip k="floors" /></i><select value={spec.floors} onChange={(e) => { const f = Number(e.target.value); setFloor(0); setSpec({ floors: f, floor_birds: null }); }}>{[1, 2, 3].map((x) => <option key={x} value={x}>{x === 1 ? t("단층 건물") : t("{n}층 건물", { n: x })}</option>)}</select></label>
               {spec.floors > 1 && <label><i>{t("층 바닥 모양")}<Tip k="kind" /></i><select value={spec.housing === "floor" && spec.floor_kind === "walk" ? "sealed" : spec.floor_kind} onChange={(e) => setSpec({ floor_kind: e.target.value as VentSpec["floor_kind"] })}>{spec.housing === "cage" && <option value="walk">{t("복도에만 바닥 (한 공간)")}</option>}<option value="side">{t("양옆 바닥, 가운데 뚫림 (한 공간)")}</option><option value="sealed">{t("층마다 막힌 바닥")}</option></select></label>}
               <label><i>{t("단열·틈새")}<Tip k="tight" /></i><select value={spec.tightness} onChange={(e) => setSpec({ tightness: e.target.value as VentSpec["tightness"] })}><option value="tight">{t("새 건물, 틈새 적음")}</option><option value="normal">{t("보통")}</option><option value="loose">{t("오래됨, 틈새 많음")}</option></select></label>
               <N tip="u" l={t("벽 열관류율")} u="W/㎡K" step={0.05} min={0.1} max={6} {...n("u_wall")} /><N tip="u" l={t("지붕 열관류율")} u="W/㎡K" step={0.05} min={0.1} max={6} {...n("u_roof")} />
             </div>
-            {cages && <p className="be-info">{t("{n}줄, 통로 {a}m, 단 간격 {p}cm, 케이지 높이 {h}m", { n: cages.at.length, a: cages.aisle.toFixed(2), p: Math.round(cages.pitch * 100), h: cages.bands[0][1].toFixed(1) })}{cages.pitch < (cages.stair ? 0.42 : 0.55) && <b> {t("처마가 낮아 단 간격이 실제보다 좁습니다. {n}단이면 처마 높이가 {h}m 이상이어야 합니다.", { n: spec.tiers, h: ((cages.stair ? 0.45 : 0.59) * spec.tiers + 0.35).toFixed(1) })}</b>}</p>}
+            <FloorHint spec={spec} on={(n) => { const s = spec; setFloor(0); setSpec({ ...s, housing: "cage", cage_form: s.housing === "cage" ? s.cage_form : "h", rows: 0, tiers: n, floors: 1, floor_birds: null }); }} />
+            {cages && <p className="be-info">{t("{n}줄, 통로 {a}m, 층 간격 {p}cm, 케이지 높이 {h}m", { n: cages.at.length, a: cages.aisle.toFixed(2), p: Math.round(cages.pitch * 100), h: cages.bands[0][1].toFixed(1) })}{cages.pitch < (cages.stair ? 0.42 : 0.55) && <b> {t("처마가 낮아 케이지 층 간격이 실제보다 좁습니다. {n}층이면 처마 높이가 {h}m 이상이어야 합니다.", { n: spec.tiers, h: ((cages.stair ? 0.45 : 0.59) * spec.tiers + 0.35).toFixed(1) })}</b>}</p>}
             <p className="be-info">{t("수수, 체중, 산란량은 날마다 입력하는 기록에서 가져옵니다.")}</p>
           </>}
           {tab === 1 && <div className="be-form">
@@ -137,7 +139,7 @@ export default function BarnEditor({ first = 0, token, farmId, house, data, onCl
             {([["mean", t("센서 여러 개의 평균"), t("계사 전체 평균과 비교합니다.")], ["set", t("조절기 설정값"), t("잰 값이 아니므로 비교하지 않고, 계산의 목표 온도로 씁니다.")], ["sensor", t("센서 한 개의 값"), t("그 센서 자리의 계산값과 비교합니다.")], ["unknown", t("잘 모름"), t("계사 평균과 견줘 참고로만 보여 줍니다.")]] as const).map(([k, a, b]) => <label key={k} className="be-pick"><input type="radio" checked={d.options.means === k} onChange={() => put({ ...d, options: { means: k, sensor: k === "sensor" ? d.options.sensor ?? sensors[0]?.id ?? null : null } })} /><span><b>{a}</b>{b}</span></label>)}
             {d.options.means === "sensor" && <label className="be-wide">{t("어느 센서인가요?")}<select value={d.options.sensor ?? ""} onChange={(e) => put({ ...d, options: { ...d.options, sensor: e.target.value || null } })}><option value="">{t("고르세요")}</option>{sensors.map((i) => <option key={i.id} value={i.id}>{i.name || t("센서")}</option>)}</select></label>}
             <h3>{t("센서")} <small>{t("{n}개", { n: sensors.length })}</small></h3>
-            <ul className="be-list">{sensors.map((i) => <li key={i.id}><button type="button" aria-pressed={sel === i.id} onClick={() => setSel(i.id)}>{i.name || t("센서")}<small>{t("앞에서 {x}m, 왼벽에서 {z}m, 높이 {y}m", { x: i.x, z: i.z, y: i.y })}{spec.floors > 1 ? ` · ${t("{n}층", { n: i.q + 1 })}` : ""}</small></button></li>)}</ul>
+            <ul className="be-list">{sensors.map((i) => <li key={i.id}><button type="button" aria-pressed={sel === i.id} onClick={() => setSel(i.id)}>{i.name || t("센서")}<small>{t("앞에서 {x}m, 왼벽에서 {z}m, 높이 {y}m", { x: i.x, z: i.z, y: i.y })}{spec.floors > 1 ? ` · ${t("건물 {n}층", { n: i.q + 1 })}` : ""}</small></button></li>)}</ul>
             <button type="button" className="btn-ghost" onClick={() => addOne("sensor")}>{t("센서 더하기")}</button>
           </>}
           {(tab === 2 || tab === 3) && picked && <Props key={picked.id} t={t} i={picked} spec={spec} on={(p) => edit(picked.id, p)} drop={drop} twin={twin} />}
@@ -176,7 +178,7 @@ function Props({ t, i, spec, on, drop, twin }: { t: ReturnType<typeof useT>; i: 
         {!fixed && i.kind !== "silo" && i.kind !== "feed" && i.kind !== "water" && <N l={t("바닥에서 높이")} u="m" step={0.1} v={i.y} min={0} max={spec.height} on={(y) => on({ y })} />}
         {i.kind !== "sensor" && i.kind !== "camera" && i.kind !== "fan" && <N l={t("길이")} u="m" step={0.1} v={i.len} min={0.05} max={spec.length} on={(len) => on({ len })} />}
         {!fixed && !["sensor", "camera", "feed", "water", "light", "fan"].includes(i.kind) && <><N l={t("폭")} u="m" step={0.1} v={i.wid} min={0.05} max={spec.width} on={(wid) => on({ wid })} /><N l={t("높이")} u="m" step={0.1} v={i.hei} min={0.05} max={i.kind === "silo" ? 20 : spec.height} on={(hei) => on({ hei })} /></>}
-        {spec.floors > 1 && !all && <label>{t("층")}<select value={i.q} onChange={(e) => on({ q: Number(e.target.value) })}>{Array.from({ length: spec.floors }, (_, q) => <option key={q} value={q}>{t("{n}층", { n: q + 1 })}</option>)}</select></label>}
+        {spec.floors > 1 && !all && <label>{t("건물 층")}<select value={i.q} onChange={(e) => on({ q: Number(e.target.value) })}>{Array.from({ length: spec.floors }, (_, q) => <option key={q} value={q}>{t("건물 {n}층", { n: q + 1 })}</option>)}</select></label>}
       </div>
       {spec.floors > 1 && all && <p className="be-info">{t("모든 층에 똑같이 놓입니다.")}</p>}
       <div className="be-tools"><button type="button" className="btn-ghost" onClick={twin}>{t("하나 더")}</button><button type="button" className="btn-ghost" onClick={drop}>{t("빼기")}</button></div>

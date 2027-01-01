@@ -7,6 +7,7 @@ import { useT } from "@/lib/i18n";
 import Barn3D, { type Hover, type Look, type Pin, type Sky } from "../vent/Barn3D";
 import { barnOf, quickField, spotsOf, type Field } from "../vent/barn.ts";
 import { FULL, legendCss, show, spanOf, tempCss, type Metric } from "../vent/color";
+import { TierTable, tierKey, tierOf, tierOptions, tierPins, type TierPick } from "../vent/Tiers";
 import { useCfd } from "../vent/useCfd";
 import BarnEditor from "./BarnEditor";
 import { KIND } from "./kinds";
@@ -35,6 +36,7 @@ export default function BarnDash({ token, farmId }: { token: string; farmId: num
   const [inside, setInside] = useState(false);
   const [walk, setWalk] = useState(0.1);
   const [body, setBody] = useState<Look["body"]>("solid");
+  const [tier, setTier] = useState<TierPick>(null);
   const [only, setOnly] = useState<number | null>(null);
   const [fine, setFine] = useState(false);
   const [flat, setFlat] = useState(false);
@@ -59,7 +61,7 @@ export default function BarnDash({ token, farmId }: { token: string; farmId: num
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, house?.id, load]);
   useEffect(() => { const a = setInterval(() => setTick((x) => x + 1), 60_000), b = setInterval(() => { if (hid && house?.layout && document.visibilityState === "visible") load(hid); }, 600_000); return () => { clearInterval(a); clearInterval(b); }; }, [hid, house?.layout, load]);
-  useEffect(() => { setAt(null); setPlay(false); setOnly(null); setHover(null); }, [hid]);
+  useEffect(() => { setAt(null); setPlay(false); setOnly(null); setTier(null); setHover(null); }, [hid]);
 
   const got = hid ? lives[hid] : undefined, live = house?.layout && got ? got.v : null;
   const total = live?.floors[0].run.steps.length ?? 0;
@@ -80,7 +82,7 @@ export default function BarnDash({ token, farmId }: { token: string; farmId: num
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const scene = useMemo(() => cases?.map((s, f) => ({ step: s, field: (!play && cfd.reports[f]?.field) || quickField(s) })) ?? [], [cases, key, play]);
   const range = useMemo(() => (scene.length ? spanOf(scene.filter((_, f) => only === null || shared || f === only).map((x) => x.field), metric) : null), [scene, metric, only, shared]);
-  const look = useMemo<Look>(() => ({ view, metric, plane: "cross", pos: 0.5, solid: "fog", dense: 0.42, wind: true, range, body, inside, walk }), [view, metric, range, body, inside, walk]);
+  const look = useMemo<Look>(() => ({ view, metric, plane: "cross", pos: 0.5, solid: "fog", dense: 0.42, wind: true, range, body, inside, walk, tier }), [view, metric, range, body, inside, walk, tier]);
   const step = steps?.[only ?? 0] ?? null, when = step?.at ?? "";
   const wx = useMemo(() => { if (!live || !when) return null; const k = live.weather.findIndex((w) => w.at.slice(0, 13) === when.slice(0, 13)); return live.weather[Math.max(0, k)]; }, [live, when]);
   const sky = useMemo<Sky | undefined>(() => (wx ? { hour: Number(when.slice(11, 13)) + Number(when.slice(14, 16)) / 60, sun: wx.sun, rain: wx.rain ?? 0, snow: wx.snow ?? 0 } : { hour: 12, sun: 300, rain: 0, snow: 0 }), [wx, when]);
@@ -109,9 +111,10 @@ export default function BarnDash({ token, farmId }: { token: string; farmId: num
       if (!ends.lo || lo < ends.lo[0]) ends.lo = [lo, A];
       if (!ends.hi || hi > ends.hi[0]) ends.hi = [hi, B];
     });
-    for (const e of [ends.lo, ends.hi]) if (e) out.push(e[1]);
+    if (!inside) for (const e of [ends.lo, ends.hi]) if (e) out.push(e[1]);
+    if (inside) out.push(...tierPins(t, barn, walk, shared ? 0 : only ?? 0, shared ? only ?? 0 : 0, tier));
     return out;
-  }, [barn, sensors, calcAt, reads, near, when, shared, bad, names, scene, play, metric, only, t]);
+  }, [barn, sensors, calcAt, reads, near, when, shared, bad, names, scene, play, metric, only, t, inside, walk, tier]);
 
   if (err && !data) return <p className="warn warn-error">{err}</p>;
   if (!data) return <div className="bh-skeleton" style={{ height: 560, borderRadius: 18 }} />;
@@ -163,7 +166,7 @@ export default function BarnDash({ token, farmId }: { token: string; farmId: num
               </div>
               {live.has_flock ? (
                 <div className="bd-hud bd-in">
-                  <small>{spec.floors > 1 && !shared ? `${t("{n}층", { n: (only ?? 0) + 1 })} · ` : ""}{t("계사 안 평균 (계산)")}</small>
+                  <small>{spec.floors > 1 && !shared ? `${t("건물 {n}층", { n: (only ?? 0) + 1 })} · ` : ""}{t("계사 안 평균 (계산)")}</small>
                   <strong style={{ color: tempCss(mean!) }}>{mean!.toFixed(1)}<em>℃</em></strong>
                   <dl>
                     <div><dt>{t("습도")}</dt><dd className={step.rh > spec.rh_max ? "is-bad" : undefined}>{step.rh}%</dd></div>
@@ -175,17 +178,22 @@ export default function BarnDash({ token, farmId }: { token: string; farmId: num
                   </dl>
                 </div>
               ) : <div className="bd-hud bd-in"><small>{t("계사 안")}</small><p>{t("지금 닭이 없는 계사라 계산하지 않습니다.")}</p></div>}
+              <div className="bd-bottom">
               <div className="bd-tools">
                 <Seg label={t("보기 방식")} v={view} on={setView} list={[["heat", t("히트맵")], ["flow", t("공기 흐름")]]} />
                 <Seg label={t("색으로 볼 값")} v={metric} on={setMetric} list={[["temp", t("온도")], ["rh", t("습도")], ["speed", t("풍속")], ["co2", "CO₂"]]} />
                 <Seg label={t("보는 자리")} v={inside ? "in" : "out"} on={(v) => setInside(v === "in")} list={[["out", t("밖에서")], ["in", t("통로에서")]]} />
                 <Seg label={t("구조물")} v={body} on={setBody} list={[["solid", t("구조물")], ["faint", t("흐리게")], ["off", t("끄기")]]} />
-                {spec.floors > 1 && <Seg label={t("보는 층")} v={only === null ? "all" : String(only)} on={(v) => setOnly(v === "all" ? null : Number(v))} list={[["all", t("모두")], ...Array.from({ length: spec.floors }, (_, q): [string, string] => [String(q), t("{n}층", { n: q + 1 })])]} />}
+                {spec.housing === "cage" && live.has_flock && <Seg label={t("보는 케이지 층")} v={tierKey(tier)} on={(v) => setTier(tierOf(v))} list={tierOptions(t, spec.tiers)} />}
+                {spec.floors > 1 && <Seg label={t("보는 건물 층")} v={only === null ? "all" : String(only)} on={(v) => setOnly(v === "all" ? null : Number(v))} list={[["all", t("모두")], ...Array.from({ length: spec.floors }, (_, q): [string, string] => [String(q), t("건물 {n}층", { n: q + 1 })])]} />}
                 <button type="button" aria-pressed={fine} onClick={() => setFine(!fine)} title={t("칸을 더 잘게 나눠 풉니다. 몇 분 걸릴 수 있습니다.")}>{t("정밀 계산")}</button>
                 <button type="button" onClick={() => (document.fullscreenElement ? document.exitFullscreen() : wrap.current?.requestFullscreen?.())}>{t("전체 화면")}</button>
               </div>
+              <div className="bd-aux">
               {inside && <label className="bd-walk"><span>{t("통로에서 선 자리")}</span><input type="range" min={0} max={100} value={Math.round(walk * 100)} onChange={(e) => setWalk(Number(e.target.value) / 100)} /></label>}
               {live.has_flock && <div className="bd-legend"><i style={{ background: legendCss(metric, range) }} /><p>{[0, 0.5, 1].map((p) => { const [a, b] = range ?? FULL[metric]; return <span key={p}>{show(metric, a + (b - a) * p)}</span>; })}</p></div>}
+              </div>
+              </div>
               {live.has_flock && !solved && !play && !cfd.failed && <div className="bd-load" role="status"><b>{t("공기 흐름 계산 중")} {progress}%</b><progress max={100} value={progress} /></div>}
               {hover && <HoverCard t={t} h={hover} live={live} spec={spec} barn={barn} field={scene[shared ? 0 : hover.f]?.field} step={steps![shared ? 0 : hover.f]} fanMm={fanMm} fanName={data.fans.find((f) => f.id === spec.fan_id)?.name ?? ""} reads={reads} names={names} />}
             </>
@@ -211,11 +219,12 @@ export default function BarnDash({ token, farmId }: { token: string; farmId: num
             {live.weather_warnings.length > 0 && <><h3>{t("날씨 주의")}</h3><ul className="bd-alerts">{live.weather_warnings.slice(0, 4).map((w, k) => <li key={k} className={`lv-${w.level}`}><div><b>{w.title}</b><span>{w.start === w.end ? md(w.start) : `${md(w.start)}~${md(w.end)}`}{w.guidance[0] ? ` · ${w.guidance[0]}` : ""}</span></div></li>)}</ul></>}
             <p className="bd-foot">{live.weather_source === "hourly" ? t("시간별 예보로 계산했습니다.") : t("하루 최저·최고 기온으로 시간대 흐름을 그려 계산했습니다.")} {t("쾌적 범위 {a}~{b}℃는 농촌진흥청 기준입니다.", { a: data.comfort[0], b: data.comfort[1] })}</p>
           </section>
+          {barn.housing === "cage" && live.has_flock && <section className="panel vt-tierpanel"><h2>{t("케이지 층별")}</h2>{scene[shared ? 0 : only ?? 0]?.field.real ? <TierTable barn={barn} field={scene[shared ? 0 : only ?? 0].field} storey={shared ? only ?? 0 : 0} pick={tier} onPick={setTier} /> : <p className="bd-quiet">{t("공기 흐름 계산이 끝나면 층마다 온도와 바람이 나옵니다.")}</p>}</section>}
           <section className="panel">
             <h2>{t("센서")}</h2>
             {sensors.length === 0 ? <p className="bd-quiet">{t("계사 고치기에서 센서 자리를 정하면 잰 값과 계산을 비교합니다.")}</p> : (
               <table className="bd-sensors"><thead><tr><th>{t("센서")}</th><th>{t("잰 값")}</th><th>{t("그때 계산")}</th><th>{t("차이")}</th></tr></thead><tbody>
-                {sensors.map((x) => { const r = reads[x.id], c = r?.temp != null ? pastCalc(live, x, r.at) : null, gap = c !== null && r?.temp != null ? r.temp - c : null; return <tr key={x.id} className={bad.has(x.id) ? `lv-${bad.get(x.id)}` : undefined}><th scope="row">{names.get(x.id)}{spec.floors > 1 ? <small>{t("{n}층", { n: x.q + 1 })}</small> : null}</th><td>{r ? <><b>{r.temp != null ? `${r.temp.toFixed(1)}℃` : "–"}</b>{r.rh != null ? ` ${Math.round(r.rh)}%` : ""}<small>{md(r.at)} {hm(r.at)}</small></> : <span className="bd-none">{t("없음")}</span>}</td><td>{c !== null ? `${c.toFixed(1)}℃` : "–"}</td><td>{gap !== null ? `${gap > 0 ? "+" : ""}${gap.toFixed(1)}` : "–"}</td></tr>; })}
+                {sensors.map((x) => { const r = reads[x.id], c = r?.temp != null ? pastCalc(live, x, r.at) : null, gap = c !== null && r?.temp != null ? r.temp - c : null; return <tr key={x.id} className={bad.has(x.id) ? `lv-${bad.get(x.id)}` : undefined}><th scope="row">{names.get(x.id)}{spec.floors > 1 ? <small>{t("건물 {n}층", { n: x.q + 1 })}</small> : null}</th><td>{r ? <><b>{r.temp != null ? `${r.temp.toFixed(1)}℃` : "–"}</b>{r.rh != null ? ` ${Math.round(r.rh)}%` : ""}<small>{md(r.at)} {hm(r.at)}</small></> : <span className="bd-none">{t("없음")}</span>}</td><td>{c !== null ? `${c.toFixed(1)}℃` : "–"}</td><td>{gap !== null ? `${gap > 0 ? "+" : ""}${gap.toFixed(1)}` : "–"}</td></tr>; })}
               </tbody></table>
             )}
             {house.can_input && sensors.length > 0 && <button type="button" className="btn-ghost" onClick={() => setEntry(true)}>{t("센서 값 넣기")}</button>}
@@ -253,7 +262,7 @@ function pastCalc(live: BarnLive, x: { x: number; y: number; z: number; q: numbe
 
 /** 경고 한 건의 제목과 설명 */
 function say(t: T, a: BarnAlert, names: Map<string, string>, floors: number): [string, string] {
-  const w = a.at ? `${md(a.at)} ${hm(a.at)}` : "", p = a.peak_at ? `${md(a.peak_at)} ${hm(a.peak_at)}` : w, v = a.value ?? 0, s = a.sensor ? names.get(a.sensor) ?? t("센서") : "", fl = a.floor !== undefined && floors > 1 ? `${t("{n}층", { n: a.floor + 1 })} ` : "", from = a.now ? t("지금부터") : t("{w}부터", { w }), h = a.hours ?? 0;
+  const w = a.at ? `${md(a.at)} ${hm(a.at)}` : "", p = a.peak_at ? `${md(a.peak_at)} ${hm(a.peak_at)}` : w, v = a.value ?? 0, s = a.sensor ? names.get(a.sensor) ?? t("센서") : "", fl = a.floor !== undefined && floors > 1 ? `${t("건물 {n}층", { n: a.floor + 1 })} ` : "", from = a.now ? t("지금부터") : t("{w}부터", { w }), h = a.hours ?? 0;
   switch (a.code) {
     case "cold": return [fl + t("계사가 {v}℃까지 식습니다", { v: v.toFixed(1) }), t("{from} {h}시간쯤 {l}℃ 아래입니다. 가장 추운 때는 {p}입니다. 밤 환기량을 줄이거나 난방을 준비하세요.", { from, h, l: a.limit!, p })];
     case "hot": return [fl + t("계사가 {v}℃까지 오릅니다", { v: v.toFixed(1) }), t("{from} {h}시간쯤 {l}℃를 넘습니다. 가장 더운 때는 {p}입니다. 팬과 쿨링패드를 점검하세요.", { from, h, l: a.limit!, p })];
@@ -301,10 +310,10 @@ function HoverCard({ t, h, live, spec, barn, field, step, fanMm, fanName, reads,
     rows.push([t("상태"), uses && step.fans > 0 ? t("열림 {p}%", { p: Math.round(step.opening) }) : t("닫힘")], [t("들어오는 공기"), `${step.out.toFixed(1)}℃ · ${step.out_rh}%`]);
     if (h.i && spec.pad_area > 0) rows.push([t("쿨링패드"), step.pad ? t("켜짐") : t("꺼짐")]);
   } else if (h.kind === "cage") {
-    title = `${(h.id && names.get(h.id) !== t(KIND.cage.name) && names.get(h.id)) || t("{n}번째 줄", { n: h.r! + 1 })} · ${t("{n}단", { n: h.t! + 1 })}`;
+    title = `${(h.id && names.get(h.id) !== t(KIND.cage.name) && names.get(h.id)) || t("{n}번째 줄", { n: h.r! + 1 })} · ${t("케이지 {n}층", { n: h.t! + 1 })}`;
     // 그 줄 그 단을 앞에서 뒤까지
     const v: number[] = []; for (let k = 0; k < 24; k++) v.push(field.temp[cellOf(field, barn, ((k + 0.5) / 24) * barn.length * 0.9 + barn.length * 0.05, h.y, h.z)]);
-    if (live.has_flock) rows.push([t("이 단 온도"), `${Math.min(...v).toFixed(1)}~${Math.max(...v).toFixed(1)}℃`]);
+    if (live.has_flock) rows.push([t("이 층 온도"), `${Math.min(...v).toFixed(1)}~${Math.max(...v).toFixed(1)}℃`]);
   } else if (h.kind === "sensor" && h.id) {
     const r = reads[h.id];
     rows.push([t("잰 값"), r ? `${r.temp ?? "–"}℃${r.rh != null ? ` · ${r.rh}%` : ""}${r.co2 != null ? ` · ${n0(r.co2)}ppm` : ""}` : t("없음")]);
@@ -312,7 +321,7 @@ function HoverCard({ t, h, live, spec, barn, field, step, fanMm, fanName, reads,
   }
   if (here) rows.push([t("이 자리"), here], [t("풍속"), `${field.speed[c].toFixed(2)}m/s`]);
   if (h.kind === "air" && live.has_flock) rows.push(["CO₂", `${n0(field.co2[c])}ppm`]);
-  if (spec.floors > 1) title = `${t("{n}층", { n: h.q + 1 })} · ${title}`;
+  if (spec.floors > 1) title = `${t("건물 {n}층", { n: h.q + 1 })} · ${title}`;
   return <div className="bd-tip" style={{ left: h.sx, top: h.sy, transform: `translate(${h.sx > h.w - 280 ? "calc(-100% - 14px)" : "16px"}, ${h.sy > h.h - 230 ? "calc(-100% - 10px)" : "16px"})` }}><b>{title}</b><dl>{rows.map(([a, b]) => <div key={a}><dt>{a}</dt><dd>{b}</dd></div>)}</dl>{!field.real && live.has_flock && <small>{t("계산이 끝나기 전의 어림값입니다")}</small>}</div>;
 }
 

@@ -28,6 +28,6 @@ function Sketch({ kind }: { kind: Kind }) {
 
 export default function Kinds({ spec, on }: { spec: VentSpec; on: (s: VentSpec) => void }) {
   const t = useT(), now = kindOf(spec);
-  const list: [Kind, string, string][] = [["floor", t("평사"), t("바닥에서 기르고 산란상, 횃대, 급이라인이 있음")], ["a", t("계단식 케이지 (A형)"), t("위 단이 뒤로 물러나고 가운데가 통로")], ["h", t("직립식 케이지 (H형)"), t("수직으로 쌓고 단마다 분뇨벨트")]];
+  const list: [Kind, string, string][] = [["floor", t("평사"), t("바닥에서 기르고 산란상, 횃대, 급이라인이 있음")], ["a", t("계단식 케이지 (A형)"), t("위층이 뒤로 물러나고 가운데가 통로")], ["h", t("직립식 케이지 (H형)"), t("수직으로 쌓고 층마다 분뇨벨트")]];
   return <div className="vt-kinds" role="group" aria-label={t("계사 안 구조")}>{list.map(([k, name, note]) => <button key={k} type="button" aria-pressed={now === k} onClick={() => on(switchTo(spec, k))}><Sketch kind={k} /><span><b>{name}</b><small>{note}</small></span></button>)}</div>;
 }

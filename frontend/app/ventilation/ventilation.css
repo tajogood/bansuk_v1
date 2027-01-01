@@ -15,7 +15,7 @@ html[data-theme="dark"] .vt-stage { background: linear-gradient(#17232c, #111a20
 .vt-3d:active { cursor: grabbing; }
 .vt-3d canvas { display: block; }
 .vt-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 12px 0; }
-.vt-toggle { display: flex; padding: 3px; gap: 3px; border-radius: 12px; background: var(--bs-surface-solid, #fff); border: 1px solid var(--bs-line); }
+.vt-toggle { display: flex; flex-wrap: wrap; max-width: 100%; box-sizing: border-box; padding: 3px; gap: 3px; border-radius: 12px; background: var(--bs-surface-solid, #fff); border: 1px solid var(--bs-line); }
 .vt-toggle button { border: 0; background: transparent; font: inherit; font-size: 14px; font-weight: 600; color: var(--bs-ink-2); padding: 7px 14px; border-radius: 9px; cursor: pointer; }
 .vt-toggle button[aria-pressed="true"] { background: #1f6b4f; color: #fff; }
 .vt-strip { display: flex; align-items: center; gap: 2px; padding: 10px 14px 0; font-size: 12px; color: var(--bs-ink-2); }
@@ -202,3 +202,17 @@ html[data-theme="dark"] .vt-stage { background: linear-gradient(#17232c, #111a20
 .vt-inner label > span { display: flex; align-items: center; gap: 6px; }
 .vt-inner em { font-style: normal; }
 .vt-stage .vt-parts { padding: 0 14px; }
+/* 3D 위의 이름표 */
+.b3-pins { position: absolute; inset: 0; pointer-events: none; overflow: hidden; } .b3-pins > div { position: absolute; left: 0; top: 0; will-change: transform; }
+.b3-pin { display: grid; grid-template-columns: auto auto; align-items: center; column-gap: 6px; padding: 4px 9px; border-radius: 9px; background: rgba(9, 20, 24, 0.8); border: 1px solid rgba(255, 255, 255, 0.18); color: #fff; font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; margin-bottom: 4px; }
+.b3-pin i { width: 9px; height: 9px; border-radius: 50%; } .b3-pin small { grid-column: 1 / -1; font-size: 11px; color: #bcd0c7; }
+.b3-pin.is-read { background: rgba(247, 252, 249, 0.95); color: #17241d; } .b3-pin.is-read small { color: #4b5b53; }
+.b3-pin.is-plain, .b3-pin.is-spot { display: block; font-size: 12.5px; } .b3-pin.is-lo { border-color: #5aa9ff; color: #bfe0ff; } .b3-pin.is-hi { border-color: #ff8a5c; color: #ffd0bd; }
+.b3-pin.lv-danger { border: 2px solid #ff4b3e; animation: b3-beat 1.4s infinite; } .b3-pin.lv-warn { border: 2px solid #ffab3d; } .b3-pin.lv-info { border: 2px solid #6da6ff; }
+@keyframes b3-beat { 50% { box-shadow: 0 0 0 7px rgba(255, 75, 62, 0.22); } }
+@media (prefers-reduced-motion: reduce) { .b3-pin.lv-danger { animation: none; } }
+.b3-pin.is-spot { transform: translateY(calc(100% + 10px)); }
+.b3-pin.is-tier { transform: translateY(50%); margin: 0; font-weight: 700; font-size: 14px; } .b3-pin.is-tier.is-on { background: #1f8f63; border-color: #9fe6c6; }
+.vt-tiers { margin: 2px 0 4px; } .vt-tiers .vt-cap { margin: 0 14px 8px; } .vt-tierpanel .vt-floors { margin: 0 0 8px; } .vt-tierpanel .vt-cap { margin: 0; } .vt-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 7px; }
+.vt-floorhint { margin: 10px 0 0; padding: 10px 14px; border-radius: 12px; background: var(--st-observe-soft, #fdf4d7); color: var(--bs-ink); font-size: 14px; line-height: 1.6; } .vt-floorhint button { margin-left: 6px; }
+.vt-toggle button { white-space: nowrap; }

@@ -12,11 +12,11 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 import type { VentStep } from "@/lib/api";
 import { fixtures, type Pick } from "./fixtures";
 import { parts } from "./parts";
-import { cageRows, spotsOf, type Barn, type Field } from "./barn.ts";
+import { cageRows, cellAt, laneOf, profile, spotsOf, type Barn, type Field } from "./barn.ts";
 import { type Body, colorOf, FULL, show as text, type Metric, type Range } from "./color";
 import type { Plane } from "./Slice";
 
-export type Look = { view: "flow" | "heat"; metric: Metric; plane: Plane; pos: number; solid: "fog" | "block" | "many" | "one"; dense: number; wind: boolean; range: Range; body: Body; inside: boolean; walk: number };
+export type Look = { view: "flow" | "heat"; metric: Metric; plane: Plane; pos: number; solid: "fog" | "block" | "many" | "one"; dense: number; wind: boolean; range: Range; body: Body; inside: boolean; walk: number; /** 케이지 층: null 계사 전체의 공기, -1 모든 케이지, 0부터 그 층 */ tier: number | null };
 type Floor = { step: VentStep; field: Field };
 /** playing: 시간을 흘려 보는 중. 이때는 바람을 풀지 않으므로 선을 그리지 않고 온도 안개만 보인다 */
 /** 가리킨 것과 그 자리 (계사 안 좌표 m, f: 몇 번째 묶음), sx·sy: 화면 자리 */
@@ -154,6 +154,24 @@ export default function Barn3D({ sky, pins, sel, onHover, onPick, playing, spec,
         const strips = spec.deck === "side" ? [[0, g.side], [W - g.side, W]] : [0, ...g.at.flatMap((z) => [z - g.wide / 2, z + g.wide / 2]), W].reduce<number[][]>((a, v, i, l) => (i % 2 ? a : [...a, [v, l[i + 1]]]), []);
         for (const [a, b] of strips) { const o = new THREE.Mesh(keep(new THREE.BoxGeometry(L, 0.1, b - a)), deckM); o.position.set(L / 2, storey * q, (a + b) / 2); grp.add(o); }
       }
+      // 케이지 층마다 앞면과 윗면: 그 자리 공기의 값으로 칠한다
+      const SEG = 48, skins = spec.housing !== "cage" ? [] : Array.from({ length: g.tiers }, (_, t) => {
+        const pos: number[] = [], ix: number[] = [], from: number[] = [];
+        g.cages.forEach((c, i) => {
+          if (Math.round((c.y0 - g.bands[c.q][0]) / g.pitch) !== t) return;
+          const out = i % 2 ? 1 : -1, p = profile(g, c, out), e = p.edge + out * 0.012, back = p.edge - out * p.d, top = c.y1 - 0.01;
+          for (const [a, b] of [[[p.y, e], [top, e]], [[top, e], [top, back]]]) for (let s = 0; s <= SEG; s++) {
+            const x = c.x0 + (s / SEG) * (c.x1 - c.x0), k = pos.length / 3;
+            pos.push(x, a[0], a[1], x, b[0], b[1]);
+            from.push(x, (c.y0 + c.y1) / 2, (c.z0 + c.z1) / 2);
+            if (s < SEG) ix.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
+          }
+        });
+        const geo = keep(new THREE.BufferGeometry());
+        geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(pos.length), 3)); geo.setIndex(ix);
+        const m = new THREE.Mesh(geo, keep(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true, opacity: 0.82 }))); m.visible = false; grp.add(m);
+        return { m, geo, from };
+      });
       const flaps: THREE.Mesh[] = [];
       if (spec.inlet !== "end") { const n = Math.max(4, Math.round(L / 3)), fg = keep(new THREE.BoxGeometry(1.2, 0.4, 0.08)); for (let i = 0; i < n; i++) for (let q = 0; q < spec.levels; q++) for (const z of [0, W]) { const o = new THREE.Mesh(fg, flapM); o.position.set(((i + 0.5) * L) / n, storey * (q + 0.88), z); grp.add(o); flaps.push(o); } }
       const sheets = Array.from({ length: 8 }, () => { const s = new THREE.Mesh(sheetG, keep(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }))); s.userData.f = f; s.visible = false; grp.add(s); return s; });
@@ -168,7 +186,7 @@ export default function Barn3D({ sky, pins, sel, onHover, onPick, playing, spec,
       const trail = new LineSegments2(lgeo, lineM);
       trail.frustumCulled = false; trail.renderOrder = 2;
       grp.add(trail);
-      return { f, kit, hubs, body, walls, fronts, flaps, sheets, fog, fogM, pos, age, ends, col, lgeo, trail, seen: null as Floor | null, look: null as Look | null };
+      return { f, kit, hubs, body, walls, fronts, flaps, skins, sheets, fog, fogM, pos, age, ends, col, lgeo, trail, seen: null as Floor | null, look: null as Look | null };
     }).filter((x) => x !== null);
     type Unit = (typeof units)[number];
 
@@ -184,7 +202,7 @@ export default function Barn3D({ sky, pins, sel, onHover, onPick, playing, spec,
 
     let moved = false, inside = false;
     // 통로에서 보기: 가운데에 가까운 통로에 서서 팬 쪽을 본다
-    const lanes = spec.housing === "cage" && g.lanes.length ? g.lanes.map(([a, b]) => (a + b) / 2) : [g.litter.length ? (g.litter[0].z0 + g.litter[0].z1) / 2 : W / 2], lane = lanes.reduce((a, z) => (Math.abs(z - W / 2) < Math.abs(a - W / 2) ? z : a), lanes[0]);
+    const mine = laneOf(spec, g), lane = (mine[0] + mine[1]) / 2;
     const stand = (walk: number) => {
       const y = (one ? 0 : lift * (only ?? 0)) + (one ? storey * Math.min(only ?? 0, spec.levels - 1) : 0) + 1.6, x = 0.6 + walk * (L - 4) - L / 2, look = ctl.target.clone().sub(cam.position).normalize();
       if (!inside) look.set(1, -0.03, 0).normalize();
@@ -236,9 +254,17 @@ export default function Barn3D({ sky, pins, sel, onHover, onPick, playing, spec,
     const c3 = new THREE.Color(), rgb = (k: Look, v: number) => { const [r, gg, b] = colorOf(k.metric, v, k.range); return c3.setRGB(r / 255, gg / 255, b / 255, THREE.SRGBColorSpace); };
     const paint = (u: Unit, F: Floor, k: Look) => {
       const fd = F.field, val = fd[k.metric], play = live.current.playing, some = fd.real || play; // 풀기 전에는 건물만 그린다
-      const heat = some && (play || k.view === "heat"), fog = heat && (k.solid === "fog" || k.view === "flow");
-      u.body.set(heat && k.solid === "block" ? "off" : k.body);
-      u.fog.visible = fog; u.trail.visible = fd.real && (!heat || (fog && k.wind)); u.sheets.forEach((s) => { s.visible = false; });
+      const tier = spec.housing === "cage" ? k.tier : null, skin = some && tier !== null && (play || k.view === "heat");
+      const heat = some && !skin && (play || k.view === "heat"), fog = heat && (k.solid === "fog" || k.view === "flow");
+      u.body.set(heat && k.solid === "block" ? "off" : tier !== null && k.body === "solid" && tier >= 0 ? "faint" : k.body);
+      u.skins.forEach((s, t) => {
+        s.m.visible = skin && (tier === -1 || tier === t);
+        if (!s.m.visible) return;
+        const col = s.geo.attributes.color as THREE.BufferAttribute;
+        for (let i = 0; i * 3 < s.from.length; i++) { const c = rgb(k, val[cellAt(fd, spec, s.from[i * 3], s.from[i * 3 + 1], s.from[i * 3 + 2])]); col.setXYZ(i * 2, c.r, c.g, c.b); col.setXYZ(i * 2 + 1, c.r, c.g, c.b); }
+        col.needsUpdate = true;
+      });
+      u.fog.visible = fog; u.trail.visible = fd.real && !skin && (!heat || (fog && k.wind)); u.sheets.forEach((s) => { s.visible = false; });
       u.fronts.forEach((o) => { o.material = F.step.pad ? padM : endM; });
       u.flaps.forEach((o) => { o.rotation.x = F.step.end ? 0 : (o.position.z > 0 ? 1 : -1) * Math.min(1.1, 0.1 + F.step.opening / 70); });
       if (!heat) return;
@@ -329,6 +355,8 @@ export default function Barn3D({ sky, pins, sel, onHover, onPick, playing, spec,
           if ((u.age[i] -= calm ? 0 : dt) < 0 || p[a] > L || p[a] < 0) spawn(u, fd, F.step.end, i);
           const q = i * 6, tail = TAIL + 0.12 / (0.1 + Math.hypot(vx, vy, vz));
           e[q] = p[a]; e[q + 1] = p[a + 1]; e[q + 2] = p[a + 2]; e[q + 3] = p[a] - vx * tail; e[q + 4] = p[a + 1] - vy * tail; e[q + 5] = p[a + 2] - vz * tail;
+          // 케이지 한 층만 볼 때는 그 높이를 지나는 바람만 그린다
+          if (k.tier !== null && k.tier >= 0 && spec.housing === "cage" && !g.bands.some(([y]) => p[a + 1] >= y + g.pitch * k.tier! - 0.05 && p[a + 1] <= y + g.pitch * (k.tier! + 1) + 0.05)) { e[q + 3] = e[q]; e[q + 4] = e[q + 1]; e[q + 5] = e[q + 2]; }
           rgb(k, val[at(fd, p[a], p[a + 1], p[a + 2])]);
           c[q] = c3.r; c[q + 1] = c3.g; c[q + 2] = c3.b; c[q + 3] = c3.r; c[q + 4] = c3.g; c[q + 5] = c3.b;
         }

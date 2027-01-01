@@ -4,7 +4,7 @@ import { k } from "@/lib/i18n";
 
 export type KindInfo = { name: string; group: "struct" | "line" | "device" | "etc"; len: number | "long"; wid: number; hei: number; y: number; color: string; air: boolean; note: string; only?: "cage" | "floor" };
 export const KIND: Record<BarnKind, KindInfo> = {
-  cage: { name: k("케이지 줄"), group: "struct", len: "long", wid: 1.26, hei: 2, y: 0.18, color: "#8fa39a", air: true, note: k("폭과 높이는 케이지 방식과 단수로 정해집니다"), only: "cage" },
+  cage: { name: k("케이지 줄"), group: "struct", len: "long", wid: 1.26, hei: 2, y: 0.18, color: "#8fa39a", air: true, note: k("폭과 높이는 케이지 방식과 층수로 정해집니다"), only: "cage" },
   nest: { name: k("산란상"), group: "struct", len: "long", wid: 1.3, hei: 1, y: 0.5, color: "#b98652", air: true, note: k("바람을 거의 막는 상자로 계산합니다"), only: "floor" },
   perch: { name: k("횃대"), group: "struct", len: "long", wid: 1.6, hei: 0.35, y: 0.7, color: "#9a7448", air: true, note: k("닭이 올라앉는 자리로 계산합니다"), only: "floor" },
   wall: { name: k("칸막이"), group: "struct", len: 0.12, wid: 6, hei: 2.4, y: 0, color: "#7d8b94", air: true, note: k("바람을 막는 벽으로 계산합니다") },

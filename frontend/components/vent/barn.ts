@@ -274,6 +274,25 @@ export function fieldOf(h: House): { field: Field; lo: number; hi: number; avg: 
   return { field: o, floors: Array.from({ length: lv }, (_, q): [number, number, number] => { const at = birds.filter((b) => b[2] === q), v = at.reduce((a, b) => a + b[1], 0); return [cut(0.01, q), cut(0.99, q), at.reduce((a, b) => a + b[0] * b[1], 0) / Math.max(1e-9, v)]; }), lo: cut(0.01), hi: cut(0.99), avg: sum / Math.max(1e-9, all) };
 }
 
+/** 통로에서 볼 때 서는 곳: 가운데에 가장 가까운 통로의 [왼, 오른] z */
+export function laneOf(s: Barn, g: ReturnType<typeof cageRows>): [number, number] {
+  const all: [number, number][] = s.housing === "cage" && g.lanes.length ? g.lanes : g.litter.length ? [[g.litter[0].z0, g.litter[0].z1]] : [[0, s.width]], mid = ([a, b]: [number, number]) => Math.abs((a + b) / 2 - s.width / 2);
+  return all.reduce((a, b) => (mid(b) < mid(a) ? b : a));
+}
+export const cellAt = (F: Field, s: { length: number; width: number; height: number }, x: number, y: number, z: number) => { const c = (v: number, n: number) => Math.max(0, Math.min(n - 1, Math.floor(v * n))); return c(x / s.length, F.nx) + F.nx * (c(y / s.height, F.ny) + F.ny * c(z / s.width, F.nz)); };
+export type TierStat = { temp: number; lo: number; hi: number; rh: number; speed: number; co2: number };
+/** 케이지 층(단)마다 닭 자리의 값. q: 건물의 몇 번째 층 */
+export function tierStats(F: Field, s: Barn, q: number): TierStat[] {
+  const g = cageRows(s);
+  if (s.housing !== "cage") return [];
+  return Array.from({ length: g.tiers }, (_, t): TierStat | null => {
+    const y = g.bands[q][0] + g.pitch * (t + 0.5), o = { temp: 0, lo: Infinity, hi: -Infinity, rh: 0, speed: 0, co2: 0 };
+    let n = 0;
+    for (const c of g.cages) if (c.q === q && Math.abs((c.y0 + c.y1) / 2 - y) < 1e-3) for (let i = 0; i < 40; i++) { const k = cellAt(F, s, c.x0 + ((i + 0.5) / 40) * (c.x1 - c.x0), y, (c.z0 + c.z1) / 2), v = F.temp[k]; o.temp += v; o.rh += F.rh[k]; o.speed += F.speed[k]; o.co2 += F.co2[k]; o.lo = Math.min(o.lo, v); o.hi = Math.max(o.hi, v); n++; }
+    return n ? { ...o, temp: o.temp / n, rh: o.rh / n, speed: o.speed / n, co2: o.co2 / n } : null;
+  }).filter((x) => x !== null);
+}
+
 /** CFD 가 끝나기 전이나 재생하는 동안 쓰는 72칸 값 */
 export function quickField(st: VentStep): Field {
   const nx = 24, ny = 6, nz = 8, n = nx * ny * nz, z = () => new Float32Array(n), o: Field = { nx, ny, nz, temp: z(), rh: z(), speed: z(), co2: z(), u: z(), v: z(), w: z(), real: false };

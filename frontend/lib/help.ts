@@ -841,7 +841,7 @@ export const HELP: HelpTopic[] = [
         steps: [
           l("'새로 지을 계사'를 고르고 크기와 수수를 넣습니다.", "Choose New house and enter the size and bird count."),
           l("'설계 점검'을 누르면 이 지역에서 가장 덥던 날과 춥던 날에 팬 대수별로 어떻게 되는지 나옵니다.", "Press Check design to see results by number of fans on the hottest and coldest days here."),
-          l("2층이나 3층 계사면 '층수'를 고르고, 나머지 값은 한 층 기준으로 넣습니다.", "For a two- or three-storey house, choose Floors and enter the other values for one floor."),
+          l("케이지가 몇 층으로 쌓였는지는 '케이지 층수'에 넣습니다. '건물 층수'는 건물 자체가 2층, 3층일 때만 바꿉니다.", "Enter how many levels the cages are stacked in under Cage tiers. Change Building storeys only if the building itself has two or three storeys."),
           l("'어떤 팬을 몇 대 달까요?'에 견적 받은 대당 가격을 넣으면 팬값과 전기료를 더해 가장 싼 모델과 대수를 추천합니다.", "Under Which fan, and how many?, enter quoted prices to get the model and count with the lowest total of fans and electricity."),
           l("여러 설계를 이름을 달리해 저장하면 나란히 견줄 수 있습니다.", "Save several designs under different names to compare them side by side."),
         ],
