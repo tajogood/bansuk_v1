@@ -19,7 +19,7 @@ SD_T, SD_C, SD_DAY = 0.5, 0.15, 1.0  # 잰 온도 ℃(센서 오차와 칸 크�
 TAU = 6 * 3600.0  # 남은 차이가 옅어지는 시간 (초)
 SD_ALL, SD_NEAR, NOISE = 1.0, 1.0, 0.3  # 계사 전체에 걸친 차이, 자리마다 다른 차이, 센서 오차 ℃
 REACH = (0.2, 1.5, 0.25)  # 자리마다 다른 차이가 닿는 거리: 길이의 몫, 높이 m, 폭의 몫
-ODD = 8.0  # 다른 센서들과 이만큼 더 다르면 고장이나 열풍기 곁으로 보고 뺀다 ℃
+ODD = 8.0  # 다른 센서들과 이만큼 더 다르면 그 자리만의 사정(입기구 앞, 열풍기 곁)으로 본다 ℃. 잰 값은 그대로 반영하되 계사 전체의 조건을 찾을 때는 가볍게 본다
 MAX_OBS = 48
 
 
@@ -90,7 +90,7 @@ def _odd(rows: list[dict], base: dict) -> set[str]:
 
 def fit(spec: dict, wx: list[dict], control: dict | None, sensors: dict[str, dict], readings: list[dict], daily: dict | None = None) -> dict | None:
     """sensors: {id: {x, y, z}}, readings: [{sensor, at, temp, rh, co2}] (시각순), daily: {lo, hi, date, at: 센서 id 또는 None(계사 평균)}.
-    돌려주는 것: spec(맞춘 조건), params, sensors(센서마다 맞추기 전·후와 시각별 목표), excluded. 쓸 실측값이 없으면 None."""
+    돌려주는 것: spec(맞춘 조건), params, sensors(센서마다 맞추기 전·후와 시각별 목표), apart. 쓸 실측값이 없으면 None."""
     start = dt.datetime.fromisoformat(wx[0]["at"])
     n = int((len(wx) - 1) * 3600 / V.DT) + 1
     rows = []
@@ -115,16 +115,16 @@ def fit(spec: dict, wx: list[dict], control: dict | None, sensors: dict[str, dic
     names = [k for k in PRIOR if control is None or k not in ("target", "co2_max")]
     lim = np.array([[PRIOR[k][1] / PRIOR[k][0], PRIOR[k][2] / PRIOR[k][0]] for k in names])
     base = _solve([spec], short, control)[0]
-    excluded = _odd(rows, base)
+    apart = _odd(rows, base)
     full = _solve([spec], wx[:min(len(wx), lead // 4 + len(short))], control)[0] if lead else base  # 반영하기 전 계산 (어제 0시부터)
-    used = [r for r in rows if r["sensor"] not in excluded]
+    used = rows
 
     # 자주 재는 센서가 다른 값을 덮지 않게 솎고, 한 센서의 무게를 묶는다
     obs: list[tuple] = []  # (종류, 걸음, 칸, 값, 표준편차)
     for sid in {r["sensor"] for r in used}:
         mine = [r for r in used if r["sensor"] == sid]
         mine = [mine[i] for i in sorted({round(j) for j in np.linspace(0, len(mine) - 1, min(len(mine), MAX_OBS))})]
-        k = math.sqrt(max(1.0, len(mine) / 6))
+        k = math.sqrt(max(1.0, len(mine) / 6)) * (4 if sid in apart else 1)
         for r in mine:
             if r["temp"] is not None:
                 obs.append(("t", r["s"], r["cell"], r["temp"], SD_T * k, sid))
@@ -137,7 +137,7 @@ def fit(spec: dict, wx: list[dict], control: dict | None, sensors: dict[str, dic
         if len(line):
             obs += [("t", a + int(f(line)), cell, v, SD_DAY, None) for f, v in ((np.argmin, daily["lo"]), (np.argmax, daily["hi"])) if v is not None]
     if not obs:
-        return None if not used else _done(spec, spec, names, np.zeros(len(names)), full, used, excluded, sensors, n, None, lead)
+        return None if not used else _done(spec, spec, names, np.zeros(len(names)), full, used, apart, sensors, n, None, lead)
 
     y, sd = np.array([o[3] for o in obs]), np.array([o[4] for o in obs])
 
@@ -168,7 +168,7 @@ def fit(spec: dict, wx: list[dict], control: dict | None, sensors: dict[str, dic
     x = np.clip((X * w[:, None]).sum(0) / w.sum(), lim[:, 0], lim[:, 1])
     best = _solve([_apply(spec, names, x)], short, control)[0]
     hx = look(best)
-    return _done(spec, _apply(spec, names, x), names, x, full, used, excluded, sensors, n, (obs, y, sd, hx, _slope(tried, x, 1.0), x), lead)
+    return _done(spec, _apply(spec, names, x), names, x, full, used, apart, sensors, n, (obs, y, sd, hx, _slope(tried, x, 1.0), x), lead)
 
 
 def _cloud(m: int, k: int) -> np.ndarray:
@@ -189,7 +189,7 @@ def _leap(x: np.ndarray, h: np.ndarray, J: np.ndarray, y: np.ndarray, sd: np.nda
     return x + np.linalg.solve(Jw.T @ Jw + np.eye(len(x)), Jw.T @ ((y - h) / sd) - x)
 
 
-def _done(spec, tuned, names, x, full, used, excluded, sensors, n, lin, lead) -> dict:
+def _done(spec, tuned, names, x, full, used, apart, sensors, n, lin, lead) -> dict:
     ids = sorted({r["sensor"] for r in used if r["temp"] is not None or r["rh"] is not None})
     out = {}
     for sid in ids:
@@ -211,7 +211,7 @@ def _done(spec, tuned, names, x, full, used, excluded, sensors, n, lin, lead) ->
     for k, v in zip(names, x, strict=True):
         if abs(v) * PRIOR[k][0] > (0.3 if k == "target" else 0.03):
             params[k] = {"from": round(spec.get(k, 1.0), 2), "to": round(tuned[k], 2), "edge": bool(min(abs(v - PRIOR[k][1] / PRIOR[k][0]), abs(v - PRIOR[k][2] / PRIOR[k][0])) < 1e-6)}
-    return {"spec": tuned, "params": params, "sensors": out, "excluded": sorted(excluded), "blind": _blind(spec, out, lin)}
+    return {"spec": tuned, "params": params, "sensors": out, "apart": sorted(apart), "blind": _blind(spec, out, lin)}
 
 
 def _blind(spec: dict, out: dict, lin) -> float | None:
@@ -295,4 +295,4 @@ def public(got: dict, steps: list[dict]) -> dict:
             s = v["temp"]["last"]
             r.update(at=steps[s]["at"], temp=round(v["got"], 1), before=round(v["before"], 1), after=steps[s]["cells"][v["cell"][0] * V.NJ + v["cell"][1]])
         rows.append(r)
-    return {"params": got["params"], "sensors": rows, "excluded": got["excluded"], "blind": got["blind"]}
+    return {"params": got["params"], "sensors": rows, "apart": got["apart"], "blind": got["blind"]}

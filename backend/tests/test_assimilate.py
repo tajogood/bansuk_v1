@@ -62,13 +62,16 @@ def test_near_changes_more_than_far():
     assert d[1] < d[6] - 1 and d[1] < d[10] - 1 and d[1] < -1.5
 
 
-def test_odd_sensor_left_out():
-    base = _steps(SP)
-    obs = _read(base, "abc", [33])
-    obs[2]["temp"] += 20
-    got = A.fit(SP, WX, None, SENS, obs)
-    assert got["excluded"] == ["c"] and "c" not in got["sensors"]
-    assert A.fit(SP, WX, None, SENS, obs[2:])["excluded"] == []  # 혼자면 견줄 것이 없어 믿는다
+def test_far_off_reading_is_kept():
+    """혼자 크게 달라도 실측은 버리지 않는다. 그 자리는 잰 값을 따르고 다른 센서 자리는 제 값을 지킨다."""
+    obs = _read(_steps(SP), "abc", [33])
+    obs[0]["temp"] -= 12
+    st, pub = _after(obs)
+    assert pub["apart"] == ["a"] and {r["id"] for r in pub["sensors"]} == {"a", "b", "c"}
+    for r in pub["sensors"]:
+        assert abs(r["after"] - r["temp"]) < 1.5
+    one = _after(obs[:1])[1]
+    assert one["apart"] == [] and abs(one["sensors"][0]["after"] - obs[0]["temp"]) < 1
 
 
 def test_humidity_and_manual_fans():

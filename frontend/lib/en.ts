@@ -4736,7 +4736,6 @@ export const EN: Record<string, string> = {
   "계사 고치기에서 센서 자리를 정하고 잰 값을 넣으면 그 값에 맞춰 계산합니다.": "Place sensors under Edit house and enter measured values to fit the calculation to them.",
   "반영 전 계산": "Calculated before",
   "반영한 계산": "Fitted",
-  "뺌": "Left out",
   "어제부터 잰 값이 있으면 계사 전체를 그 값에 맞춰 다시 계산합니다.": "If there are measurements since yesterday, the whole house is recalculated to match them.",
   "실제 설정 온도 {v}℃": "actual set point {v}℃",
   "팬 성능 {v}%": "fan performance {v}%",
@@ -4748,8 +4747,7 @@ export const EN: Record<string, string> = {
   "센서를 하나씩 빼고 그 자리를 맞혀 보면 평균 {v}℃ 차이가 납니다.": "Leaving out each sensor in turn and predicting its spot gives an average difference of {v}℃.",
   "잰 값으로 짐작한 계사 상태: {x}.": "House condition estimated from measurements: {x}.",
   "센서가 적으면 실제 원인은 다를 수 있습니다.": "With few sensors the real cause may be different.",
-  "{s} 값은 다른 센서와 너무 달라 계산에서 뺐습니다. 센서나 자리를 확인해 주세요.": "{s} differs too much from the other sensors and was left out. Check the sensor or its position.",
-  "{s} 센서 값을 계산에서 뺐습니다": "{s} was left out of the calculation",
-  "{w}에 잰 {v}℃가 다른 센서와 너무 다릅니다. 센서가 고장 났거나 열풍기, 햇볕 가까이에 있지 않은지 확인하세요.": "The {v}℃ measured at {w} differs too much from the other sensors. Check whether the sensor is faulty or close to a heater or sunlight.",
   "잰 값을 넣으면 계사 전체를 그 값에 맞춰 계산합니다": "Enter measured values and the whole house is calculated to match them",
+  "{s} 센서 자리가 다른 곳과 많이 다릅니다": "The spot at sensor {s} differs a lot from the rest",
+  "{w}에 잰 값은 {v}℃입니다. 계산에는 그대로 반영했습니다. 이 자리의 입기창, 열풍기나 센서 상태를 살펴보세요.": "{v}℃ was measured at {w}. It is used in the calculation as it is. Check the inlet, heater or sensor at this spot.",
 };

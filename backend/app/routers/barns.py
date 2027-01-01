@@ -354,8 +354,8 @@ def _alerts(sp: dict, h: House, layout: dict, floors: list[dict], shared: bool, 
                 s = steps[_step_of(steps, r["at"])]
                 y = i["y"] + (i["q"] * sp["height"] if shared else 0)
                 calc = s["cells"][cell_at(s, sp, i["x"], y, i["z"])]
-                # 잰 값은 계산에 반영하므로, 다른 센서들과 너무 달라 뺀 것만 알린다
-                if fit and sid in fit["excluded"]:
+                # 잰 값은 모두 계산에 반영한다. 다른 센서들과 크게 다른 자리는 한번 살펴보라고 알린다
+                if fit and sid in fit["apart"]:
                     add("info", "sensor_gap", sensor=sid, value=r["temp"], calc=round(calc, 1), at=r["at"])
         if r["co2"] is not None and r["co2"] > sp["co2_max"]:
             add("warn", "sensor_co2", sensor=sid, value=r["co2"], at=r["at"], limit=sp["co2_max"])
