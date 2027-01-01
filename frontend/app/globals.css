@@ -1401,3 +1401,6 @@ body.bs-on .bell-panel.is-float .bell-all { color: var(--bs-barn); border-color:
 
 /* 계군 고유번호 */
 .fk-no { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* 농장 대시보드 탭 (3D 계사 묶음보다 먼저 보이므로 여기에 둔다) */
+.bf-tabs { display: flex; gap: 4px; margin: 0 0 14px; border-bottom: 1px solid var(--bs-line, #dfe5eb); } .bf-tabs button { font: inherit; font-weight: 600; font-size: 15px; padding: 10px 16px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--bs-ink-2, #4b5b53); cursor: pointer; margin-bottom: -1px; } .bf-tabs button[aria-pressed="true"] { color: var(--bs-ink, #17241d); border-bottom-color: #1f8f63; }
