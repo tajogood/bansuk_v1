@@ -353,7 +353,7 @@ def delete_flock(flock_id: int, user: User = Depends(current_user), db: Session 
         db.delete(l)
     db.flush()
     db.query(DailyRecord).filter(DailyRecord.flock_id == f.id).update({DailyRecord.flock_id: None}, synchronize_session=False)
-    from ..models import FlockProgram, LabOrder, LabSubmission, NecropsyCase, ProgramUse, Vaccination
+    from ..models import FlockOrigin, FlockProgram, LabOrder, LabSubmission, NecropsyCase, ProgramUse, ProgramUseDay, Vaccination
 
     if db.query(Vaccination).filter(Vaccination.flock_id == f.id).first():
         raise HTTPException(400, "접종 기록이 있는 계군은 지울 수 없습니다")
@@ -361,6 +361,9 @@ def delete_flock(flock_id: int, user: User = Depends(current_user), db: Session 
         for x in db.query(m).filter(m.flock_id == f.id):
             x.flock_id = None
     db.query(FlockProgram).filter(FlockProgram.flock_id == f.id).delete(synchronize_session=False)
+    db.query(FlockOrigin).filter(FlockOrigin.flock_id == f.id).delete(synchronize_session=False)
+    for u in db.query(ProgramUse).filter(ProgramUse.flock_id == f.id, ProgramUse.left_on.is_(None)):
+        db.query(ProgramUseDay).filter(ProgramUseDay.use_id == u.id).delete(synchronize_session=False)
     db.query(ProgramUse).filter(ProgramUse.flock_id == f.id, ProgramUse.left_on.is_(None)).delete(synchronize_session=False)  # 잘못 등록한 계군이므로 보관도 지운다
     db.query(NecropsyCase).filter(NecropsyCase.flock_id == f.id).update({NecropsyCase.flock_id: None}, synchronize_session=False)
     farm_id = f.farm_id

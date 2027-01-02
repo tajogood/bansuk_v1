@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from ..audit import audit
 from ..db import get_db
-from ..models import Flock, FlockProgram, PlannedVaccination, ProgramItem, User, Vaccination, Vaccine, VaccineProgram
+from ..models import Flock, FlockProgram, PlannedVaccination, ProgramItem, ProgramUse, User, Vaccination, Vaccine, VaccineProgram
 from ..security import BANSUK_ROLES, cid_eq, current_cid, current_user, owned, require_farm, require_own_farm, managed_farm_ids
 from ..services import vaccines as svc
 from ..services.flocks import age_days
@@ -474,6 +474,7 @@ def flock_vaccination(flock_id: int, user: User = Depends(current_user), db: Ses
             }
             for a in assigns
         ],
+        "origin": next((u.origin for u in db.query(ProgramUse).filter(ProgramUse.flock_id == f.id, cid_eq(ProgramUse.consultancy_id), ProgramUse.left_on.is_(None))), None),
         "schedule": svc.schedule(db, f, today),
         "vaccinations": [
             _vaccination_dict(v, vac, names, houses)

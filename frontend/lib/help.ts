@@ -475,14 +475,16 @@ export const HELP: HelpTopic[] = [
         steps: [
           l("'기록 없음'은 아직 아무도 적지 않은 계군입니다. '기록하기'를 눌러 적용 중이면 프로그램과 시작일을, 아니면 '적용 안 함'을 고릅니다.", "No record means nobody has recorded it yet. Choose On program with the program and start date, or No program."),
           l("여러 계군이 같으면 왼쪽 칸을 골라 한 번에 적습니다.", "Tick several flocks to record them together."),
+          l("육성사에서 프로그램을 적용하고 산란동으로 옮긴 계군은 '육성 때 적용'입니다. 부화일이 같은 육성 계군이 하나면 저절로 이어지고, 아니면 '기록하기'에서 어느 육성 계군 출신인지 고릅니다. 나뉘어 들어간 동은 함께 골라 한 번에 정합니다.", "Flocks moved from a rearing house where the program was applied show as During rearing. They link by themselves when exactly one rearing flock has the same hatch date; otherwise pick the rearing flock in Record. Select split houses together."),
         ],
       },
       {
         title: l("보관 기록", "Kept records"),
         steps: [
-          l("프로그램 일정, 실제 접종, 산란율 요약을 계군마다 저절로 복사해 둡니다. 따로 저장할 것은 없습니다.", "The schedule, actual vaccinations and a lay rate summary are copied for each flock automatically."),
+          l("프로그램 일정, 실제 접종, 육성부터의 생산일보를 계군마다 저절로 복사해 둡니다. 농장이 일보를 고치면 같이 바뀝니다. 따로 저장할 것은 없습니다.", "The schedule, actual vaccinations and daily records from rearing onward are copied for each flock automatically and follow the farm's corrections."),
+          l("'내역 보기'의 생산일보에서 주령별 그래프와 표를 보고, 날짜별 전체를 내려받습니다.", "Open Details, Daily records for weekly charts and tables, and download every day."),
           l("농장을 '사용 안 함'으로 하거나 계약을 '검사만 의뢰'로 바꾸면 그날 내용으로 굳고, 그 뒤 농장 기록은 들어오지 않습니다.", "When a farm is deactivated or switched to test-only, the record freezes on that day and later farm data is not added."),
-          l("단가·금액과 일일 기록 원본은 보관하지 않습니다.", "Prices, amounts and raw daily records are not kept."),
+          l("단가·금액과 일보의 메모는 보관하지 않습니다.", "Prices, amounts and daily record notes are not kept."),
         ],
       },
     ],

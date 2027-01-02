@@ -461,7 +461,7 @@ export type LayStats = { days: number; avg_lay: number; peak7_lay: number | null
 export type LineageVersion = {
   id: number; version: number; label: string; active: boolean; status?: string; farm: string | null; created_at: string | null; created_by: string | null;
   ref_date: string | null; description: string | null; change_log: ChangeLog[]; diff: DiffRow[]; items: AdviceItem[]; validation: Validation[]; coverage?: Coverage[];
-  flocks: (AdviceFlock & { farm: string | null; from: string; lay: LayStats | null; left_on?: string })[];
+  flocks: (AdviceFlock & { farm: string | null; from: string; lay: LayStats | null; left_on?: string; origin?: string })[];
 };
 export type SignalRow = { id: number; scope: "national" | "region" | "farm"; region: string | null; farm_id: number | null; farm: string | null; disease: string; kind: "outbreak" | "damage" | "risk"; from_date: string; to_date: string | null; note: string | null; created_by: string | null; active: boolean };
 export type AutoSignal = { disease: string; count: number; confirmed: number; regions: [string, number][]; farms: number; last: string; trending: boolean };
@@ -500,10 +500,13 @@ export type ScheduleRow = {
   done: { id: number; date: string; lot: string | null } | null;
 };
 export type VaccinationRow = { id: number; date: string; vaccine: { id: number; name: string; kind: string } | null; route: string | null; birds: number | null; lot: string | null; program_item_id: number | null; performed_by: string | null; house: string | null; note: string | null };
+/** 산란 계군이 물려받은 프로그램: 어느 육성 계군 출신인지 */
+export type ProgramOrigin = { how: "manual" | "auto"; flock_id: number | null; code: string | null; farm: string | null; house: string | null; program_id: number; label: string };
 export type FlockVaccination = {
   flock: { id: number; name: string | null; code?: string | null; placed_on: string; placed_count: number; status: string; age_days: number; farm: { id: number; name: string } | null; closed_on: string | null };
   current: { program_id: number | null; label: string | null; from: string } | null;
   history: { id: number; program_id: number | null; label: string | null; from: string; to: string | null; reason: string | null; set_by: string | null }[];
+  origin: ProgramOrigin | null;
   schedule: ScheduleRow[];
   vaccinations: VaccinationRow[];
   can_edit: boolean;

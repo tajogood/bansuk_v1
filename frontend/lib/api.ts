@@ -3,6 +3,7 @@ import { reportNetwork } from "./monitor";
 import type {
   LayStats,
   VaccineComponent,
+  ProgramOrigin,
   OpinionGuide,
   OeCase,
   OePhrase,
@@ -1292,11 +1293,16 @@ export const farmReportsApi = {
 };
 
 /* ---------- 프로그램 적용 기록 (컨설팅사) ---------- */
-export type ProgramUseFlock = { flock_id: number; farm_id: number; farm: string; house: string | null; house_kind: string | null; code: string | null; placed_on: string; age_days: number; state: "on" | "off" | "unset"; program_id: number | null; label: string | null; since: string | null; reason: string | null };
-export type ProgramUseRecord = { id: number; farm: string; region: string | null; flock_id: number; code: string | null; houses: string[]; breed: string | null; placed_on: string; placed_count: number; closed_on: string | null; state: "on" | "off" | "unset"; label: string | null; programs: string[]; shots: number; due: number; done: number; lay: LayStats | null; left_on: string | null; updated_at: string | null };
+export type ProgramUseFlock = { flock_id: number; farm_id: number; farm: string; house: string | null; house_kind: string | null; code: string | null; placed_on: string; age_days: number; began: string; state: "on" | "from" | "off" | "unset"; origin: ProgramOrigin | null; program_id: number | null; label: string | null; since: string | null; reason: string | null };
+export type ProgramUseRecord = { id: number; farm: string; region: string | null; flock_id: number; code: string | null; houses: string[]; breed: string | null; placed_on: string; placed_count: number; closed_on: string | null; state: "on" | "from" | "off" | "unset"; origin: ProgramOrigin | null; days: number; label: string | null; programs: string[]; shots: number; due: number; done: number; lay: LayStats | null; left_on: string | null; updated_at: string | null };
 export type ProgramUseLine = { program: string | null; planned_age: number | null; planned_on: string | null; vaccine: string | null; kind: string | null; components: VaccineComponent[]; route: string | null; dose: string | null; condition: string | null; date: string | null; age: number | null; lot: string | null; birds: number | null; by: string | null; status: "done" | "missed" | "upcoming" | "optional" | "extra" };
 export type ProgramUseList = { today: string; flocks: ProgramUseFlock[]; records: ProgramUseRecord[] };
+export type ProgramUseDay = { date: string; age_days: number; house: string; stage: "rearing" | "laying"; total_eggs: number | null; lay_rate: number | null; feed_per_bird_g: number | null; water_per_bird_ml: number | null; bird_count: number | null; mortality: number | null; egg_weight: number | null } & Record<string, string | number | null>;
+export type OriginOption = { flock_id: number; farm: string; house: string; code: string | null; placed_on: string; gap_days: number; programs: string[]; same_farm: boolean };
 export const programUseApi = {
+  days: (t: string, id: number) => request<{ rows: ProgramUseDay[]; fields: string[] }>(`/api/program-use/${id}/days`, {}, t),
+  originOptions: (t: string, flockId: number) => request<{ flocks: OriginOption[] }>(`/api/program-use/origin-options?flock_id=${flockId}`, {}, t),
+  setOrigin: (t: string, b: { flock_ids: number[]; source_flock_id?: number | null; program_id?: number | null }) => request<{ ok: boolean }>("/api/program-use/origin", { method: "PUT", body: JSON.stringify(b) }, t),
   list: (t: string) => request<ProgramUseList>("/api/program-use", {}, t),
   one: (t: string, id: number) => request<ProgramUseRecord & { periods: { label: string | null; from: string; to: string | null; reason: string | null; set_by: string | null }[]; lines: ProgramUseLine[] }>(`/api/program-use/${id}`, {}, t),
   lines: (t: string) => request<{ rows: (ProgramUseLine & { farm: string; code: string | null; breed: string | null; placed_on: string })[] }>("/api/program-use/lines", {}, t),

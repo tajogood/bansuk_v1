@@ -41,6 +41,7 @@ EXACT: dict[str, str] = {
     ' 외': ' and more',
     '산란율이 서서히 떨어지고 있습니다': 'Lay rate is slowly declining',
     '점등 타이머 확인': 'Check the light timer',
+    '산란 계군 출신 지정': 'Flock origin set',
     '계사 일정 저장': 'House schedule saved', '계사 일정 삭제': 'House schedule deleted',
     ' 급수 감소는 질병의 첫 신호일 수 있습니다.': ' A drop in water intake can be the first sign of disease.',
     '매우 낮음': 'very low',

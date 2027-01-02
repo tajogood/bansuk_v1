@@ -324,22 +324,9 @@ class AnalysisDashboard(Base):
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
 
-class DailyRecord(Base):
-    """계사별 하루 생산 기록. 원자료만 저장한다."""
+class DailyValues:
+    """생산일보 한 줄의 수치. 농장의 일일 기록(DailyRecord)과 컨설팅사 보관분(ProgramUseDay)이 같은 칸을 쓴다."""
 
-    __tablename__ = "daily_record"
-    __table_args__ = (UniqueConstraint("house_id", "date", name="uq_daily_house_date"),)
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    farm_id: Mapped[int] = mapped_column(ForeignKey("farm.id"), index=True)
-    house_id: Mapped[int] = mapped_column(ForeignKey("house.id"), index=True)
-    flock_id: Mapped[int | None] = mapped_column(ForeignKey("flock.id"), index=True)
-    date: Mapped[dt.date] = mapped_column(Date, index=True)
-
-    # 수수: 그날 끝 기준. 보통 전일 수수 - 폐사 - 도태로 자동 계산하고,
-    # 실사 등으로 직접 고친 날은 bird_count_manual=True로 표시해 자동 재계산에서 뺀다.
-    bird_count: Mapped[int | None] = mapped_column(Integer)
-    bird_count_manual: Mapped[bool] = mapped_column(Boolean, default=False)
     mortality: Mapped[int | None] = mapped_column(Integer)
     cull: Mapped[int | None] = mapped_column(Integer)
     shipped: Mapped[int | None] = mapped_column(Integer)  # 일부 출하·전출 (전량 출하는 계군 종료)
@@ -380,6 +367,27 @@ class DailyRecord(Base):
     feed_in_kg: Mapped[float | None] = mapped_column(Float)  # 사료 입고
     feed_brand: Mapped[str | None] = mapped_column(String(40))  # 사료 회사
     feed_type: Mapped[str | None] = mapped_column(String(40))  # 사료 종류 (산란중기, 피크사료 등)
+
+    def egg(self, grade: str) -> int | None:
+        return getattr(self, f"egg_{grade}")
+
+
+class DailyRecord(DailyValues, Base):
+    """계사별 하루 생산 기록. 원자료만 저장한다."""
+
+    __tablename__ = "daily_record"
+    __table_args__ = (UniqueConstraint("house_id", "date", name="uq_daily_house_date"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farm.id"), index=True)
+    house_id: Mapped[int] = mapped_column(ForeignKey("house.id"), index=True)
+    flock_id: Mapped[int | None] = mapped_column(ForeignKey("flock.id"), index=True)
+    date: Mapped[dt.date] = mapped_column(Date, index=True)
+
+    # 수수: 그날 끝 기준. 보통 전일 수수 - 폐사 - 도태로 자동 계산하고,
+    # 실사 등으로 직접 고친 날은 bird_count_manual=True로 표시해 자동 재계산에서 뺀다.
+    bird_count: Mapped[int | None] = mapped_column(Integer)
+    bird_count_manual: Mapped[bool] = mapped_column(Boolean, default=False)
     memo: Mapped[str | None] = mapped_column(Text)
 
     source: Mapped[str] = mapped_column(String(20), default="manual")  # manual | upload | sensor
@@ -387,9 +395,6 @@ class DailyRecord(Base):
     updated_at: Mapped[dt.datetime] = mapped_column(
         DateTime, server_default=func.now(), onupdate=func.now()
     )
-
-    def egg(self, grade: str) -> int | None:
-        return getattr(self, f"egg_{grade}")
 
 
 # ---------------------------------------------------------------------------
@@ -766,17 +771,48 @@ class ProgramUse(Base):
     breed: Mapped[str | None] = mapped_column(String(50))
     hatchery: Mapped[str | None] = mapped_column(String(100))
     placed_on: Mapped[dt.date] = mapped_column(Date)
+    hatched_on: Mapped[dt.date | None] = mapped_column(Date)  # 부화한 날. 중추를 사 왔으면 입추일보다 앞이다
     placed_count: Mapped[int] = mapped_column(Integer)
     closed_on: Mapped[dt.date | None] = mapped_column(Date)
-    state: Mapped[str] = mapped_column(String(8))  # on(적용 중) | off(적용 안 함) | unset(접종만 있고 프로그램 기록 없음)
+    state: Mapped[str] = mapped_column(String(8))  # on(적용 중) | from(육성 때 적용) | off(적용 안 함) | unset(접종만 있고 프로그램 기록 없음)
     program_id: Mapped[int | None] = mapped_column(Integer, index=True)  # 마지막으로 적용한 버전
     program_label: Mapped[str | None] = mapped_column(String(120))
     periods: Mapped[list] = mapped_column(JSON, default=list)  # [{program_id, name, version, label, from, to, reason, set_by, items: [...]}]
     shots: Mapped[list] = mapped_column(JSON, default=list)  # 실제 접종 [{date, age_days, vaccine, kind, components, route, birds, lot, planned_age, by}]
     lay: Mapped[dict | None] = mapped_column(JSON)  # 산란 성적 요약 (버전 화면의 것과 같은 값)
+    # 육성 때 적용한 프로그램을 물려받은 산란 계군: {how: manual|auto, flock_id, code, farm, house, program_id, label}
+    origin: Mapped[dict | None] = mapped_column(JSON)
     left_on: Mapped[dt.date | None] = mapped_column(Date)  # 컨설팅 대상에서 빠진 날. 이 뒤로는 바꾸지 않는다
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class ProgramUseDay(DailyValues, Base):
+    """보관한 생산일보: 프로그램을 적용했거나 물려받은 계군의 하루 한 줄. 메모와 적은 사람은 옮기지 않는다."""
+
+    __tablename__ = "program_use_day"
+    __table_args__ = (UniqueConstraint("use_id", "date", "house", name="uq_program_use_day"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    use_id: Mapped[int] = mapped_column(ForeignKey("program_use.id", ondelete="CASCADE"), index=True)
+    date: Mapped[dt.date] = mapped_column(Date)
+    house: Mapped[str] = mapped_column(String(50))
+    stage: Mapped[str] = mapped_column(String(10))  # rearing | laying
+    bird_count: Mapped[int | None] = mapped_column(Integer)
+
+
+class FlockOrigin(Base):
+    """산란 계군이 어느 육성 계군(또는 어느 프로그램) 출신인지 컨설팅사가 직접 정한 것.
+
+    같은 계군으로 이동 기록이 이어지면 필요 없다. 둘 다 비어 있으면 '이어진 육성 계군 없음'(자동으로 잇지 않는다)."""
+
+    __tablename__ = "flock_origin"
+
+    flock_id: Mapped[int] = mapped_column(ForeignKey("flock.id", ondelete="CASCADE"), primary_key=True)
+    source_flock_id: Mapped[int | None] = mapped_column(ForeignKey("flock.id", ondelete="SET NULL"), index=True)
+    program_id: Mapped[int | None] = mapped_column(ForeignKey("vaccine_program.id"))  # 육성 계군이 시스템에 없을 때
+    set_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    set_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
 
 
 class HousePlan(Base):

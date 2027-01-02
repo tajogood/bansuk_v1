@@ -73,6 +73,10 @@ def schedule(db: Session, flock: Flock, today: dt.date | None = None) -> list[di
     vaccines = {v.id: v for v in db.query(Vaccine)}
     progs = {p.id: p for p in db.query(VaccineProgram).filter(VaccineProgram.id.in_([p.program_id for p in periods if p.program_id]))} if periods else {}
     out = []
+    from ..models import ProgramUse
+
+    use = db.query(ProgramUse).filter(ProgramUse.flock_id == flock.id, ProgramUse.left_on.is_(None)).first()
+    inherits = bool(use and use.origin)
     for per in periods:
         if not per.program_id:
             continue
@@ -80,7 +84,8 @@ def schedule(db: Session, flock: Flock, today: dt.date | None = None) -> list[di
         for it in items:
             day = planned_date(flock, it.age_days)
             # 처음 적용한 기간은 그 전 항목도 보여 준다 (입추 뒤 늦게 적용한 경우 확인용)
-            first_period = per is periods[0]
+            # 육성 계군에서 나온 계군이면 그 전 항목은 육성 쪽 일정이다
+            first_period = per is periods[0] and not inherits
             if (day < per.from_date and not first_period) or (per.to_date and day > per.to_date):
                 continue
             if flock.closed_on and day > flock.closed_on:

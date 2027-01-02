@@ -243,7 +243,7 @@ export default function VaccinationPage() {
               <h2>{ageOf(d.flock.age_days)}</h2>
               <div className="vx-program">
                 <span>{t("백신 프로그램")}<Tip term="program_version" /></span>
-                <strong>{d.current?.label ?? (d.current ? t("적용 안 함") : t("기록 없음"))}</strong>
+                <strong>{d.current?.label ?? (d.origin ? t("육성 때 {p} 적용", { p: d.origin.label }) : d.current ? t("적용 안 함") : t("기록 없음"))}</strong>
                 {d.current?.label && <small className="cs-muted">{t("{d}부터", { d: d.current.from })}</small>}
                 {d.can_edit && (
                   <button type="button" className="link-btn" onClick={() => setAssignOpen(!assignOpen)}>

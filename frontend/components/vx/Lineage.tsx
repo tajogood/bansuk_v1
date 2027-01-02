@@ -291,6 +291,7 @@ export default function Lineage({
                           </strong>
                           <span className="cs-muted">
                             {t("입추 {d}", { d: fmtDate(f.placed_on) })} · {t("{d}일령", { d: f.age_days })} · {f.house_kind === "rearing" ? t("육성동") : t("산란동")}
+                            {f.origin && <> · {t("{c}에서 나온 계군", { c: f.origin })}</>}
                             {f.left_on && <> · {t("{d} 컨설팅 끝, 보관 기록", { d: f.left_on })}</>}
                           </span>
                         </a>

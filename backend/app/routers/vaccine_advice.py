@@ -35,6 +35,7 @@ from ..services import vaccine_rules as rules
 from ..services import vaccines as svc
 from ..services.flocks import age_days
 from ..services.metrics import total_eggs
+from ..services.program_use import start_of
 
 router = APIRouter(prefix="/api", tags=["vaccine-advice"])
 
@@ -371,6 +372,12 @@ def lineage(program_id: int, user: User = Depends(_bansuk), db: Session = Depend
         for per in r.periods:
             if per["program_id"]:
                 left.setdefault(per["program_id"], []).append((r, per))
+        if r.origin and not any(per["program_id"] for per in r.periods):
+            left.setdefault(r.program_id, []).append((r, {"from": start_of(r).isoformat()}))
+    heirs: dict[int, list] = {}
+    for r in db.query(ProgramUse).filter(cid_eq(ProgramUse.consultancy_id), ProgramUse.left_on.is_(None)):
+        if r.origin:
+            heirs.setdefault(r.origin["program_id"], []).append(r)
     out = []
     prev = None
     for v in versions:
@@ -385,12 +392,18 @@ def lineage(program_id: int, user: User = Depends(_bansuk), db: Session = Depend
             if not f:
                 continue
             flocks.append({**_flock_brief(db, f, today), "farm": farms.get(f.farm_id), "from": fp.from_date.isoformat(), "lay": lay_stats(db, f)})
+        for r in heirs.get(v.id, []):  # 육성 때 이 버전을 적용한 계군에서 나온 산란 계군
+            f = db.get(Flock, r.flock_id)
+            if f and r.flock_id not in seen:
+                seen.add(r.flock_id)
+                flocks.append({**_flock_brief(db, f, today), "farm": farms.get(f.farm_id), "from": start_of(r).isoformat(), "lay": lay_stats(db, f),
+                               "origin": r.origin["code"] or r.origin["label"]})
         for r, per in left.get(v.id, []):
             if r.flock_id not in seen:
                 seen.add(r.flock_id)
                 end = min(x for x in (r.closed_on, r.left_on) if x)
                 flocks.append({"id": r.flock_id, "name": None, "code": r.flock_code, "placed_on": r.placed_on.isoformat(), "placed_count": r.placed_count,
-                               "status": "closed", "hatchery": r.hatchery, "age_days": (end - r.placed_on).days + 1,
+                               "status": "closed", "hatchery": r.hatchery, "age_days": (end - (r.hatched_on or r.placed_on)).days + 1,
                                "house": r.houses[-1]["name"] if r.houses else None, "house_kind": r.houses[-1]["kind"] if r.houses else None,
                                "farm": r.farm_name, "from": per["from"], "lay": r.lay, "left_on": r.left_on.isoformat()})
         out.append({

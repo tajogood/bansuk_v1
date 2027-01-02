@@ -98,6 +98,20 @@ def enabled() -> bool:
 
 
 _ref_day: dt.date | None = None
+_use_day: dt.date | None = None
+
+
+def _daily_program_use(db) -> None:
+    """하루 한 번 프로그램 적용 기록 보관을 전부 맞춘다 (한꺼번에 고치는 작업에서 놓친 것)."""
+    global _use_day
+    from . import monitor
+    from .program_use import sync_all
+
+    today = dt.date.today()
+    if _use_day != today:
+        with monitor.track("program_use"):
+            sync_all(db)
+        _use_day = today
 
 
 def _daily_references(db) -> None:
@@ -111,10 +125,6 @@ def _daily_references(db) -> None:
     if _ref_day != today:
         with monitor.track("references"):
             compute_all(db)
-        from .program_use import sync_all
-
-        with monitor.track("program_use"):
-            sync_all(db)  # 프로그램 적용 기록 보관: 산란 성적 요약까지
         _ref_day = today
 
 
@@ -130,6 +140,8 @@ async def loop() -> None:
                 with monitor.track("reminders"), SessionLocal() as db:
                     run(db)
                     monitor.prune(db)
+                with SessionLocal() as db:
+                    _daily_program_use(db)
                 with SessionLocal() as db:
                     _daily_references(db)
                 try:

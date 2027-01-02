@@ -442,6 +442,7 @@ ACTION_LABELS = {
     "program_saved": "백신 프로그램 저장",
     "program_version": "백신 프로그램 새 버전",
     "program_assigned": "계군 프로그램 적용",
+    "flock_origin_set": "산란 계군 출신 지정",
     "house_plan_saved": "계사 일정 저장",
     "house_plan_deleted": "계사 일정 삭제",
     "vaccination_added": "접종 기록",
