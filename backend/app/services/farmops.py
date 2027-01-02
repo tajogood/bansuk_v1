@@ -1,18 +1,15 @@
-"""농장 운영: 아침 브리핑(이상 신호·할 일), 품종 표준 비교, 사료 재고, 수익성·손익분기, 계란 재고.
+"""농장 운영: 동별 현황, 품종 표준 비교, 사료 재고, 수익성·손익분기, 계란 재고.
 
 기준일은 '기록이 있는 마지막 날'이다 (오늘 아직 입력 전이면 어제). 비교는 그 전 7일 평균과 한다.
 """
 from __future__ import annotations
 
 import datetime as dt
-from bisect import bisect_left
 from collections import defaultdict
 
 from sqlalchemy.orm import Session
 
-from ..models import (DailyRecord, EggShipment, Farm, FarmEconomics, FeedStockCheck, Flock, FlockLocation, House,
-                      NecropsyCase, PlannedVaccination, Vaccination)
-from . import stats
+from ..models import (DailyRecord, EggShipment, Farm, FarmEconomics, FeedStockCheck, Flock, House)
 from .flocks import age_days, flock_location_at
 from .metrics import compute
 
@@ -126,6 +123,7 @@ def feed_stock(db: Session, house: House, recs: list[DailyRecord], alert_days: f
     return {
         "house_id": house.id, "house": house.name, "stock_kg": round(max(stock, 0)), "daily_use_kg": round(use7 or 0),
         "days_left": round(days_left, 1) if days_left is not None else None, "basis": basis,
+        "short_kg": round(-stock) if basis == "measured" and stock < 0 else 0,  # 잰 뒤로 재고보다 더 썼다면 입고 기록이 빠졌다
         "checked_on": check.date.isoformat() if check else None,
         "last_in": {"date": last_in.date.isoformat(), "kg": last_in.feed_in_kg} if last_in else None,
         # 추정치는 '최소' 재고라 입고가 최근(2일 안)에 있었으면 알리지 않는다. 실측값 기준이면 그대로 알린다.
@@ -135,8 +133,48 @@ def feed_stock(db: Session, house: House, recs: list[DailyRecord], alert_days: f
     }
 
 
+def money_of(e: FarmEconomics, recs: list[DailyRecord], last: DailyRecord) -> tuple[dict | None, dict | None]:
+    """최근 7일 하루 평균 손익과, 최근 8주 산란율 추세로 본 손익분기 도달일. 단가가 빠졌으면 (None, None)."""
+    wk = [r for r in recs if last.date - dt.timedelta(days=6) <= r.date <= last.date]
+    mons = [m for m in (day_money(r, dict(e.egg_prices or {}), e.feed_price, e.other_cost) for r in wk) if m]
+    if not mons:
+        return None, None
+    n, birds = len(mons), last.bird_count or 0
+    rev = sum(m["revenue"] for m in mons) / n
+    feed_c = sum(m["feed_cost"] for m in mons) / n
+    other_c = sum(m["other_cost"] for m in mons) / n
+    eggs = sum(m["eggs"] for m in mons) / n
+    per_egg = rev / eggs if eggs else None
+    # 손익분기 산란율: (사료비 + 기타비) / 수수 = 산란율 × 계란 1개 값
+    be = ((feed_c + other_c) / birds) / per_egg * 100 if per_egg and birds else None
+    money = {"revenue": round(rev), "feed_cost": round(feed_c), "other_cost": round(other_c),
+             "profit": round(rev - feed_c - other_c),
+             "feed_cost_per_tray": round(feed_c / (eggs / 30)) if eggs else None,
+             "breakeven_lay": round(be, 1) if be else None}
+    cull = None
+    pts = [((r.date - last.date).days, compute(r).get("lay_rate")) for r in recs if r.date >= last.date - dt.timedelta(days=56)]
+    fit = _lin_fit([(x, y) for x, y in pts if y and 0 < y <= 100])
+    if be and fit:
+        slope, now_v = fit
+        if now_v <= be:
+            cull = {"days": 0, "date": last.date.isoformat(), "slope_week": round(slope * 7, 2)}
+        elif slope < -0.005:
+            days = (be - now_v) / slope
+            if days < 400:
+                cull = {"days": round(days), "date": (last.date + dt.timedelta(days=round(days))).isoformat(), "slope_week": round(slope * 7, 2)}
+    return money, cull
+
+
+def cull_point(db: Session, e: FarmEconomics, house: House, recs: list[DailyRecord]) -> dict | None:
+    """아침 조언용: 손익분기까지 남은 날 (산란동만)."""
+    if house.kind != "laying" or not recs:
+        return None
+    money, cull = money_of(e, recs, recs[-1])
+    return {**cull, "breakeven": money["breakeven_lay"]} if cull else None
+
+
 def briefing(db: Session, farm: Farm, today: dt.date, ref: int | None = None) -> dict:
-    """ref: 화면에서 잠깐 고른 비교 기준 (동별 기준 비교에만 쓰고, 경고는 평소 기준 그대로)."""
+    """동별 현황·기준 비교·손익. 이상 신호와 할 일은 아침 조언(services/advice)이 맡는다. ref: 화면에서 잠깐 고른 비교 기준."""
     e = economics(db, farm.id)
     refs = resolver(db, farm)
     choices = ref_options(db, farm.id)
@@ -145,7 +183,6 @@ def briefing(db: Session, farm: Farm, today: dt.date, ref: int | None = None) ->
     row_refs = resolver(db, farm, override=ref) if ref else refs
     used_refs: dict[int, dict] = {}
     ed = econ_dict(e, db)
-    prices = ed["egg_prices"]
     since = today - dt.timedelta(days=70)
     houses = [h for h in farm.houses if h.active]
     all_recs = (db.query(DailyRecord).filter(DailyRecord.farm_id == farm.id, DailyRecord.date >= since)
@@ -156,25 +193,9 @@ def briefing(db: Session, farm: Farm, today: dt.date, ref: int | None = None) ->
     with_data = [r.date for r in all_recs if r.feed_kg is not None or r.egg_xl is not None or r.mortality is not None]
     as_of = max(with_data) if with_data else None
 
-    alerts: list[dict] = []
     rows: list[dict] = []
     feeds: list[dict] = []
     money_rows: list[dict] = []
-
-    def alert(level: str, house: str | None, kind: str, title: str, detail: str = ""):
-        alerts.append({"level": level, "house": house, "kind": kind, "title": title, "detail": detail})
-
-    # 기상 위험 엔진: 지금 이어지는·곧 올 날씨 위험 (지역 날씨 + 쌓인 경험 규칙)
-    from .weather_engine import alerts as weather_alerts
-
-    alerts.extend(weather_alerts(db, farm, today))
-
-    # 계사별 평소 범위로 본 이상 (산란율 급락·서서히 하락, 폐사, 음수, 사료)
-    if as_of:
-        cfg = stats.settings_of(e.alert_settings)
-        for item in stats.current_houses(db, farm, as_of, lookback=110):
-            if item["recs"] and item["recs"][-1].date == as_of:
-                alerts.extend(stats.alerts_for(item, stats.house_metrics(item, refs, cfg), as_of, cfg))
 
     for h in houses:
         recs = by_house.get(h.id, [])
@@ -187,22 +208,16 @@ def briefing(db: Session, farm: Farm, today: dt.date, ref: int | None = None) ->
         fs = feed_stock(db, h, recs, e.feed_alert_days) if flock and not stopped else None
         if fs:
             feeds.append(fs)
-            if fs["alert"]:
-                alert("warn", h.name, "feed", f"사료 약 {fs['days_left']:.1f}일분 남음",
-                      f"추정 재고 {fs['stock_kg']:,}kg, 하루 {fs['daily_use_kg']:,}kg 소비. 주문을 확인하세요")
         if not flock:
             rows.append({"house_id": h.id, "house": h.name, "kind": h.kind, "empty": True})
             continue
         if stopped:
-            alert("info", h.name, "stopped", "생산·사료 기록이 멈췄습니다",
-                  "출하했다면 '출하' 화면에서 노계 출하로 등록해 계군을 종료하세요")
             rows.append({"house_id": h.id, "house": h.name, "kind": h.kind, "empty": False, "stopped": True,
                          "flock_id": flock.id, "flock_code": flock.code, "age_weeks": age_days(flock, as_of or today) // 7,
                          "age_days": age_days(flock, as_of or today)})
             continue
         last = next((r for r in reversed(recs) if r.date <= (as_of or today)), None)
         if not last or (as_of and last.date < as_of):
-            alert("info", h.name, "missing", "기록 없음", f"마지막 기록 {last.date.strftime('%m/%d') if last else '없음'}")
             rows.append({"house_id": h.id, "house": h.name, "kind": h.kind, "empty": False, "missing": True})
             continue
         prev = [r for r in recs if last.date - dt.timedelta(days=7) <= r.date < last.date]
@@ -222,75 +237,23 @@ def briefing(db: Session, farm: Farm, today: dt.date, ref: int | None = None) ->
         std_eggw = standard(cur, "egg_weight", week)
         eggw_lo, eggw_hi = band(cur, "egg_weight", week)
         feed_g = m_last.get("feed_per_bird_g")
-        feed_prev = _avg([m.get("feed_per_bird_g") for m in m_prev])
         std_feed = standard(cur, "feed_g", week)
         feed_lo, feed_hi = band(cur, "feed_g", week)
         water_prev = _avg([r.water_l for r in prev])
-        mort_prev = _avg([r.mortality for r in prev])
         birds = last.bird_count or 0
 
-        # 산란율·폐사·음수·사료의 급변은 계사별 평소 흔들림 폭으로 판정한다 (services.stats, 아래 stat_alerts)
-        if laying and lay is not None and lay > 100:
-            alert("warn", h.name, "data", f"산란율 {lay:.1f}% (100% 초과)",
-                  "산란수가 수수보다 많습니다. 수수(분모)에 빠진 닭이 있거나 산란수 집계 시점이 다른지 확인하세요")
-        # 기준 대비 알림은 기준에 범위(자체 데이터: 하위 25%, 품종사: 기준표 범위)가 있을 때만. 고정 폭(예: 5%p)은 쓰지 않는다
-        if laying and lay is not None and lay_lo is not None and lay < lay_lo and lay <= 100:
-            alert("warn", h.name, "std", f"산란율이 기준 범위보다 낮음 ({lay:.1f}%)",
-                  f"{week:.0f}주령 {cur.name}: 아래쪽 {lay_lo:.1f}%, 가운데 {std_lay:.1f}% ({cur.source})")
         # 계란 품질: 파란·오란(깨진 알) 비율
         def _crack(r: DailyRecord) -> float | None:
-            tot = sum(_eggs(r).values()) + (r.egg_crack or 0) + (r.egg_broken or 0)
+            tot = sum(_eggs(r).values())
             bad = (r.egg_crack or 0) + (r.egg_broken or 0)
             return bad / tot * 100 if tot and (r.egg_crack is not None or r.egg_broken is not None) else None
         crack = _crack(last) if laying else None
-        crack_prev = _avg([_crack(r) for r in prev]) if laying else None
-        if crack is not None and crack >= 2 and (crack >= 5 or (crack_prev is not None and crack - crack_prev >= 1.5)):
-            alert("danger" if crack >= 5 else "warn", h.name, "quality", f"파란·오란 {crack:.1f}%",
-                  f"지난 7일 평균 {crack_prev or 0:.1f}%. 난각 품질(칼슘·주령)과 집란 장비를 확인하세요")
-        if last.temp_max is not None and last.temp_max >= 28:
-            alert("warn", h.name, "temp", f"계사 최고 {last.temp_max:.1f}℃", "고온 스트레스 주의")
-        # 산란계는 10℃ 안팎까지는 사료를 더 먹으며 버틴다. 그 아래로 내려가면 알린다 (육성 초기는 따로 봐야 함)
-        if last.temp_min is not None and last.temp_min < (18 if not laying and week < 6 else 8):
-            alert("danger" if last.temp_min < 3 else "warn", h.name, "temp", f"계사 최저 {last.temp_min:.1f}℃",
-                  "저온: 사료 섭취·급수 상태와 환기량을 확인하세요")
 
-        # 수익성: 최근 7일
-        wk = [r for r in recs if last.date - dt.timedelta(days=6) <= r.date <= last.date]
-        mons = [m for m in (day_money(r, prices, e.feed_price, e.other_cost) for r in wk) if m]
-        money = None
-        cull = None
-        if mons and laying:
-            n = len(mons)
-            rev = sum(m["revenue"] for m in mons) / n
-            feed_c = sum(m["feed_cost"] for m in mons) / n
-            other_c = sum(m["other_cost"] for m in mons) / n
-            eggs = sum(m["eggs"] for m in mons) / n
-            per_egg = rev / eggs if eggs else None
-            # 손익분기 산란율: (사료비 + 기타비) / 수수 = 산란율 × 계란 1개 값
-            be = ((feed_c + other_c) / birds) / per_egg * 100 if per_egg and birds else None
-            money = {"revenue": round(rev), "feed_cost": round(feed_c), "other_cost": round(other_c),
-                     "profit": round(rev - feed_c - other_c),
-                     "feed_cost_per_tray": round(feed_c / (eggs / 30)) if eggs else None,
-                     "breakeven_lay": round(be, 1) if be else None}
-            # 최근 8주 산란율 추세로 손익분기 도달일
-            pts = [((r.date - last.date).days, compute(r).get("lay_rate")) for r in recs
-                   if r.date >= last.date - dt.timedelta(days=56)]
-            fit = _lin_fit([(x, y) for x, y in pts if y and 0 < y <= 100])
-            if be and fit:
-                slope, icpt = fit
-                now_v = icpt
-                if now_v <= be:
-                    cull = {"days": 0, "date": last.date.isoformat(), "slope_week": round(slope * 7, 2)}
-                elif slope < -0.005:
-                    days = (be - now_v) / slope
-                    if days < 400:
-                        cull = {"days": round(days), "date": (last.date + dt.timedelta(days=round(days))).isoformat(),
-                                "slope_week": round(slope * 7, 2)}
-            if cull and cull["days"] <= 21:
-                alert("danger" if cull["days"] == 0 else "warn", h.name, "cull",
-                      "손익분기 아래" if cull["days"] == 0 else f"약 {cull['days']}일 뒤 손익분기",
-                      f"손익분기 산란율 {be:.1f}%, 지금 추세 주당 {cull['slope_week']:+.2f}%p. 출하 시점을 검토하세요")
-            money_rows.append({"house_id": h.id, "house": h.name, **money, "cull": cull})
+        money = cull = None
+        if laying:
+            money, cull = money_of(e, recs, last)
+            if money:
+                money_rows.append({"house_id": h.id, "house": h.name, **money, "cull": cull})
 
         rows.append({
             "house_id": h.id, "house": h.name, "kind": h.kind, "empty": False,
@@ -304,53 +267,16 @@ def briefing(db: Session, farm: Farm, today: dt.date, ref: int | None = None) ->
             "money": money, "cull": cull,
         })
 
-    # 할 일: 접종 예정·지난 접종, 부검 답변, 오늘 입력
-    todo: list[dict] = []
-    open_flocks = [r["flock_id"] for r in rows if r.get("flock_id")]
-    if open_flocks:
-        for p in (db.query(PlannedVaccination).filter(PlannedVaccination.flock_id.in_(open_flocks),
-                                                      PlannedVaccination.planned_on <= today + dt.timedelta(days=3)).all()):
-            done = db.query(Vaccination.id).filter(Vaccination.planned_id == p.id).first()
-            if not done:
-                todo.append({"kind": "vaccine", "date": p.planned_on.isoformat(), "title": "접종 예정",
-                             "detail": next((r["house"] for r in rows if r.get("flock_id") == p.flock_id), "")})
-    cases = (db.query(NecropsyCase).filter(NecropsyCase.farm_id == farm.id, NecropsyCase.awaiting == "farm",
-                                           NecropsyCase.status != "done").order_by(NecropsyCase.id.desc()).limit(5).all())
-    for c in cases:
-        todo.append({"kind": "case", "case_id": c.id,
-                     "title": "부검 결과 확인" if c.status == "shared" else "부검 건 답변 필요", "detail": f"#{c.id}"})
-    # 휴약 중인 동: 계란 출고 금지
     from .records import active_withdrawals, house_withdrawals
     wds = active_withdrawals(db, farm.id, today)
-    for w in wds:
-        alert("danger", ", ".join(w["houses"]), "withdrawal",
-              f"{w['medicine']} {'투약 중' if w['dosing'] else '휴약 중'}",
-              f"{w['until'][5:].replace('-', '/')}까지 이 동의 계란은 출고하지 마세요")
     hw = house_withdrawals(wds)
     for r in rows:
         if r.get("house_id") in hw:
             r["withdrawal_until"] = hw[r["house_id"]]
-    # 소독 기록이 3일 넘게 없으면 할 일로
-    from ..models import BiosecurityLog
-    last_dis = (db.query(BiosecurityLog.date).filter(BiosecurityLog.farm_id == farm.id, BiosecurityLog.kind == "disinfect")
-                .order_by(BiosecurityLog.date.desc()).first())
-    if not last_dis or (today - last_dis[0]).days >= 3:
-        todo.append({"kind": "disinfect", "title": "소독 기록",
-                     "detail": f"마지막 {last_dis[0].strftime('%m/%d')}" if last_dis else "기록 없음"})
-    entered = db.query(DailyRecord.house_id).filter(DailyRecord.farm_id == farm.id, DailyRecord.date == today).count()
-    if entered < len([r for r in rows if not r.get("empty")]):
-        todo.append({"kind": "input", "title": "오늘 기록 입력", "detail": f"{entered}/{len([r for r in rows if not r.get('empty')])}동 입력"})
-
-    if ed["missing"]:
-        todo.append({"kind": "prices", "title": "단가 입력 필요",
-                     "detail": "수익·손익분기는 단가를 넣어야 계산합니다: " + ", ".join(ed["missing"][:4])
-                     + (" 외" if len(ed["missing"]) > 4 else "")})
-    order = {"danger": 0, "warn": 1, "info": 2}
-    alerts.sort(key=lambda a: order[a["level"]])
     farm_money = None
     if money_rows:
         farm_money = {k: sum(m[k] for m in money_rows) for k in ("revenue", "feed_cost", "other_cost", "profit")}
-    return {"as_of": as_of.isoformat() if as_of else None, "alerts": alerts, "todo": todo, "houses": rows,
+    return {"as_of": as_of.isoformat() if as_of else None, "houses": rows,
             "withdrawals": wds,
             "feed": feeds, "money": {"farm": farm_money, "houses": money_rows, "missing": ed["missing"]}, "economics": ed,
             "references": list(used_refs.values()), "ref_options": choices, "ref_choice": ref}

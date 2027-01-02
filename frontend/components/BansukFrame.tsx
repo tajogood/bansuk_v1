@@ -261,6 +261,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
     { href: "/cases/", label: t("폐사·부검"), group: t("현황"), icon: "case" },
     { href: "/epidemic/", label: t("최근 유행 질병"), group: t("현황"), icon: "map" },
     { href: "/consultations/", label: t("컨설팅 관리"), group: t("관리"), icon: "report", hide: s.token.startsWith("demo_") },
+    { href: "/advice-rules/", label: t("조언 규칙"), group: t("관리"), icon: "pencil" },
     { href: "/vaccines/", label: t("백신 프로그램·접종"), group: t("관리"), icon: "vaccine" },
     { href: "/desk/", label: t("검사 접수함"), group: t("관리"), icon: "inbox" },
     { href: "/lab/", label: t("검사 성적서"), group: t("관리"), icon: "lab" },

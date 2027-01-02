@@ -94,29 +94,35 @@ def test_negative_binomial_tail():
     assert stats._nb_sf(8, 2.0, 4.0) > stats._nb_sf(8, 2.0, 1.0)
 
 
+def _alerts(client, h):
+    """아침 조언을 계사마다 한 줄로."""
+    return [{"kind": n["kind"], "house": x["name"], "level": x["level"], "detail": " ".join(x["facts"])}
+            for n in client.get(f"/api/farms/{client.farm_id}/advice", headers=h).json()["notes"] for x in n["houses"]]
+
+
 def test_briefing_uses_each_house_usual_range(client):
     h = _h(client, "01000000000")
-    alerts = client.get(f"/api/farms/{client.farm_id}/briefing", headers=h).json()["alerts"]
+    alerts = _alerts(client, h)
     kinds = {(a["house"], a["kind"]) for a in alerts}
     assert ("1동", "lay") in kinds  # 8%p 넘는 급락
     assert ("1동", "mort") in kinds  # 평소 2수 안팎인데 25수
     # 2동 급수 12% 감소는 이 동의 평소 흔들림(±7%) 안이라 자동 판정에서는 울리지 않는다
     assert ("2동", "water") not in kinds
     lay = next(a for a in alerts if a["house"] == "1동" and a["kind"] == "lay")
-    assert lay["level"] == "danger" and "평소 흔들림" in lay["detail"]
+    assert lay["level"] == "danger" and "지난 7일 평균" in lay["detail"]
 
     # 고정 기준(10%)으로 바꾸면 울린다
     s = client.get(f"/api/farms/{client.farm_id}/alert-settings", headers=h).json()["settings"]
     s["metrics"]["water"] = {"mode": "fixed", "fixed": 10}
     r = client.put(f"/api/farms/{client.farm_id}/alert-settings", json=s, headers=h)
     assert r.status_code == 200 and r.json()["settings"]["metrics"]["water"]["mode"] == "fixed"
-    alerts = client.get(f"/api/farms/{client.farm_id}/briefing", headers=h).json()["alerts"]
+    alerts = _alerts(client, h)
     assert ("2동", "water") in {(a["house"], a["kind"]) for a in alerts}
 
     # 폐사 경보를 끄면 사라진다
     s["metrics"]["mort"] = {"mode": "off", "fixed": 0.05}
     client.put(f"/api/farms/{client.farm_id}/alert-settings", json=s, headers=h)
-    alerts = client.get(f"/api/farms/{client.farm_id}/briefing", headers=h).json()["alerts"]
+    alerts = _alerts(client, h)
     assert not any(a["kind"] == "mort" for a in alerts)
 
 
@@ -219,9 +225,9 @@ def test_light_alert_in_briefing(client):
     db.commit()
     db.close()
     h = _h(client, "01000000000")
-    get = lambda: [a for a in client.get(f"/api/farms/{client.farm_id}/briefing", headers=h).json()["alerts"] if a["kind"] == "light"]  # noqa: E731
+    get = lambda: [a for a in _alerts(client, h) if a["kind"] == "light"]  # noqa: E731
     a = get()
-    assert len(a) == 1 and a[0]["house"] == "2동" and "16시간에서 15시간으로" in a[0]["title"]
+    assert len(a) == 1 and a[0]["house"] == "2동" and "16시간에서 15시간으로" in a[0]["detail"]
     stats._cache.clear()  # 앞 시험이 같은 농장 번호로 1분 동안 남겨 둔 것
     sig = client.get(f"/api/farms/{client.farm_id}/signals", headers=h).json()
     assert next(x for x in sig["houses"] if x["house"] == "2동")["level"] in ("warn", "danger")

@@ -1,0 +1,79 @@
+/* 오늘의 조언: 포스트잇. 종이는 어두운 테마에서도 종이 색 그대로 두고 글씨는 늘 짙은 먹색 */
+.memos { margin: 4px 0 22px; }
+.memos > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin-bottom: 14px; }
+.memo-title { font-family: "Gaegu", "Pretendard Variable", sans-serif; font-weight: 700; letter-spacing: -0.01em; word-break: keep-all; word-spacing: -0.22em; }
+.memos > header h2 { margin: 0; font-size: 30px; line-height: 1.15; }
+.memos > header p { margin: 0; font-size: 14px; color: var(--bs-ink-2, #48554e); }
+.memo-wall { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(250px, 1fr); gap: 8px 30px; align-items: start; }
+.memo-wall.is-single { grid-template-columns: 1fr; }
+/* 길이가 다른 메모 사이에 빈 자리가 남지 않게 단으로 흘린다 */
+.memo-col { columns: 272px; column-gap: 20px; }
+.memo-col.is-small { columns: 230px; }
+.memo-slot { display: inline-block; width: 100%; padding: 14px 0 12px; break-inside: avoid; } /* 테이프가 다음 단으로 잘려 넘어가지 않게 자리 안에 둔다 */
+.memo-care > h3 { margin: -4px 0 6px; font-size: 23px; line-height: 1.2; }
+
+.memo { --paper: #ffe680; --edge: #f2d256; --tape: rgba(255, 255, 255, 0.55);
+  position: relative; padding: 24px 18px 14px; border: 0; color: #2c2614; text-align: left;
+  background: linear-gradient(176deg, color-mix(in srgb, var(--paper) 88%, #fff) 0%, var(--paper) 45%, var(--edge) 130%);
+  border-radius: 2px 2px 18px 3px / 2px 2px 6px 3px;
+  box-shadow: 0 1px 1px rgba(40, 30, 0, 0.14), 0 10px 18px -8px rgba(40, 30, 0, 0.34);
+  transition: rotate 0.18s ease, translate 0.18s ease, box-shadow 0.18s ease; }
+.memo.p-red { --paper: #ffc4bb; --edge: #f79d90; }
+.memo.p-blue { --paper: #bfe3f8; --edge: #97cdec; }
+.memo.p-green { --paper: #d3efb9; --edge: #b3dd92; }
+/* 붙인 테이프 */
+.memo::before { content: ""; position: absolute; top: -10px; left: 50%; width: 84px; height: 22px; margin-left: -42px; background: var(--tape); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); rotate: -2deg;
+  clip-path: polygon(0 12%, 3% 0, 6% 12%, 9% 0, 91% 0, 94% 12%, 97% 0, 100% 12%, 100% 88%, 97% 100%, 94% 88%, 91% 100%, 9% 100%, 6% 88%, 3% 100%, 0 88%); backdrop-filter: blur(1px) brightness(1.04); }
+article.memo:hover, article.memo:focus-within { rotate: 0deg !important; translate: 0 -3px; box-shadow: 0 1px 1px rgba(40, 30, 0, 0.14), 0 18px 26px -10px rgba(40, 30, 0, 0.4); z-index: 2; }
+.memo.is-off { animation: memo-off 0.42s ease-in forwards; pointer-events: none; }
+@keyframes memo-off { 30% { transform: rotate(4deg); } to { transform: translate(26px, 130px) rotate(15deg); opacity: 0; } }
+
+.memo-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 6px; font-size: 14px; }
+.memo-tags b { padding: 1px 9px; border: 1.5px solid rgba(44, 38, 20, 0.62); border-radius: 50% / 46%; font-weight: 700; }
+.memo-tags small { font-size: 13px; color: #5a4f2c; }
+.memo-stamp { padding: 1px 8px; border: 2px solid #b3261e; border-radius: 4px; color: #a31d16; font-weight: 800; rotate: -4deg; }
+.memo h3.memo-title { margin: 0; font-size: 24px; line-height: 1.22; color: #241e0d; }
+.memo-facts { margin: 8px 0 0; padding: 0; list-style: none; font-size: 14px; line-height: 1.5; color: #463c1f; }
+.memo-facts li + li { margin-top: 3px; }
+.memo-todo { margin: 10px 0 0; padding: 0; list-style: none; font-size: 15px; line-height: 1.45; }
+.memo-todo li { position: relative; padding: 4px 0 4px 24px; border-bottom: 1px solid rgba(44, 38, 20, 0.16); }
+.memo-todo li::before { content: ""; position: absolute; left: 2px; top: 8px; width: 12px; height: 12px; border: 1.6px solid rgba(44, 38, 20, 0.7); border-radius: 3px; }
+.memo-why { margin-top: 10px; font-size: 14px; line-height: 1.5; }
+.memo-why summary { width: fit-content; padding: 4px 0; font-size: 13px; color: #574b25; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.memo-why p { margin: 4px 0 6px; }
+.memo-why ul { margin: 4px 0 6px; padding-left: 18px; }
+.memo-src { font-size: 13px; color: #574b25; }
+.memo-src a { color: inherit; }
+.memo-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.memo-acts :is(button, a), .memo-ask button { min-height: 36px; padding: 0 12px; display: inline-flex; align-items: center; border: 1.4px solid rgba(44, 38, 20, 0.55); border-radius: 9px; background: rgba(255, 255, 255, 0.5); color: #2c2614; font: inherit; font-size: 14px; font-weight: 600; text-decoration: none; cursor: pointer; }
+.memo-acts :is(button, a):hover, .memo-ask button:hover { background: #fff; }
+.memo :is(button, a, summary, input):focus-visible { outline: 2.5px solid #2c2614; outline-offset: 2px; }
+.memo-ask { margin-top: 10px; }
+.memo-ask label { display: grid; gap: 6px; font-size: 14px; }
+.memo-ask input { min-height: 40px; padding: 0 10px; border: 1.4px solid rgba(44, 38, 20, 0.55); border-radius: 8px; background: rgba(255, 255, 255, 0.8); color: #2c2614; font: inherit; font-size: 15px; }
+.memo-ask div { display: flex; gap: 6px; margin-top: 8px; }
+.memo-err { margin: 8px 0 0; font-size: 14px; color: #8f1a13; }
+.memo-calm { max-width: 340px; }
+.memo-calm p { margin: 6px 0 6px; font-size: 14px; }
+.memo-col.is-small .memo { padding: 20px 15px 12px; }
+.memo-col.is-small .memo h3.memo-title { font-size: 21px; }
+
+.memo-more { margin-top: 18px; min-height: 38px; padding: 0 14px; border: 1px solid var(--bs-line, #d6ddd8); border-radius: 9px; background: none; color: inherit; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.memo-done { margin-top: 12px; font-size: 14px; color: var(--bs-ink-2, #48554e); }
+.memo-done summary { width: fit-content; padding: 6px 0; cursor: pointer; }
+.memo-done ul { margin: 4px 0 0; padding: 0; list-style: none; }
+.memo-done li { display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--bs-line-2, #eef1ef); }
+.memo-done b { font-weight: 600; color: var(--bs-ink, #17241d); }
+.memo-done em { font-style: normal; font-weight: 600; }
+.memo-done em.r-recovered { color: var(--bs-ok, #1f7a4d); }
+.memo-done em.r-worse { color: var(--bs-bad, #b42318); }
+.memo-done button { border: 0; background: none; padding: 0; color: var(--bs-barn, #1f6b4f); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+
+/* 휴대폰 첫 화면: 가장 급한 한 장 */
+button.memo-one { display: block; width: calc(100% - 8px); margin: 18px 4px 16px; padding: 20px 16px 12px; border: 0; font: inherit; rotate: -0.7deg; cursor: pointer; }
+.memo-one b { display: block; font-size: 22px; line-height: 1.22; }
+.memo-one span { display: block; margin-top: 4px; font-size: 14px; color: #463c1f; }
+@media (max-width: 1080px) { .memo-wall { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { .memo-col, .memo-col.is-small { columns: 1; padding: 0 4px; } .memos > header h2 { font-size: 27px; } }
+@media (prefers-reduced-motion: reduce) { .memo { transition: none; } .memo.is-off { animation: none; } }
+@media print { .memo { box-shadow: none; } .memo-acts, .memo-more { display: none; } }

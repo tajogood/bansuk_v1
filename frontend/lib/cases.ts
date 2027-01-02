@@ -168,6 +168,7 @@ export function notificationHref(n: { kind: string; case_id: number | null; data
   if (d.lab_id) return `/lab/?id=${d.lab_id}`;
   if (n.kind === "vaccination_week") return "/vaccines/";
   if (d.flock_id && n.kind.startsWith("vaccination")) return `/vaccination/?flock=${d.flock_id}`;
+  if (n.kind === "advice_daily") return `/?farm=${n.data?.farm_id ?? ""}`;
   if (n.case_id) return `/cases/?id=${n.case_id}`;
   return "#";
 }
@@ -209,6 +210,10 @@ export function notificationText(kind: string, d: Record<string, unknown>): stri
         : tr("{farm} 검사 완료 예정일이 지워졌습니다", { farm: v(d.farm) });
     case "case_diagnosed":
       return tr("최종 진단이 나왔습니다 ({house})", { house: v(d.house) || v(d.farm) });
+    case "advice_daily":
+      return Number(d.count) > 1
+        ? tr("{farm} 오늘의 조언 {n}장: {house} {title}", { farm: v(d.farm), n: v(d.count), house: v(d.house), title: v(d.title) })
+        : tr("{farm} 오늘의 조언: {house} {title}", { farm: v(d.farm), house: v(d.house), title: v(d.title) });
     case "vaccination_soon":
       return tr("{date} {house} {vaccine} 접종 예정 ({age}일령)", { date: shortDate(v(d.planned)), house: v(d.house), vaccine: v(d.vaccine), age: v(d.age_days) });
     case "vaccination_overdue":

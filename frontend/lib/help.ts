@@ -821,6 +821,55 @@ export const HELP: HelpTopic[] = [
   },
 
   {
+    id: "advice",
+    group: G.farm,
+    title: l("오늘의 조언 (메모)", "Today's advice (notes)"),
+    summary: l("농장 대시보드 맨 위에 붙는 메모입니다. 전날 생산일보, 오늘과 앞으로 3일의 날씨, 접종·휴약 같은 일정을 규칙에 대어 고릅니다.", "Notes at the top of the farm dashboard, chosen by checking yesterday's production record, the weather for the next three days and schedules against rules."),
+    sections: [
+      {
+        title: l("메모 읽기", "Reading notes"),
+        steps: [
+          l("분홍은 급한 일, 노랑은 조언, 하늘색은 날씨 대비, 연두는 깜빡하기 쉬운 것입니다.", "Pink is urgent, yellow is advice, blue is weather and green is easily forgotten tasks."),
+          l("'왜 이런 말을 하나요?'를 누르면 이유와 근거 자료가 나옵니다.", "Open Why this advice? for the reason and the source."),
+          l("확인한 뒤 '문제 있었어요'나 '이상 없었어요'를 누르면 메모가 떨어지고, 같은 말은 며칠 쉽니다. 더 나빠지거나 다른 동에서도 나오면 다시 붙습니다.", "Answer after checking and the note comes off. The same advice rests for a few days and returns if it gets worse or shows up in another house."),
+        ],
+      },
+      {
+        title: l("알아 둘 점", "Good to know"),
+        steps: [
+          l("일보를 고치면 메모도 바로 다시 계산합니다. 어제 기록이 없는 동은 판단하지 않습니다.", "Notes are recalculated when records change. Houses without yesterday's record are not judged."),
+          l("병명을 정하거나 약을 권하지 않습니다. 의심되면 수의사나 방역기관에 연락하세요.", "Notes never name a disease or recommend a drug. If in doubt, contact your vet or the authorities."),
+        ],
+      },
+    ],
+    related: ["advice-rules"],
+  },
+  {
+    id: "advice-rules",
+    group: G.farm,
+    title: l("조언 규칙", "Advice rules"),
+    match: (x) => path("/advice-rules")(x),
+    summary: l("농장에 어떤 말을 언제 할지 정하는 규칙입니다. 수의사가 고치고, 끄고, 새로 만들 수 있습니다.", "Rules that decide what farms are told and when. Vets can edit, turn off and create them."),
+    sections: [
+      {
+        title: l("규칙 만들기", "Making rules"),
+        steps: [
+          l("조건은 모두 맞아야 합니다. 생산일보와 날씨를 섞을 수 있습니다. 예: 음수가 줄고 그날 최저기온이 영하 5℃ 아래.", "All conditions must match, and records and weather can be combined, such as less water on a day below -5℃."),
+          l("저장하기 전에 '지난 60일에 시험'으로 얼마나 자주 나갈지 보세요. 너무 잦으면 농장이 읽지 않습니다.", "Use Test on the last 60 days before saving. Farms stop reading notes that come too often."),
+          l("여러 신호를 함께 보는 규칙이 맞으면, 그 가운데 하나만 보는 규칙은 나가지 않습니다.", "When a rule combining several signals matches, rules for just one of those signals are not sent."),
+        ],
+      },
+      {
+        title: l("규칙이 맞는지 보기", "Checking whether rules work"),
+        steps: [
+          l("규칙마다 최근 90일에 나간 횟수, 농장의 답, 며칠 뒤 수치가 돌아왔는지가 쌓입니다.", "Each rule keeps how often it was sent in 90 days, how farms answered and whether values recovered."),
+          l("며칠씩 이어지는 날씨 위험은 기상 위험 엔진의 규칙을 그대로 씁니다.", "Multi-day weather risks use the rules in the weather risk engine."),
+        ],
+      },
+    ],
+    related: ["advice"],
+  },
+  {
     id: "flock-compare",
     group: G.farm,
     title: l("계군 비교", "Flock comparison"),

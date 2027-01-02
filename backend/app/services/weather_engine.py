@@ -204,10 +204,10 @@ def outlook(db: Session, farm: Farm, today: dt.date | None = None, past: int = 2
             "warnings": warnings}
 
 
-def alerts(db: Session, farm: Farm, today: dt.date | None = None) -> list[dict]:
-    """대시보드 '오늘 확인할 것'에 넣을 날씨 주의 (지금·곧만)."""
+def alerts(db: Session, farm: Farm, today: dt.date | None = None, o: dict | None = None) -> list[dict]:
+    """아침 조언에 넣을 날씨 주의 (지금·곧만)."""
     try:
-        o = outlook(db, farm, today)
+        o = o or outlook(db, farm, today)
     except Exception:  # noqa: BLE001 — 날씨 문제로 대시보드가 깨지면 안 된다
         return []
     out = []
@@ -224,9 +224,8 @@ def alerts(db: Session, farm: Farm, today: dt.date | None = None) -> list[dict]:
             f"최고 {s['t_max']:.0f}℃" if s.get("t_max") is not None and w["rule"]["code"] in ("heat", "humid_heat") else "",
             f"최저 {s['t_min']:.0f}℃" if s.get("t_min") is not None and w["rule"]["code"] == "cold" else "",
         ] if x)
-        tip = w["rule"]["guidance"][0] if w["rule"]["guidance"] else ""
         out.append({"level": w["level"], "house": None, "kind": "weather", "title": f"날씨: {w['rule']['title']}",
-                    "detail": " · ".join(x for x in [when, nums, tip] if x)})
+                    "detail": " · ".join(x for x in [when, nums] if x)})
     return out
 
 

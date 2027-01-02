@@ -43,7 +43,6 @@ EXACT: dict[str, str] = {
     '점등 타이머 확인': 'Check the light timer',
     '산란 계군 출신 지정': 'Flock origin set',
     '계사 일정 저장': 'House schedule saved', '계사 일정 삭제': 'House schedule deleted',
-    ' 급수 감소는 질병의 첫 신호일 수 있습니다.': ' A drop in water intake can be the first sign of disease.',
     '매우 낮음': 'very low',
     '100만 분의 1 미만': 'under 1 in a million',
     '다른 동 중앙값': 'the median of other houses',
@@ -348,9 +347,9 @@ PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile('^산란율 ([-+±]?[\\d,]+(?:\\.\\d+)?)% · 예상보다 ([-+±]?[\\d,]+(?:\\.\\d+)?)%p 낮음$'), 'Lay rate {0}%, {1} pts below expected'),
     (re.compile('^지난 7일 평균 ([-+±]?[\\d,]+(?:\\.\\d+)?)%, 설정 기준 ([-+±]?[\\d,]+(?:\\.\\d+)?)%p$'), '7-day average {0}%, set limit {1} pts'),
     (re.compile('^예상 ([-+±]?[\\d,]+(?:\\.\\d+)?)%\\. 이 동의 평소 흔들림은 ±([-+±]?[\\d,]+(?:\\.\\d+)?)%p 입니다$'), 'Expected {0}%. This house usually varies by ±{1} pts'),
-    (re.compile('^(수당 음수|수당 사료) ([-+±]?[\\d,]+(?:\\.\\d+)?)(ml|g) · 예상보다 ([-+±]?[\\d,]+(?:\\.\\d+)?)% 적음$'), '{0} {1} {2}, {3}% below expected'),
-    (re.compile('^지난 7일 평균 ([-+±]?[\\d,]+(?:\\.\\d+)?)(ml|g)\\.( 급수 감소는 질병의 첫 신호일 수 있습니다\\.)?$'), '7-day average {0} {1}.{2}'),
-    (re.compile('^예상 ([-+±]?[\\d,]+(?:\\.\\d+)?)(ml|g), 이 동의 평소 흔들림 ±([-+±]?[\\d,]+(?:\\.\\d+)?)%\\.( 급수 감소는 질병의 첫 신호일 수 있습니다\\.)?$'), 'Expected {0} {1}; this house usually varies by ±{2}%.{3}'),
+    (re.compile('^(수당 음수|수당 사료) ([-+±]?[\\d,]+(?:\\.\\d+)?)(mL|ml|g) · 예상보다 ([-+±]?[\\d,]+(?:\\.\\d+)?)% 적음$'), '{0} {1} {2}, {3}% below expected'),
+    (re.compile('^지난 7일 평균 ([-+±]?[\\d,]+(?:\\.\\d+)?)(mL|ml|g)$'), '7-day average {0} {1}'),
+    (re.compile('^예상 ([-+±]?[\\d,]+(?:\\.\\d+)?)(mL|ml|g), 이 동의 평소 흔들림 ±([-+±]?[\\d,]+(?:\\.\\d+)?)%$'), 'Expected {0} {1}; this house usually varies by ±{2}%'),
     (re.compile('^수수 대비 ([-+±]?[\\d,]+(?:\\.\\d+)?)%$'), '{0}% of birds'),
     (re.compile('^평소라면 하루 ([-+±]?[\\d,]+(?:\\.\\d+)?)수 안팎, 이만큼 나올 확률은 (.+)$'), 'Usually about {0} a day; chance of this many: {1}'),
     (re.compile('^평소라면 하루 ([-+±]?[\\d,]+(?:\\.\\d+)?)수 안팎$'), 'Usually about {0} a day'),
@@ -411,6 +410,13 @@ def _exact(text: str) -> str | None:
         return EXACT[text]
     v = FRONT_EN.get(text)
     return v if v is not None and "{" not in v else None
+
+
+# 아침 조언의 기본 문구 (고친 문구는 번역하지 않는다)
+from .advice_en import PATTERNS as _ADVICE_PATTERNS, texts as _advice_texts  # noqa: E402
+
+EXACT.update({k: v for k, v in _advice_texts().items() if k not in EXACT})
+PATTERNS[:0] = _ADVICE_PATTERNS
 
 
 def translate(text: str, free: bool = False) -> str:

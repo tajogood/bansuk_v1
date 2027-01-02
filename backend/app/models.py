@@ -1672,6 +1672,76 @@ class WeatherRule(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
 
 
+class AdviceRule(Base):
+    """아침 조언 규칙: 생산일보·날씨·일정이 이러면 → 농장에 이렇게 말한다.
+
+    conditions: [{"m": "water_level", "op": ">=", "v": 1}, ...] 모두 맞으면 해당. 쓸 수 있는 값은 services/advice_signals.METRICS.
+    group: advice(오늘의 조언) | care(깜빡하기 쉬운 것) | entry(생산일보를 저장한 직후 바로 띄우는 확인)
+    kind: 화면·집계에서 묶는 종류 (water, feed, mort …). origin: official(고시·품종사 자료) | general(일반 사양 상식) | consultant(수의사가 만든 것)
+    """
+    __tablename__ = "advice_rule"
+    __table_args__ = (UniqueConstraint("consultancy_id", "code", name="uq_advice_rule_code"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    consultancy_id: Mapped[int | None] = mapped_column(ForeignKey("consultancy.id"), index=True)
+    code: Mapped[str] = mapped_column(String(40))
+    group: Mapped[str] = mapped_column("rule_group", String(8), default="advice")
+    kind: Mapped[str] = mapped_column(String(20), default="other")
+    level: Mapped[str] = mapped_column(String(8), default="warn")  # danger | warn | info
+    title: Mapped[str] = mapped_column(String(120))  # 농장에 하는 말 한마디
+    why: Mapped[str] = mapped_column(Text, default="")
+    todo: Mapped[str] = mapped_column(Text, default="")  # 한 줄에 하나씩
+    house_kind: Mapped[str] = mapped_column(String(10), default="all")  # all | laying | rearing
+    months: Mapped[list] = mapped_column(JSON, default=list)  # 비면 일 년 내내
+    conditions: Mapped[list] = mapped_column(JSON, default=list)
+    min_days: Mapped[int] = mapped_column(Integer, default=1)
+    quiet_days: Mapped[int] = mapped_column(Integer, default=3)  # 농장이 답한 뒤 같은 말을 쉬는 날수
+    check_days: Mapped[int] = mapped_column(Integer, default=3)  # 며칠 뒤 수치가 돌아왔는지 볼지
+    origin: Mapped[str] = mapped_column(String(12), default="general")
+    source: Mapped[str] = mapped_column(String(200), default="")
+    source_url: Mapped[str] = mapped_column(String(300), default="")
+    builtin: Mapped[bool] = mapped_column(Boolean, default=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=100)
+    reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))  # 수의사가 내용을 확인함
+    reviewed_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class AdviceNote(Base):
+    """농장에 실제로 나간 조언 한 장 (하루·규칙마다 하나). 농장의 답과 며칠 뒤 결과까지 남긴다."""
+    __tablename__ = "advice_note"
+    __table_args__ = (UniqueConstraint("farm_id", "day", "code", name="uq_advice_note"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farm.id"), index=True)
+    consultancy_id: Mapped[int | None] = mapped_column(ForeignKey("consultancy.id"), index=True)
+    rule_id: Mapped[int | None] = mapped_column(ForeignKey("advice_rule.id", ondelete="SET NULL"), index=True)
+    code: Mapped[str] = mapped_column(String(50))
+    day: Mapped[dt.date] = mapped_column(Date, index=True)
+    as_of: Mapped[dt.date | None] = mapped_column(Date)  # 근거가 된 생산일보 날짜
+    first_on: Mapped[dt.date] = mapped_column(Date)  # 같은 말을 쉬지 않고 해 온 첫날
+    group: Mapped[str] = mapped_column("note_group", String(8))
+    kind: Mapped[str] = mapped_column(String(20))
+    level: Mapped[str] = mapped_column(String(8))
+    rank: Mapped[int] = mapped_column(Integer, default=100)
+    title: Mapped[str] = mapped_column(String(120))
+    why: Mapped[str] = mapped_column(Text, default="")
+    todo: Mapped[list] = mapped_column(JSON, default=list)
+    houses: Mapped[list] = mapped_column(JSON, default=list)  # [{id, name, level, facts: [글], track: {m, value, base}}] id 없으면 농장 전체
+    source: Mapped[str] = mapped_column(String(200), default="")
+    source_url: Mapped[str] = mapped_column(String(300), default="")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)  # 그날 기록이 고쳐져 해당하지 않게 되면 False
+    answer: Mapped[str | None] = mapped_column(String(10))  # found(문제 있었음) | ok(이상 없었음) | done(했음)
+    answer_note: Mapped[str] = mapped_column(Text, default="")
+    answered_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    answered_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+    result: Mapped[dict | None] = mapped_column(JSON)  # {"status": recovered|same|worse, "on": 날짜, "houses": [...]}
+    check_days: Mapped[int] = mapped_column(Integer, default=3)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
+
+
 class WeatherCase(Base):
     """쌓이는 경험: 어떤 날씨 구간에 어느 농장에서 무슨 일이 있었나.
 

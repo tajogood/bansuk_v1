@@ -15,8 +15,9 @@ from ..schemas import DailyIn
 from ..security import current_user, require_farm, require_house_write, worker_houses
 from ..serialize import config_dict, record_dict
 from ..services import daily as daily_svc
+from ..services.advice import entry_warnings
 from ..services.flocks import age_label, flock_location_at, starting_count
-from ..services.metrics import compute, warnings
+from ..services.metrics import compute
 
 router = APIRouter(prefix="/api/farms", tags=["daily"])
 
@@ -54,7 +55,7 @@ def _house_view(db: Session, house: House, day: dt.date) -> dict:
         "previous": record_dict(prev),
         "expected_start_count": expected_count,
         "lay_rate_7d_avg": round(sum(lay7) / len(lay7), 1) if lay7 else None,
-        "warnings": warnings(rec, hist) if rec else [],
+        "warnings": entry_warnings(db, db.get(Farm, house.farm_id).consultancy_id, rec, hist) if rec else [],
     }
 
 

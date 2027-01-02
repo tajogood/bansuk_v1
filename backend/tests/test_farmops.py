@@ -60,8 +60,9 @@ def test_farm_ops_flow(client):
     b = client.get(f"/api/farms/{fid}/briefing", headers=h)
     assert b.status_code == 200, b.text
     body = b.json()
-    assert "alerts" in body and "economics" in body
-    assert any(a["kind"] == "water" for a in body["alerts"]), body["alerts"]
+    assert "economics" in body
+    notes = client.get(f"/api/farms/{fid}/advice", headers=h).json()["notes"]
+    assert any(n["kind"] == "water" for n in notes), notes
     assert body["houses"][0]["std_lay"] and body["money"]["farm"]["revenue"] > 0
     assert body["economics"]["egg_prices"]["xl"] > 0
 

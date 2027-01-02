@@ -18,7 +18,8 @@ import LineChart from "./viz/LineChart";
 import { rolling7Padded } from "@/lib/rolling";
 import SmoothToggle, { useSmooth } from "./viz/SmoothToggle";
 import ScopeSwitch from "./ScopeSwitch";
-import { BriefingPanel, FeedStockPanel, MoneyPanel, useBriefing } from "./FarmBriefing";
+import AdviceBoard from "./AdviceBoard";
+import { FeedStockPanel, MoneyPanel, useBriefing } from "./FarmBriefing";
 import WeatherPanel from "./WeatherPanel";
 import { api, boardApi, loadSession, type MetricCatalog, type RefMeta } from "@/lib/api";
 import Board, { coreKpis, type Section } from "./dash/Board";
@@ -145,7 +146,6 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk", embed
 
   // 편집 대시보드의 화면 구성 요소 (기존 덩어리들). 순서·크기·뺄지는 대시보드 편집에서 정한다
   const sections: Record<string, Section> = {
-    briefing: { title: t("오늘 확인할 것"), render: () => <BriefingPanel brief={brief} farmId={farmId} /> },
     weather: { title: t("외부 환경"), h: 12, render: () => <WeatherPanel token={token} farmId={farmId} /> },
     signals: { title: t("계사별 상태"), render: () => <HouseSignalMap token={token} farmId={farmId} who={who === "farm" ? "farm" : "bansuk"} canInput={who === "farm" && myRole !== "farm_viewer"} /> },
     chart: { title: t("동별 지표 추이"), w: 8, render: () => (
@@ -281,7 +281,7 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk", embed
                     <td className="num">{int(a?.birds)}</td>
                     {has("lay_rate") && <td className="num strong">
                       {rearing ? "–" : fmt(a?.lay)}
-                      {!rearing && dl !== null && <span className={`delta ${dl <= -2 ? "bad" : dl < 0 ? "soft" : "good"}`}> {dl > 0 ? "▲" : dl < 0 ? "▼" : ""}{Math.abs(dl).toFixed(1)}</span>}
+                      {!rearing && dl !== null && <span className={`delta ${dl < 0 ? "soft" : "good"}`}> {dl > 0 ? "▲" : dl < 0 ? "▼" : ""}{Math.abs(dl).toFixed(1)}</span>}
                       {!rearing && <StdNote v={a?.lay} s={std.get(h.house.id)?.std_lay} lo={std.get(h.house.id)?.std_lay_low} refMeta={refOf(h.house.id)} label={t("산란율 (최근 7일 평균)")} unit="%" />}
                     </td>}
                     {has("mortality") && <td className="num">{int(a?.deaths)}<small className="muted-c"> {a?.deathPct != null ? `${a.deathPct.toFixed(2)}%` : ""}</small></td>}
@@ -339,17 +339,16 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk", embed
       </section>
     ) },
   };
-  // 처음 구성: 오늘 확인할 것 → 이 농장 공통 항목 숫자 카드 → 계사별 상태 → 추이(왼쪽) + 접종·부검(오른쪽) → 나머지
+  // 처음 구성: 외부 환경 → 이 농장 공통 항목 숫자 카드 → 계사별 상태 → 추이(왼쪽) + 접종·부검(오른쪽) → 나머지
   const builtin = (c: MetricCatalog | null) => {
     const S = (k: string, x: number, y: number, w: number, h: number) => ({ i: `sec-${k}`, type: "section" as const, section: k, x, y, w, h });
-    const kpis = coreKpis(c, 22);
+    const kpis = coreKpis(c, 12);
     // 공통 항목 숫자 카드 바로 아래에 7일 평균 비교 (현장에서 가장 많이 보는 기준)
-    const wy = 22 + Math.ceil(kpis.length / 4) * 4;
+    const wy = 12 + Math.ceil(kpis.length / 4) * 4;
     const weekly = kpis.length ? [{ i: "weekly", type: "weekly" as const, x: 0, y: wy, w: 12, h: 12 }] : [];
     const ky = wy + (weekly.length ? 12 : 0);
     return [
-      S("briefing", 0, 0, 12, 10),
-      S("weather", 0, 10, 12, 12),
+      S("weather", 0, 0, 12, 12),
       ...kpis,
       ...weekly,
       S("signals", 0, ky, 12, 10),
@@ -373,7 +372,8 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk", embed
       <div className="bh bf is-embedded">
         {stale && <p className="bf-stale">{t("마지막 기록이 {d}이라 그날 기준으로 보여 줍니다", { d: asOf! })}</p>}
         {tabs}
-        {barn ? <BarnDash token={token} farmId={farmId} /> : <><ConsultationPanel key={farmId} farmId={farmId} token={token} name={name} role={myRole} />
+        {barn ? <BarnDash token={token} farmId={farmId} /> : <><AdviceBoard key={`a${farmId}`} token={token} farmId={farmId} />
+        <ConsultationPanel key={farmId} farmId={farmId} token={token} name={name} role={myRole} />
         <Board board="farm_ops" scope={`farm:${farmId}`} token={token} farmId={farmId} catalog={cat} sections={sections} builtin={builtin} /></>}
       </div>
     );
@@ -418,6 +418,7 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk", embed
 
       {tabs}
       {barn ? <BarnDash token={token} farmId={farmId} /> : <>
+      <AdviceBoard key={`a${farmId}`} token={token} farmId={farmId} />
       <ConsultationPanel key={farmId} farmId={farmId} token={token} name={name} role={myRole} />
       <Board board="farm_ops" scope={`farm:${farmId}`} token={token} farmId={farmId} catalog={cat} sections={sections} builtin={builtin} />
       </>}

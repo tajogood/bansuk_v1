@@ -50,7 +50,6 @@ def get_briefing(farm_id: int, ref: int | None = None, user: User = Depends(curr
         # 단가·수익은 농장주만 (반석과 직원에게는 보내지 않는다)
         out["money"] = None
         out["economics"] = None
-        out["alerts"] = [a for a in out["alerts"] if a["kind"] != "cull"]
         for h in out["houses"]:
             h.pop("money", None)
             h.pop("cull", None)

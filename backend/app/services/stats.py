@@ -29,7 +29,7 @@ from statistics import NormalDist, median
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from ..models import DailyRecord, Farm, Flock, FlockLocation, House
+from ..models import DailyRecord, Farm, Flock
 from .flocks import age_days, flock_location_at, starting_count
 from .metrics import compute
 from .references import Resolver, used
@@ -381,6 +381,10 @@ def _light_now(recs: list[DailyRecord], as_of: dt.date, kw: float) -> dict | Non
     return s if s and s["change"] < 0 and s["since"] and s["since"] <= days[0].isoformat() else None  # 사흘 내내
 
 
+def light_now(recs: list[DailyRecord], as_of: dt.date, cfg: dict) -> dict | None:
+    return _light_now(recs, as_of, SENS[cfg["sensitivity"]][0])
+
+
 def hours_text(h: float) -> str:
     m = round(h * 60)
     return f"{m // 60}시간" + (f" {m % 60}분" if m % 60 else "")
@@ -432,11 +436,10 @@ def alerts_for(item: dict, res: dict[str, dict], as_of: dt.date, cfg: dict | Non
         elif m in ("water", "feed"):
             d = (v / exp - 1) * 100
             what = "수당 음수" if m == "water" else "수당 사료"
-            tail = " 급수 감소는 질병의 첫 신호일 수 있습니다." if m == "water" else ""
             out.append({"level": level, "house": hname, "kind": "water" if m == "water" else "feed_intake",
                         "title": f"{what} {v:.0f}{UNIT[m]} · 예상보다 {abs(d):.0f}% 적음",
-                        "detail": (f"지난 7일 평균 {exp:.0f}{UNIT[m]}." if fixed else
-                                   f"예상 {exp:.0f}{UNIT[m]}, 이 동의 평소 흔들림 ±{sig:.1f}%.") + tail})
+                        "detail": f"지난 7일 평균 {exp:.0f}{UNIT[m]}" if fixed else
+                                  f"예상 {exp:.0f}{UNIT[m]}, 이 동의 평소 흔들림 ±{sig:.1f}%"})
         elif m == "mort":
             birds = item["recs"][-1].bird_count if item["recs"] else None
             pct = v / birds * 100 if birds else None
@@ -545,8 +548,6 @@ def _forecast_house(item: dict, refs, origin: dt.date, days: int) -> list[float]
 
 
 def forecast(items: list[dict], breed, as_of: dt.date, weeks: int = 8) -> dict:
-    from .references import standard
-
     rows = []
     total = [0.0] * weeks
     for it in items:
@@ -726,16 +727,6 @@ def dashboard(db: Session, farm: Farm, breed, cfg: dict, today: dt.date, days: i
 # 상태 단계: 정상 → 관찰 → 주의 → 긴급. 미입력은 정상이 아니라 '판정 보류'다.
 LEVELS = ("ok", "observe", "warn", "danger")
 RANK = {"missing": -1, "ok": 0, "observe": 1, "warn": 2, "danger": 3}
-NEXT_ACTION = {
-    "mort": "폐사 원인 확인, 부검 의뢰 검토",
-    "water": "급수 라인·음수기 점검",
-    "feed_intake": "급이기·사료 상태 점검",
-    "lay": "산란 추이·사료·환기 확인",
-    "lay_drift": "최근 2~6주 추세 검토",
-    "light": "점등 타이머 확인",
-    "data": "수수(분모) 기록 확인",
-    "missing": "기록 입력 요청",
-}
 
 
 def _point_level(p: dict) -> str:
@@ -776,9 +767,12 @@ def farm_signals(db: Session, farm: Farm, breed, cfg: dict, today: dt.date, days
 def _farm_signals(db: Session, farm: Farm, breed, cfg: dict, today: dt.date, days: int) -> dict:
     as_of = as_of_date(db, farm, today)
     dates = [(today - dt.timedelta(days=days - 1 - i)).isoformat() for i in range(days)]
+    from .advice import actions
+
+    acts = actions(db, farm.consultancy_id)  # 다음 조치: 조언 규칙의 첫 할 일
     if not as_of:
         return {"as_of": None, "stale_days": None, "dates": dates, "houses": [], "level": "missing",
-                "evidence": [], "action": NEXT_ACTION["missing"], "counts": {}}
+                "evidence": [], "action": acts.get("missing"), "counts": {}}
     items = current_houses(db, farm, as_of, lookback=days + 110)
     houses = []
     evidence: list[dict] = []
@@ -797,7 +791,7 @@ def _farm_signals(db: Session, farm: Farm, breed, cfg: dict, today: dt.date, day
                     by_date[p["date"]] = lv
                 if lv != "ok":
                     why[p["date"]].append(f"{LABEL[m]} {_short(m, p)}")
-                    reasons[p["date"]].append(_reason(m, p, lv))
+                    reasons[p["date"]].append(_reason(m, p, lv, acts))
         alerts = alerts_for(it, res, as_of, cfg)
         for a in alerts:  # 점등은 지표 선이 없으므로 칸 색과 이유를 여기서 맞춘다
             if a["kind"] == "light":
@@ -811,7 +805,7 @@ def _farm_signals(db: Session, farm: Farm, breed, cfg: dict, today: dt.date, day
                 rs = sorted(reasons.get(d, []), key=lambda r: -RANK[r["level"]])
                 cells.append({"date": d, "level": by_date.get(d, "ok"), "why": why.get(d) or None, "reasons": rs or None})
         for a in alerts:
-            evidence.append({**a, "house_id": it["house"].id})
+            evidence.append({**a, "house_id": it["house"].id, "action": acts.get(a["kind"])})
         last_rec = it["recs"][-1].date if it["recs"] else None
         today_cell = next((c for c in cells if c["date"] == as_of.isoformat()), None)
         h_level = today_cell["level"] if today_cell else "missing"
@@ -834,9 +828,9 @@ def _farm_signals(db: Session, farm: Farm, breed, cfg: dict, today: dt.date, day
     if stale >= 2 and level != "danger":
         level = "missing"
     if level == "missing":
-        action = NEXT_ACTION["missing"]
+        action = acts.get("missing")
     elif evidence:
-        action = NEXT_ACTION.get(evidence[0]["kind"], "추세 확인")
+        action = evidence[0]["action"]
     else:
         action = None
     counts = {lv: sum(1 for h in houses if h["level"] == lv) for lv in ("danger", "warn", "observe", "ok", "missing")}
@@ -844,7 +838,7 @@ def _farm_signals(db: Session, farm: Farm, breed, cfg: dict, today: dt.date, day
             "evidence": evidence[:6], "action": action, "counts": counts}
 
 
-def _reason(m: str, p: dict, lv: str) -> dict:
+def _reason(m: str, p: dict, lv: str, acts: dict[str, str]) -> dict:
     """계사별 상태 칸에 마우스를 올렸을 때 보여 줄 근거 한 줄 (글은 화면에서 만든다)."""
     f = p.get("flag")
     kind = "drift" if f == "drift" else "spike" if m == "mort" else "observe" if lv == "observe" else "drop"
@@ -853,7 +847,7 @@ def _reason(m: str, p: dict, lv: str) -> dict:
     if kind == "drift":
         out["drift_gap"] = p.get("drift_gap")
         out["since"] = p.get("drift_since")
-    out["action"] = NEXT_ACTION["lay_drift" if kind == "drift" else {"feed": "feed_intake"}.get(m, m)]
+    out["action"] = acts.get("lay_drift" if kind == "drift" else m)
     return out
 
 

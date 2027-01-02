@@ -844,8 +844,6 @@ export type RefIn = {
 };
 
 /* ---------- 농장 운영: 브리핑·단가·사료 실측·출하 ---------- */
-export type BriefAlert = { level: "danger" | "warn" | "info"; house: string | null; kind: string; title: string; detail: string };
-export type BriefTodo = { kind: string; title: string; detail?: string; date?: string; case_id?: number };
 export type BriefMoney = { revenue: number; feed_cost: number; other_cost: number; profit: number; feed_cost_per_tray?: number | null; breakeven_lay?: number | null };
 export type BriefCull = { days: number; date: string; slope_week: number } | null;
 export type BriefHouse = {
@@ -870,7 +868,7 @@ export type Economics = {
   grades?: string[] | null;
 };
 export type Briefing = {
-  as_of: string | null; alerts: BriefAlert[]; todo: BriefTodo[]; houses: BriefHouse[]; feed: FeedStock[];
+  as_of: string | null; houses: BriefHouse[]; feed: FeedStock[];
   money: { farm: BriefMoney | null; houses: (BriefMoney & { house_id: number; house: string; cull: BriefCull })[]; missing?: string[] | null } | null;
   economics: Economics | null; references: RefMeta[]; withdrawals?: Withdrawal[];
   /** 동별 기준 비교에 고를 수 있는 기준과 지금 고른 것 (null 이면 자동) */
@@ -1306,6 +1304,41 @@ export const programUseApi = {
   list: (t: string) => request<ProgramUseList>("/api/program-use", {}, t),
   one: (t: string, id: number) => request<ProgramUseRecord & { periods: { label: string | null; from: string; to: string | null; reason: string | null; set_by: string | null }[]; lines: ProgramUseLine[] }>(`/api/program-use/${id}`, {}, t),
   lines: (t: string) => request<{ rows: (ProgramUseLine & { farm: string; code: string | null; breed: string | null; placed_on: string })[] }>("/api/program-use/lines", {}, t),
+};
+
+/* ---------- 아침 조언 (메모) ---------- */
+export type AdviceLevel = "danger" | "warn" | "info";
+export type AdviceAnswer = "found" | "ok" | "done";
+export type AdviceNote = {
+  id: number; day: string; as_of: string | null; first_on: string; days: number; code: string; group: "advice" | "care"; kind: string; level: AdviceLevel;
+  title: string; why: string; todo: string[]; houses: { id: number | null; flock_id?: number | null; name: string | null; level: AdviceLevel; facts: string[] }[];
+  source: string; source_url: string; answer: AdviceAnswer | null; answer_note: string; can_answer?: boolean;
+  result: { status: "recovered" | "same" | "worse" | "unknown"; houses: { house: string; on: string; value: number; status: string }[] } | null;
+};
+export type FarmAdvice = { today: string; as_of: string | null; notes: AdviceNote[]; history: AdviceNote[] };
+export type AdviceCond = { m: string; op: ">=" | "<=" | ">" | "<" | "=="; v: number };
+export type AdviceRule = {
+  id: number; code: string; group: "advice" | "care" | "entry"; kind: string; level: AdviceLevel; title: string; why: string; todo: string[]; house_kind: "all" | "laying" | "rearing";
+  months: number[]; conditions: AdviceCond[]; min_days: number; quiet_days: number; origin: "official" | "general" | "consultant"; source: string; source_url: string;
+  builtin: boolean; changed: boolean; enabled: boolean; reviewed_at: string | null; testable: boolean;
+  score?: { sent: number; found: number; ok: number; done: number; recovered: number; checked: number } | null;
+};
+export type AdviceRuleIn = Pick<AdviceRule, "title" | "level" | "why" | "house_kind" | "months" | "conditions" | "min_days" | "quiet_days" | "source" | "enabled"> & { group: "advice" | "care"; todo: string };
+export type AdviceMetrics = Record<string, { label: string; unit: string; group: string; testable: boolean }>;
+export type AdvicePreview = {
+  days: number; farms: number; house_days: number; total: number; per_farm_month: number;
+  episodes: { farm: string; farm_id: number; house: string; date: string; days: number; level: AdviceLevel; facts: string[] }[];
+};
+export const adviceApi = {
+  farm: (t: string, farmId: number) => request<FarmAdvice>(`/api/farms/${farmId}/advice`, {}, t),
+  answer: (t: string, id: number, answer: AdviceAnswer | null, note = "") => request<AdviceNote>(`/api/advice/${id}/answer`, { method: "PUT", body: JSON.stringify({ answer, note }) }, t),
+  overview: (t: string) => request<{ today: string; farms: { farm_id: number; farm: string; notes: AdviceNote[] }[] }>("/api/advice/overview", {}, t),
+  rules: (t: string) => request<{ rules: AdviceRule[]; metrics: AdviceMetrics; can_edit: boolean }>("/api/advice/rules", {}, t),
+  create: (t: string, b: AdviceRuleIn) => request<AdviceRule>("/api/advice/rules", { method: "POST", body: JSON.stringify(b) }, t),
+  edit: (t: string, id: number, b: AdviceRuleIn) => request<AdviceRule>(`/api/advice/rules/${id}`, { method: "PUT", body: JSON.stringify(b) }, t),
+  act: (t: string, id: number, act: "review" | "on" | "off" | "reset") => request<AdviceRule>(`/api/advice/rules/${id}/${act}`, { method: "POST" }, t),
+  remove: (t: string, id: number) => request<{ ok: boolean }>(`/api/advice/rules/${id}`, { method: "DELETE" }, t),
+  preview: (t: string, b: AdviceRuleIn & { farm_id?: number | null }) => request<AdvicePreview>("/api/advice/preview", { method: "POST", body: JSON.stringify(b) }, t),
 };
 
 /* ---------- 계군 비교 (x축 주령) ---------- */

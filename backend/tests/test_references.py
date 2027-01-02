@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import DailyRecord, Farm, Flock, FlockLocation, House, ReferenceSet  # noqa: E402
+from app.services.advice import evaluate  # noqa: E402
 from app.services.farmops import briefing  # noqa: E402
 from app.services.reference_data import compute  # noqa: E402
 from app.services.references import resolver, standard  # noqa: E402
@@ -56,7 +57,7 @@ def test_no_reference_means_no_comparison(db):
     row = next(h for h in b["houses"] if h.get("flock_id"))
     assert row["std_lay"] is None and row["std_feed_g"] is None and row["reference_id"] is None
     assert b["references"] == []
-    assert not [a for a in b["alerts"] if a["kind"] == "std"]
+    assert not [x for x in evaluate(db, f, T)[0] if x["kind"] == "std"]
 
 
 def test_data_reference_records_its_sample_and_method(db):
@@ -139,7 +140,7 @@ def test_no_prices_no_profit(db):
     assert farmops.day_money(r, {"xl": 5000}, 600, 45)["revenue"] > 0
     b = briefing(db, f, T)
     assert b["money"]["farm"] is None and b["money"]["missing"]
-    assert any(t["kind"] == "prices" for t in b["todo"])
+    assert any(x["kind"] == "prices" for x in evaluate(db, f, T)[0])
 
 
 def test_breeder_pdf_table_is_parsed_and_self_checked():

@@ -1,6 +1,6 @@
 "use client";
 
-/* 농장 운영 패널: 아침 브리핑(오늘 확인할 것·할 일), 수익성·손익분기, 사료 재고, 단가 설정 창.
+/* 농장 운영 패널: 수익성·손익분기, 사료 재고, 단가 설정 창.
    데스크탑 대시보드(BansukFarm)와 휴대폰 대시보드 탭이 같이 쓴다. compact 면 휴대폰용. */
 import { useEffect, useState } from "react";
 import { opsApi, type Briefing, type Economics, type FeedStock } from "@/lib/api";
@@ -15,8 +15,6 @@ export const man = (v: number | null | undefined) => {
   if (a >= 10_000) return `${Math.round(v / 10_000).toLocaleString()}만`;
   return Math.round(v).toLocaleString();
 };
-
-const LEVEL: Record<string, string> = { danger: "위험", warn: "주의", info: "확인" };
 
 /** 동별 기준 비교에 쓸 기준을 화면에서 고른 값 (농장마다 이 브라우저에만 기억, 농장 설정은 바꾸지 않음) */
 function readRef(farmId: number): number | null {
@@ -39,57 +37,6 @@ export function useBriefing(token: string, farmId: number) {
     setRefState(id);
   };
   return { brief, err, reload: () => setRev((r) => r + 1), ref, setRef };
-}
-
-export function BriefingPanel({ brief, farmId, compact = false }: { brief: Briefing | null; farmId: number; compact?: boolean }) {
-  const t = useT();
-  if (!brief) return <section className={`panel fb-brief${compact ? " is-compact" : ""}`}><div className="bh-skeleton" style={{ height: compact ? 90 : 150 }} /></section>;
-  const shown = compact ? brief.alerts.slice(0, 4) : brief.alerts;
-  const todoHref = (k: string, id?: number) =>
-    k === "input" ? `/?farm=${farmId}&mode=input` : k === "case" ? `/cases/?id=${id}` : k === "vaccine" ? `/?farm=${farmId}` : k === "disinfect" ? `/records/?farm=${farmId}&tab=disinfect` : k === "prices" ? `/?farm=${farmId}#money` : "#";
-  return (
-    <section className={`panel fb-brief${compact ? " is-compact" : ""}`}>
-      <div className="fb-col">
-        <div className="panel-head">
-          <h2>{t("오늘 확인할 것")}</h2>
-          {brief.as_of && <small className="muted-c">{t("{d} 기록 기준", { d: brief.as_of.slice(5).replace("-", "/") })}</small>}
-        </div>
-        {brief.alerts.length === 0 ? (
-          <p className="fb-ok">✓ {t("이상 신호가 없습니다")}</p>
-        ) : (
-          <ul className="fb-alerts">
-            {shown.map((a, i) => (
-              <li key={i} className={`lv-${a.level}`}>
-                <span className="fb-lv">{t(LEVEL[a.level])}</span>
-                <span className="fb-txt">
-                  <strong>{a.house && <b>{a.house}</b>}{a.title}</strong>
-                  {a.detail && <small>{a.detail}</small>}
-                </span>
-              </li>
-            ))}
-            {compact && brief.alerts.length > shown.length && <li className="fb-more">{t("외 {n}건", { n: brief.alerts.length - shown.length })}</li>}
-          </ul>
-        )}
-      </div>
-      <div className="fb-col fb-todo">
-        <div className="panel-head"><h2>{t("할 일")}</h2></div>
-        {brief.todo.length === 0 ? (
-          <p className="fb-ok">✓ {t("밀린 일이 없습니다")}</p>
-        ) : (
-          <ul>
-            {brief.todo.map((d, i) => (
-              <li key={i}>
-                <a href={todoHref(d.kind, d.case_id)}>
-                  <strong>{t(d.title)}</strong>
-                  <small>{d.date ? `${d.date.slice(5).replace("-", "/")} · ` : ""}{d.detail}</small>
-                </a>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </section>
-  );
 }
 
 export function MoneyPanel({ brief, token, farmId, onChanged, compact = false }: { brief: Briefing | null; token: string; farmId: number; onChanged: () => void; compact?: boolean }) {

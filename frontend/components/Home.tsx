@@ -1,5 +1,6 @@
 "use client";
 
+import AdviceBoard from "./AdviceBoard";
 import BansukFarm from "./BansukFarm";
 import { setViewMode } from "@/lib/viewMode";
 import UpcomingVaccinations from "./UpcomingVaccinations";
@@ -195,7 +196,10 @@ export default function Home(p: Props) {
           )}
         </>
       ) : (
-        <InputList {...p} />
+        <>
+          <AdviceBoard key={p.farmId} token={p.token} farmId={p.farmId} onMore={() => p.onTab("status")} />
+          <InputList {...p} />
+        </>
       )}
     </div>
   );

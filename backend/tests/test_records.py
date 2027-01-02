@@ -71,10 +71,12 @@ def test_medication_withdrawal_flow(client):
     lst = client.get(f"/api/farms/{fid}/medications", headers=o).json()
     assert lst["active"][0]["houses"] == ["1동"] and lst["active"][0]["dosing"] is True
     b = client.get(f"/api/farms/{fid}/briefing", headers=o).json()
-    assert any(a["kind"] == "withdrawal" for a in b["alerts"])
-    assert b["alerts"][0]["level"] == "danger"
-    assert any(a["kind"] == "quality" for a in b["alerts"]), b["alerts"]
-    assert any(t["kind"] == "disinfect" for t in b["todo"])
+    notes = client.get(f"/api/farms/{fid}/advice", headers=o).json()["notes"]
+    wd = next(n for n in notes if n["kind"] == "withdrawal")
+    assert wd["level"] == "danger" and wd["houses"][0]["name"] == "1동" and "투약 중" in wd["houses"][0]["facts"][0]
+    assert notes[0]["level"] == "danger"
+    assert any(n["kind"] == "quality" for n in notes), notes
+    assert any(n["kind"] == "disinfect" for n in notes)
     h1row = next(x for x in b["houses"] if x["house_id"] == ids["h1"])
     assert h1row["withdrawal_until"] == (T + dt.timedelta(days=7)).isoformat()
     s = client.get(f"/api/farms/{fid}/shipments", headers=o).json()
@@ -121,5 +123,4 @@ def test_biosecurity_log(client):
     assert len(client.get(f"/api/farms/{fid}/biosecurity?kind=vehicle", headers=o).json()["items"]) == 1
     # 담당은 남이 쓴 기록을 못 지운다
     assert client.delete(f"/api/farms/{fid}/biosecurity/{v.json()['id']}", headers=w).status_code == 403
-    b = client.get(f"/api/farms/{fid}/briefing", headers=o).json()
-    assert not any(t["kind"] == "disinfect" for t in b["todo"])
+    assert not any(n["kind"] == "disinfect" for n in client.get(f"/api/farms/{fid}/advice", headers=o).json()["notes"])

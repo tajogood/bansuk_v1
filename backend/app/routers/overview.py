@@ -84,7 +84,7 @@ def overview(days: int = 90, user: User = Depends(_bansuk), db: Session = Depend
         return {"level": s["level"], "stale_days": s["stale_days"], "as_of": s["as_of"], "action": s["action"],
                 "counts": s["counts"],
                 "evidence": [{"level": a["level"], "house": a["house"], "kind": a["kind"], "title": a["title"],
-                              "action": _st.NEXT_ACTION.get(a["kind"])} for a in s["evidence"][:3]]}
+                              "action": a["action"]} for a in s["evidence"][:3]]}
 
     rows = []
     for f in farms:

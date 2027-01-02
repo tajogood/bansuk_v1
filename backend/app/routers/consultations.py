@@ -20,7 +20,8 @@ from ..audit import audit
 from ..db import get_db
 from ..models import Consultancy, ConsultationPhoto as Photo, ConsultationVisit as Visit, DailyRecord as Day, Farm, House, User
 from ..security import BANSUK_ROLES, accessible_farm_ids, current_user, require_farm
-from ..services.metrics import compute, warnings
+from ..services.advice import entry_warnings, rules_of
+from ..services.metrics import compute
 from ..services.vaccines import local_today
 from ..storage import check_visit_sig, save_photo, signed_visit_url, storage
 
@@ -237,7 +238,7 @@ def move_note(db, note_id, farm_id):
         db.execute(text("UPDATE ev26_note SET farm_id=:f WHERE note_id=:n"), {"f": farm_id, "n": note_id})
 
 
-def context(rows, when):
+def context(db, rules, rows, when):
     row = rows.get(when)
     if not row:
         return [], {}
@@ -247,7 +248,7 @@ def context(rows, when):
         if not prior or prior.flock_id != row.flock_id:
             break
         history.insert(0, prior)
-    return [w for w in warnings(row, history) if w["code"] in ISSUES], values(row)
+    return [w for w in entry_warnings(db, None, row, history, rules) if w["code"] in ISSUES], values(row)
 
 
 def values(row):
@@ -273,18 +274,19 @@ def history(farm_id: int, db: Session = Depends(get_db), user: User = Depends(cu
                                                 Day.date.in_(days[start:start+500]))):
             rows[row.house_id][row.date] = row
     signals = []
+    rules = [r for r in rules_of(db, db.get(Farm, farm_id).consultancy_id) if r.group == "entry"]
     for h in houses.values():
         last = max(rows[h.id], default=None)
         if not h.active or not last or last < today - DAY*2:
             continue
-        alerts, current = context(rows[h.id], last)
+        alerts, current = context(db, rules, rows[h.id], last)
         for w in alerts:
             signals.append(dict(**w, house_id=h.id, date=last, metrics=current, matches=[]))
     items = []
     shots = photo_items(db, visits, staff)
     for v in visits:
         series = rows[v.house_id]
-        past, at = context(series, v.visited)
+        past, at = context(db, rules, series, v.visited)
         after = series.get(v.visited + DAY*7)
         later = values(after) if after and at and after.flock_id is not None and after.flock_id == series[v.visited].flock_id else {}
         item = {k:getattr(v,k) for k in ("id","provider","advisor","visited","house_id","issue",

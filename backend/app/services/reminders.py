@@ -99,6 +99,8 @@ def enabled() -> bool:
 
 _ref_day: dt.date | None = None
 _use_day: dt.date | None = None
+_advice_day: dt.date | None = None
+ADVICE_HOUR = int(os.environ.get("ADVICE_HOUR", "5"))  # 조언을 만드는 시각 (한국 시간)
 
 
 def _daily_program_use(db) -> None:
@@ -112,6 +114,22 @@ def _daily_program_use(db) -> None:
         with monitor.track("program_use"):
             sync_all(db)
         _use_day = today
+
+
+def _daily_advice(db) -> None:
+    """아침마다 농장별 조언을 만들어 둔다 (ADVICE_HOUR 시부터, 하루 한 번). 그 뒤 일보가 들어오면 화면을 열 때 다시 맞춘다."""
+    global _advice_day
+    from zoneinfo import ZoneInfo
+
+    from ..settings import LOCAL_TZ
+    from . import monitor
+    from .advice import morning
+
+    now = dt.datetime.now(ZoneInfo(LOCAL_TZ))
+    if _advice_day != now.date() and now.hour >= ADVICE_HOUR:
+        with monitor.track("advice"):
+            morning(db, now.date())
+        _advice_day = now.date()
 
 
 def _daily_references(db) -> None:
@@ -158,6 +176,8 @@ async def loop() -> None:
                         weather_sync(db)
                 except Exception:  # noqa: BLE001
                     pass
+                with SessionLocal() as db:  # 날씨와 발생 정보를 받은 뒤에
+                    _daily_advice(db)
 
             await asyncio.to_thread(work)
         except Exception:  # noqa: BLE001 — 알림 실패로 서버가 죽으면 안 된다

@@ -7,6 +7,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..models import DailyRecord, Farm, Flock
+from .advice import limit_of
 from .farmops import briefing
 from .flockcard import flock_card
 from .references import judge
@@ -22,6 +23,7 @@ def flock_board(db: Session, farm: Farm) -> dict:
         return {"as_of": None, "flocks": [], "summary": None}
     br = briefing(db, farm, last)
     move_wk = transfer_age(db, farm.id)  # 이 농장 계군들이 실제로 산란사로 옮긴 주령 (기록이 없으면 표시하지 않음)
+    cull_days = limit_of(db, farm.consultancy_id, "cull_days")  # 출하 시점을 알리는 날수 (조언 규칙에서 고친다)
     cards = []
     refs: dict[int, dict] = {r["id"]: r for r in br.get("references") or []}
     for h in br["houses"]:
@@ -55,7 +57,7 @@ def flock_board(db: Session, farm: Farm) -> dict:
                 reasons.append((lv, f"이번 주 폐사율 {weekly:.2f}% (기준 위쪽 {wk[0]['std_mort_week_high']:.2f}%)"))
         if h.get("withdrawal_until"):
             reasons.append(("watch", f"휴약 중 ~{h['withdrawal_until'][5:].replace('-', '/')}"))
-        if h.get("cull") and h["cull"]["days"] <= 30:
+        if h.get("cull") and cull_days is not None and h["cull"]["days"] <= cull_days:
             reasons.append(("watch", "손익분기 아래" if h["cull"]["days"] == 0 else f"약 {h['cull']['days']}일 뒤 손익분기"))
         cards.append({
             "house_id": h["house_id"], "house": h["house"], "flock_id": flock.id, "flock": flock.name or flock.placed_on.isoformat(),
