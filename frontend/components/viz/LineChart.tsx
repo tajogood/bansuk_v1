@@ -31,6 +31,7 @@ export default function LineChart({
   yMin,
   yMax,
   label,
+  digits = 1,
 }: {
   dates: string[];
   series: Series[];
@@ -44,6 +45,8 @@ export default function LineChart({
   yMin?: number;
   yMax?: number;
   label?: string;
+  /** 말풍선 값의 소수 자리 */
+  digits?: number;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(800);
@@ -122,7 +125,8 @@ export default function LineChart({
   };
   const xTicks = useMemo(() => {
     const k = Math.max(2, Math.min(8, Math.floor(iw / 90)));
-    return Array.from({ length: k }, (_, j) => Math.round((j / (k - 1)) * (n - 1)));
+    // 점이 칸보다 적으면 같은 자리가 겹치므로 하나만 남긴다 (key 가 겹치면 옛 눈금이 남는다)
+    return [...new Set(Array.from({ length: k }, (_, j) => Math.round((j / (k - 1)) * Math.max(0, n - 1))))];
   }, [iw, n]);
 
   const move = (e: React.MouseEvent<SVGSVGElement>) => {
@@ -236,7 +240,7 @@ export default function LineChart({
               <span className="lc-swatch" style={{ background: colorOf(s, i) }} />
               <span className="lc-tip-name">{s.name}</span>
               <b>
-                {(v as number).toFixed(1)}
+                {(v as number).toFixed(digits)}
                 {unit}
               </b>
             </div>

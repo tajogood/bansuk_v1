@@ -821,6 +821,33 @@ export const HELP: HelpTopic[] = [
   },
 
   {
+    id: "flock-compare",
+    group: G.farm,
+    title: l("계군 비교", "Flock comparison"),
+    match: (x) => path("/flock-compare")(x),
+    summary: l("입추한 때가 다른 계군들을 같은 주령에 맞춰 겹쳐 봅니다. 가로는 늘 주령이고, 세로는 산란율·폐사율·사료 같은 지표 가운데 고릅니다.", "Line up flocks placed at different times by week of age. The horizontal axis is always age; choose the measure for the vertical axis."),
+    sections: [
+      {
+        title: l("비교하기", "Comparing"),
+        steps: [
+          l("'계군 고르기'에서 8개까지 고릅니다. 지난 계군과 지금 계군, 다른 동끼리도 됩니다.", "Choose up to eight flocks: past and current, or from different houses."),
+          l("'기준과의 차이'를 누르면 품종이 달라도 저마다의 기준보다 얼마나 높고 낮은지로 봅니다.", "Difference from reference shows each flock against its own reference, so different breeds can be compared."),
+          l("그래프 아래 점은 접종·부검·투약한 때입니다. 누르면 날짜와 내용이 나옵니다.", "The marks under the chart are vaccinations, necropsies and treatments. Click one for its date and details."),
+          l("아래 표는 모두 같은 주령일 때의 값입니다. 막대를 옮겨 주령을 바꿉니다.", "The table shows every flock at the same age. Move the slider to change the week."),
+        ],
+      },
+      {
+        title: l("누적을 읽을 때", "Reading cumulative values"),
+        steps: [
+          l("누적 산란수와 누적 폐사율은 18주령 수수로 나눕니다. 20주령이 지나 기록을 시작한 계군은 앞이 빠져 누적을 내지 않습니다.", "Cumulative eggs and mortality divide by birds at week 18. They are not shown for flocks whose records start after week 20."),
+          l("육성동에서 산란동으로 옮겨 온 계군은 육성 때 기록이 앞에 이어집니다.", "For flocks moved from a rearing house, the rearing records are joined in front."),
+        ],
+      },
+    ],
+    terms: ["age", "lay_rate"],
+    related: ["house-plan"],
+  },
+  {
     id: "house-plan",
     group: G.farm,
     title: l("계사 일정표", "House schedule"),

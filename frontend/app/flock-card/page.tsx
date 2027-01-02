@@ -72,6 +72,7 @@ export default function FlockCardPage() {
             {card ? <><b className="fc-no">{card.flock.code ?? card.flock.name ?? t("{d} 입추", { d: card.flock.placed_on })}</b>{s ? ` · ${ageText(s.age_weeks, s.age_days)}` : ""}</> : " "}
           </p>
         </div>
+        {flockId > 0 && <a className="btn-ghost fc-print fc-vs" href={`/flock-compare/?farm=${farmId}&keys=f${flockId}`}>{t("다른 계군과 비교")}</a>}
         <button type="button" className="btn-ghost fc-print" onClick={() => window.print()}>{t("인쇄")}</button>
       </header>
       {err && <p className="warn warn-error">{err}</p>}
@@ -82,13 +83,15 @@ export default function FlockCardPage() {
       ) : (
         <>
           <p className="fc-note">
-            {t("{w}주령 수수 {n}수를 기준으로 누적합니다 (입추 {p}수).", { n: s.base_birds.toLocaleString(), w: s.from_week, p: s.placed.toLocaleString() })}
+            {s.base_birds == null
+              ? t("{w}주령부터 기록을 시작해 앞부분이 빠졌습니다. 같은 주령끼리 견줄 수 없어 누적은 내지 않습니다.", { w: s.from_week })
+              : t("{w}주령 수수 {n}수를 기준으로 누적합니다 (입추 {p}수).", { n: s.base_birds.toLocaleString(), w: s.from_week, p: s.placed.toLocaleString() })}
           </p>
           <p className="fc-note"><RefSource refs={card.reference ? [card.reference] : []} detail manageLink={!!session && !session.user.role.startsWith("farm_")} /></p>
           <section className="fc-sum">
             <div>
               <span>{t("입추수당 누적 산란")}</span>
-              <strong>{f1(s.hh_eggs)}<small>{t("개")}</small></strong>
+              <strong>{f1(s.hh_eggs)}{s.hh_eggs != null && <small>{t("개")}</small>}</strong>
               <em className={hhGap == null ? "" : s.std_hh_eggs_low != null ? (s.hh_eggs != null && s.hh_eggs < s.std_hh_eggs_low ? "down" : "up") : ""}>
                 <RefInfo refs={refs} compare={{ label: t("입추수당 누적 산란"), value: s.hh_eggs, mid: s.std_hh_eggs, lo: s.std_hh_eggs_low, unit: t("개") }}>
                   {t("기준 {v}", { v: f1(s.std_hh_eggs) })}{hhGap != null && ` (${hhGap >= 0 ? "+" : ""}${f1(hhGap)})`}
@@ -97,10 +100,10 @@ export default function FlockCardPage() {
             </div>
             <div>
               <span>{t("생존율")}</span>
-              <strong>{f1(s.livability, 1)}<small>%</small></strong>
+              <strong>{f1(s.livability, 1)}{s.livability != null && <small>%</small>}</strong>
               <em className={mGap == null || s.std_mort_cum_high == null ? "" : s.mort_cum_pct != null && s.mort_cum_pct > s.std_mort_cum_high ? "down" : "up"}>
                 <RefInfo refs={refs} compare={{ label: t("누적 폐사율"), value: s.mort_cum_pct, mid: s.std_mort_cum, hi: s.std_mort_cum_high, unit: "%", digits: 2 }}>
-                  {t("누적 폐사 {v}% · 기준 {s}%", { v: f1(s.mort_cum_pct, 2), s: f1(s.std_mort_cum, 1) })}
+                  {s.mort_cum_pct != null && t("누적 폐사 {v}% · 기준 {s}%", { v: f1(s.mort_cum_pct, 2), s: f1(s.std_mort_cum, 1) })}
                 </RefInfo>
               </em>
             </div>
@@ -111,7 +114,7 @@ export default function FlockCardPage() {
             </div>
             <div>
               <span>{t("입추수당 누적 난중량")}</span>
-              <strong>{f1(s.hh_mass_kg, 2)}<small>kg</small></strong>
+              <strong>{f1(s.hh_mass_kg, 2)}{s.hh_mass_kg != null && <small>kg</small>}</strong>
               <em>{t("누적 사료요구율 {v}", { v: f1(s.fcr, 2) })}</em>
             </div>
           </section>
@@ -139,7 +142,7 @@ export default function FlockCardPage() {
                 <thead><tr><th>{t("계군")}</th><th>{t("입추")}</th><th>{t("산란율")}</th><th>{t("누적 산란 (입추수당)")}</th><th>{t("누적 폐사")}</th></tr></thead>
                 <tbody>
                   <tr className="is-me">
-                    <td>{t("이 계군")}</td><td>{card.flock.placed_on}</td><td>{f1(weeks.at(-1)?.lay)}%</td><td>{f1(s.hh_eggs)}</td><td>{f1(s.mort_cum_pct, 2)}%</td>
+                    <td>{t("이 계군")}</td><td>{card.flock.placed_on}</td><td>{f1(weeks.at(-1)?.lay)}%</td><td>{f1(s.hh_eggs)}</td><td>{s.mort_cum_pct == null ? "–" : `${f1(s.mort_cum_pct, 2)}%`}</td>
                   </tr>
                   {card.peers.map((p) => (
                     <tr key={p.id}>
@@ -147,7 +150,7 @@ export default function FlockCardPage() {
                       <td>{p.placed_on}</td>
                       <td>{p.at_same_week ? `${f1(p.at_same_week.lay)}%` : "–"}</td>
                       <td>{p.at_same_week ? f1(p.at_same_week.hh_eggs) : t("이 주령 기록 없음")}</td>
-                      <td>{p.at_same_week ? `${f1(p.at_same_week.mort_cum_pct, 2)}%` : "–"}</td>
+                      <td>{p.at_same_week?.mort_cum_pct != null ? `${f1(p.at_same_week.mort_cum_pct, 2)}%` : "–"}</td>
                     </tr>
                   ))}
                 </tbody>

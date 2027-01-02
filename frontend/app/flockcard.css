@@ -1,5 +1,6 @@
 /* 계군 성적표 */
 .fc .sh-head .fc-print { margin-left: auto; min-height: 38px; padding: 0 14px; font-size: 14px; }
+.fc .sh-head .fc-vs + .fc-print { margin-left: 0; }
 .fc-note { margin: 0 0 12px; font-size: 13px; color: var(--bs-ink-3, #7b8780); }
 .fc-sum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 14px; border: 1px solid var(--bs-line, #e1e5df); border-radius: 12px; background: var(--bs-surface, #fff); overflow: hidden; }
 .fc-sum > div { display: flex; flex-direction: column; gap: 2px; padding: 16px 20px; border-right: 1px solid var(--bs-line-2, #eef1ec); }

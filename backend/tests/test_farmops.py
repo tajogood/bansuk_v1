@@ -96,6 +96,13 @@ def test_flock_card(client):
     h = {"Authorization": "Bearer " + client.post("/api/auth/login", json={"login": em("01000000000"), "pin": "1234"}).json()["token"]}
     fid = client.ids["farm"]
     flock_id = client.get(f"/api/farms/{fid}/flocks", headers=h).json()["flocks"][0]["id"]
+    # 42주령부터 적은 계군은 앞이 빠졌으므로 누적을 내지 않는다
+    late = client.get(f"/api/flocks/{flock_id}/card", headers=h).json()["summary"]
+    assert late["late_start"] and late["hh_eggs"] is None and late["mort_cum_pct"] is None and late["fcr"]
+    db = SessionLocal()
+    db.get(Flock, flock_id).placed_on = T - dt.timedelta(days=14 + 18 * 7 - 1)  # 첫 기록이 18주령 첫날
+    db.commit()
+    db.close()
     r = client.get(f"/api/flocks/{flock_id}/card", headers=h)
     assert r.status_code == 200, r.text
     c = r.json()
@@ -134,6 +141,6 @@ def test_flock_board(client):
     d = r.json()
     assert "flocks" in d, d
     c = d["flocks"][0]
-    assert c["hh_eggs"] and c["weeks"] and c["level"] in ("ok", "watch", "bad")
+    assert c["hh_eggs"] is None and c["weeks"] and c["level"] in ("ok", "watch", "bad")
     assert c["cull"] is None  # 반석에는 손익분기 정보 없음
     assert d["summary"]["laying"] == 1 and d["summary"]["birds"] > 0

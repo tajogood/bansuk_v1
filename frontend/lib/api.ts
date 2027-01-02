@@ -963,7 +963,7 @@ export type FlockCard = {
   flock: { id: number; name: string | null; code?: string | null; age_days?: number; placed_on: string; status: string; closed_on: string | null };
   reference: RefMeta | null;
   summary: {
-    age_weeks: number; age_days?: number | null; flock_code?: string | null; from_week: number; placed: number; base_birds: number; birds: number | null; hh_eggs: number | null; std_hh_eggs: number | null;
+    age_weeks: number; age_days?: number | null; flock_code?: string | null; from_week: number; placed: number; base_birds: number | null; late_start: boolean; birds: number | null; hh_eggs: number | null; std_hh_eggs: number | null;
     mort_cum_pct: number | null; std_mort_cum: number | null; livability: number | null; peak_lay: number | null; peak_week: number | null;
     std_hh_eggs_low?: number | null; std_mort_cum_high?: number | null;
     weeks_over_90: number; hh_mass_kg: number | null; fcr: number | null;
@@ -1306,6 +1306,24 @@ export const programUseApi = {
   list: (t: string) => request<ProgramUseList>("/api/program-use", {}, t),
   one: (t: string, id: number) => request<ProgramUseRecord & { periods: { label: string | null; from: string; to: string | null; reason: string | null; set_by: string | null }[]; lines: ProgramUseLine[] }>(`/api/program-use/${id}`, {}, t),
   lines: (t: string) => request<{ rows: (ProgramUseLine & { farm: string; code: string | null; breed: string | null; placed_on: string })[] }>("/api/program-use/lines", {}, t),
+};
+
+/* ---------- 계군 비교 (x축 주령) ---------- */
+export type CompareOption = {
+  key: string; farm_id: number; farm: string; house: string | null; rearing: boolean; code: string | null; breed: string | null; placed_on: string;
+  closed: boolean; from_week: number; to_week: number; program: string | null; left_on: string | null;
+};
+export type CompareMetric = { key: string; label: string; unit: string; digits: number; ref: boolean; better: boolean | null };
+export type CompareEvent = { date: string; age_days: number; kind: "vacc" | "case" | "med"; text: string };
+export type CompareFlock = {
+  key: string; farm: string; house: string | null; code: string | null; breed: string | null; program: string | null; born: string; placed_on: string;
+  closed_on: string | null; left_on: string | null; weeks: Record<string, Record<string, number | null>>; std: Record<string, Record<string, number>>;
+  reference_id: number | null; cum_from: number | null; missing: number; events: CompareEvent[];
+};
+export type FlockCompare = { metrics: CompareMetric[]; flocks: CompareFlock[]; references: RefMeta[] };
+export const flockCompareApi = {
+  options: (t: string) => request<{ max: number; flocks: CompareOption[] }>("/api/flock-compare/options", {}, t),
+  get: (t: string, keys: string[]) => request<FlockCompare>(`/api/flock-compare?keys=${keys.join(",")}`, {}, t),
 };
 
 /* ---------- 계사 일정표 ---------- */

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ApiError, vaccinesApi } from "@/lib/api";
 import { k, tr, useLang, useT } from "@/lib/i18n";
 import type { AdviceItem, CompareSide, Coverage, DiffRow, HistoryRow, LineageVersion, ProgramHistory } from "@/lib/types";
+import LineChart from "@/components/viz/LineChart";
 import ProgramTimeline from "./ProgramTimeline";
 import ProgramSheet from "./ProgramSheet";
 import { useProgramView } from "./programView";
@@ -123,12 +124,25 @@ export default function Lineage({
   if (!data) return <p className="cs-muted">{t("불러오는 중")}</p>;
   const v = data.versions.find((x) => x.id === sel) ?? data.versions[data.versions.length - 1];
   if (!v) return <p className="cs-muted">{t("버전이 없습니다")}</p>;
-  const withLay = data.versions.map((x) => {
-    const lays = x.flocks.map((f) => f.lay).filter(Boolean) as NonNullable<LineageVersion["flocks"][number]["lay"]>[];
-    return { v: x, avg: lays.length ? lays.reduce((a, b) => a + b.avg_lay, 0) / lays.length : null, peak: lays.length ? Math.max(...lays.map((l) => l.peak7_lay ?? 0)) : null, n: lays.length };
-  });
-  const anyLay = withLay.some((x) => x.avg != null);
-  const maxPeak = Math.max(100, ...withLay.map((x) => x.peak ?? 0));
+  // 버전 비교는 같은 주령끼리만 한다: 어린 계군과 늙은 계군의 평균을 견주면 프로그램이 아니라 주령 차이가 나온다
+  const curves = data.versions.map((x, i) => {
+    const fl = x.flocks.filter((f) => Object.keys(f.lay_weeks).length > 0);
+    const by: Record<string, number> = {};
+    for (const w of new Set(fl.flatMap((f) => Object.keys(f.lay_weeks)))) {
+      const vs = fl.map((f) => f.lay_weeks[w]).filter((n) => n != null);
+      by[w] = vs.reduce((a, b) => a + b, 0) / vs.length;
+    }
+    return { v: x, by, fl, n: fl.length, color: `var(--bs-c${i % 8})` };
+  }).filter((x) => x.n > 0);
+  const layWeeks = curves.flatMap((x) => Object.keys(x.by).map(Number));
+  const axis = layWeeks.length ? Array.from({ length: Math.max(...layWeeks) - Math.min(...layWeeks) + 1 }, (_, i) => Math.min(...layWeeks) + i) : [];
+  const mine = curves.find((x) => x.v.id === v.id);
+  const against = (x: (typeof curves)[number]) => {
+    const ws = mine ? Object.keys(x.by).filter((w) => w in mine.by).map(Number).sort((a, b) => a - b) : [];
+    const mean = (by: Record<string, number>) => ws.reduce((a, w) => a + by[w], 0) / ws.length;
+    return ws.length ? { a: ws[0], b: ws[ws.length - 1], n: ws.length, me: mean(mine!.by), it: mean(x.by) } : null;
+  };
+  const cmpKeys = v.flocks.filter((f) => Object.keys(f.lay_weeks).length > 0).slice(0, 8).map((f) => (f.use_id ? `r${f.use_id}` : `f${f.id}`));
 
   const doFork = async () => {
     if (!fork) return;
@@ -309,25 +323,33 @@ export default function Lineage({
               </section>
             </aside>
           </div>
-          {anyLay && (
+          {curves.length > 0 && (
             <section className="panel ln-compare">
               <div className="panel-head">
-                <h2>{t("버전별 산란 성적")}</h2>
-                <span className="cs-muted">{t("적용 계군의 산란 기록 평균 · 7일 평균 최고 (농장 자체 과거 성적과 비교)")}</span>
+                <div>
+                  <h2>{t("버전별 산란 성적")}</h2>
+                  <span className="cs-muted">{t("계군마다 한 줄이고, 색이 버전입니다. 아래 숫자는 같은 주령끼리 평균한 값입니다")}</span>
+                </div>
+                {cmpKeys.length > 0 && <a className="btn-ghost" href={`/flock-compare/?keys=${cmpKeys.join(",")}`}>{t("{l} 계군끼리 비교", { l: `v${v.version}` })}</a>}
               </div>
-              <div className="ln-bars">
-                {withLay.map((x) => (
-                  <div key={x.v.id} className={`ln-bar${x.v.id === v.id ? " is-sel" : ""}`} onClick={() => setSel(x.v.id)}>
-                    <div className="ln-bar-track">
-                      {x.peak != null && <span className="ln-bar-peak" style={{ height: `${(x.peak / maxPeak) * 100}%` }} title={`${x.peak.toFixed(1)}%`} />}
-                      {x.avg != null && <span className="ln-bar-avg" style={{ height: `${(x.avg / maxPeak) * 100}%` }} title={`${x.avg.toFixed(1)}%`} />}
-                    </div>
-                    <span className="ln-bar-val">{x.avg != null ? `${x.avg.toFixed(1)}%` : "–"}</span>
-                    <span className="ln-bar-label">v{x.v.version}</span>
-                    <span className="cs-muted ln-bar-n">{x.n ? t("계군 {n}", { n: x.n }) : ""}</span>
-                  </div>
-                ))}
-              </div>
+              <LineChart dates={axis.map(String)} unit="%" height={260} fmtDate={(w) => t("{n}주", { n: w })} tipDate={(w) => t("{n}주령", { n: w })} label={t("버전별 산란 성적")}
+                series={curves.flatMap((x) => x.fl.map((f) => ({ id: `${x.v.id}-${f.id}`, name: `v${x.v.version} ${f.farm ?? ""} ${f.house ?? ""}`, color: x.color, values: axis.map((w) => f.lay_weeks[w] ?? null) })))} />
+              <ul className="ln-vs">
+                {curves.map((x) => {
+                  const r = x.v.id === v.id ? null : against(x);
+                  return (
+                    <li key={x.v.id}>
+                      <i style={{ background: x.color }} />
+                      <button type="button" className="link-btn" aria-pressed={x.v.id === v.id} onClick={() => setSel(x.v.id)}>v{x.v.version}</button>
+                      <span className="cs-muted">{t("계군 {n}", { n: x.n })}</span>
+                      {x.v.id === v.id ? <span>{t("지금 보는 버전")}</span>
+                        : r ? <span>{t("같은 {a}~{b}주령에서 {l} {x}%, {o} {y}% ({d}%p)", { a: r.a, b: r.b, l: `v${v.version}`, o: `v${x.v.version}`, x: r.me.toFixed(1), y: r.it.toFixed(1), d: `${r.it - r.me > 0 ? "+" : ""}${(r.it - r.me).toFixed(1)}` })}</span>
+                          : <span className="cs-muted">{t("겹치는 주령이 없어 견줄 수 없습니다")}</span>}
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="cs-muted">{t("농장과 계절이 다르면 차이가 모두 프로그램 때문은 아닙니다. 계군 수가 적을 때는 참고로만 보세요.")}</p>
             </section>
           )}
         </>

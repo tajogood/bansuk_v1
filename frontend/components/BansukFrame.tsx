@@ -236,6 +236,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
     if (u.pathname.startsWith("/flock-card")) u.pathname = "/";
     u.searchParams.set("farm", String(id));
     u.searchParams.delete("flock");
+    u.searchParams.delete("keys");
     go(stripBase(u.pathname) + u.search);
   };
   const role = s.user.role;
@@ -254,6 +255,7 @@ export default function BansukFrame({ children }: { children: React.ReactNode })
   ] : role === "lab_researcher" ? researcherItems : !isBansuk ? farmItems : [
     { href: "/", label: t("전체 농장 현황"), group: t("대시보드"), icon: "home" },
     { href: "/benchmark/", label: t("농장 성적 비교"), group: t("대시보드"), icon: "chart" },
+    { href: "/flock-compare/", label: t("계군 비교"), group: t("대시보드"), icon: "chart" },
     { href: "/group/", label: t("그룹 현황"), group: t("대시보드"), icon: "farm" },
     { href: "/biosec/", label: t("방역 현황"), group: t("대시보드"), icon: "shield" },
     { href: "/cases/", label: t("폐사·부검"), group: t("현황"), icon: "case" },

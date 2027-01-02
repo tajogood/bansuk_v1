@@ -11,6 +11,7 @@ import { ageOf } from "@/lib/format";
 import { k, useLang, useT } from "@/lib/i18n";
 import type { ProgramSummary } from "@/lib/types";
 import { KINDS, ROUTES, diseasesText } from "@/lib/vaccines";
+import { saveCsv } from "@/lib/csv";
 
 type State = ProgramUseFlock["state"];
 const STATES: State[] = ["on", "from", "off", "unset"];
@@ -23,19 +24,6 @@ function useOriginText() {
 function useStateLabel() {
   const t = useT();
   return (s: State) => (s === "on" ? t("적용 중") : s === "from" ? t("육성 때 적용") : s === "off" ? t("적용 안 함") : t("기록 없음"));
-}
-
-function saveCsv(name: string, rows: (string | number | null | undefined)[][]) {
-  const esc = (v: string | number | null | undefined) => {
-    const s = v == null ? "" : String(v);
-    const safe = /^[=+\-@]/.test(s) && Number.isNaN(Number(s)) ? `'${s}` : s; // 엑셀이 수식으로 읽지 않게
-    return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
-  };
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob(["\ufeff" + rows.map((r) => r.map(esc).join(",")).join("\n")], { type: "text/csv;charset=utf-8" }));
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(a.href);
 }
 
 function Mark({ token, flocks, programs, today, onClose, onSaved }: { token: string; flocks: ProgramUseFlock[]; programs: ProgramSummary[]; today: string; onClose: () => void; onSaved: () => void }) {

@@ -12,6 +12,11 @@ from .references import band, resolver, standard
 from .flocks import age_days
 
 
+# 누적은 18주령(산란사 입식) 수수를 기준으로 쌓는다. 20주령이 지나 적기 시작한 계군은 앞부분이 빠져 같은 주령의 다른 계군·기준과
+# 견줄 수 없으므로 누적을 내지 않는다 (자체 데이터 기준에도 섞이지 않게).
+START, LATE = 18, 20
+
+
 def _age_now(f: Flock) -> int:
     end = min(dt.date.today(), f.closed_on) if f.closed_on else dt.date.today()
     return age_days(f, end)
@@ -29,14 +34,12 @@ def flock_card(db: Session, flock: Flock, compare: bool = True) -> dict:
     for r in recs:
         by_week[age_days(flock, r.date) // 7].append(r)
 
-    # 누적 기준: 산란계 관례대로 18주령(산란사 입식) 수수. 기록이 그 뒤부터면 첫 기록 수수.
-    START = 18
     base_week = next((w for w in sorted(by_week) if w >= START), None)
     base = None
     if base_week is not None:
         first = by_week[base_week][0]
         base = (first.bird_count or 0) + (first.mortality or 0) + (first.cull or 0) or None
-    base = base or placed
+    base = (base or placed) if base_week is None or base_week <= LATE else None
 
     weeks = []
     cum_eggs = cum_mass = cum_loss = cum_feed = 0.0
@@ -99,7 +102,7 @@ def flock_card(db: Session, flock: Flock, compare: bool = True) -> dict:
             "livability": round(100 - last["mort_cum_pct"], 2) if last["mort_cum_pct"] is not None else None,
             "peak_lay": peak["lay"] if peak else None, "peak_week": peak["week"] if peak else None,
             "weeks_over_90": sum(1 for x in laying if x["lay"] >= 90),
-            "hh_mass_kg": last["hh_mass_kg"], "fcr": round(fcr, 2) if fcr else None,
+            "late_start": base is None, "hh_mass_kg": last["hh_mass_kg"], "fcr": round(fcr, 2) if fcr else None,
         }
     # 같은 농장의 다른 계군: 같은 주령끼리 비교 (최근 입추 5개)
     peers = []

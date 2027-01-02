@@ -1,0 +1,57 @@
+/* 계군 비교 */
+.fcmp .panel { margin-bottom: 14px; }
+.fcmp-chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-height: 34px; }
+.fcmp-chip { display: inline-flex; align-items: center; gap: 7px; padding: 4px 4px 4px 11px; border: 1px solid var(--bs-line, #d6ddd8); border-radius: 9px; font-size: 14px; font-weight: 600; }
+.fcmp-chip i, .fcmp-dot { flex: none; display: inline-block; width: 11px; height: 11px; border-radius: 3px; }
+.fcmp-dot { margin-right: 7px; }
+.fcmp-chip button { width: 28px; height: 28px; border: 0; border-radius: 7px; background: none; color: var(--bs-ink-3, #6b746f); font: inherit; font-size: 17px; line-height: 1; cursor: pointer; }
+.fcmp-chip button:hover { background: var(--bs-line-2, #eef1ef); color: var(--bs-ink, #17241d); }
+.fcmp-hint { font-size: 14px; color: var(--bs-ink-2, #48554e); }
+.fcmp-pick details { margin-top: 10px; }
+.fcmp-pick summary { width: fit-content; padding: 6px 0; font-size: 14px; font-weight: 600; color: var(--bs-barn, #1f6b4f); cursor: pointer; }
+.fcmp-find { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 8px; }
+.fcmp-find select, .fcmp-find input { min-height: 40px; padding: 0 12px; border: 1px solid var(--bs-line, #d6ddd8); border-radius: 9px; background: var(--bs-surface-solid, #fff); color: inherit; font: inherit; font-size: 15px; }
+.fcmp-find input { flex: 1 1 240px; max-width: 420px; }
+.fcmp-list { max-height: 300px; margin: 0; padding: 0; overflow-y: auto; list-style: none; border-top: 1px solid var(--bs-line-2, #eef1ef); }
+.fcmp-list label { display: grid; grid-template-columns: 20px minmax(120px, 1.1fr) minmax(110px, 0.8fr) minmax(120px, 0.9fr) 2fr; gap: 10px; align-items: center; padding: 9px 4px; border-bottom: 1px solid var(--bs-line-2, #eef1ef); font-size: 14px; cursor: pointer; }
+.fcmp-list label:hover { background: var(--bs-line-2, #f4f6f4); }
+.fcmp-list label.is-off { opacity: 0.5; cursor: default; }
+.fcmp-list input { width: 18px; height: 18px; margin: 0; accent-color: var(--bs-barn, #1f6b4f); }
+.fcmp-list small { font-size: 13px; color: var(--bs-ink-3, #6b746f); }
+.fcmp-metrics { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.fcmp-metrics button { min-height: 36px; padding: 0 13px; border: 1px solid var(--bs-line, #d6ddd8); border-radius: 9px; background: none; color: inherit; font: inherit; font-size: 14px; cursor: pointer; }
+.fcmp-metrics button[aria-pressed="true"] { border-color: #1f6b4f; background: #1f6b4f; color: #fff; font-weight: 600; }
+.fcmp-tools { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 10px; }
+.fcmp-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 8px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--bs-ink-2, #48554e); }
+.fcmp-legend i { display: inline-block; width: 16px; height: 3px; margin-right: 6px; border-radius: 2px; vertical-align: middle; background: var(--c); }
+.fcmp-legend i.is-dash { background: repeating-linear-gradient(90deg, var(--c) 0 4px, transparent 4px 7px); }
+/* 사건 줄: 그래프와 같은 가로 위치 (LineChart 안쪽 여백 왼쪽 44, 오른쪽 16) */
+.fcmp-ev { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--bs-line-2, #eef1ef); }
+.fcmp-evkey { display: flex; gap: 16px; margin-bottom: 4px; font-size: 13px; color: var(--bs-ink-2, #48554e); }
+.fcmp-evkey i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; }
+.fcmp-evrow { position: relative; height: 26px; padding: 0 16px 0 44px; }
+.fcmp-evrow > b { position: absolute; left: 16px; top: 8px; width: 11px; height: 11px; border-radius: 3px; }
+.fcmp-evrow > div { position: relative; height: 100%; border-bottom: 1px solid var(--bs-line-2, #eef1ef); }
+.fcmp-evrow button { position: absolute; top: 7px; width: 12px; height: 12px; margin-left: -6px; padding: 0; border: 0; cursor: pointer; }
+.fcmp-evrow button::after { content: ""; position: absolute; inset: -7px -4px; }
+.fcmp-evrow button[aria-pressed="true"], .fcmp-evrow button:focus-visible { outline: 2px solid var(--bs-ink, #17241d); outline-offset: 2px; }
+.fcmp .k-vacc { border-radius: 50%; background: var(--bs-barn, #1f6b4f); }
+.fcmp .k-case { background: var(--bs-bad, #b42318); transform: rotate(45deg); }
+.fcmp .k-med { border-radius: 2px; background: #2d74a8; }
+.fcmp-evtext { margin: 8px 0 0; font-size: 14px; }
+.fcmp-week { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-bottom: 12px; font-size: 14px; }
+.fcmp-week input { flex: 1 1 200px; max-width: 420px; accent-color: var(--bs-barn, #1f6b4f); }
+.fcmp-week small { font-size: 13px; color: var(--bs-ink-3, #6b746f); }
+.fcmp-table th, .fcmp-table td { white-space: nowrap; }
+.fcmp-table.sh-table th.num, .fcmp-table.sh-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.fcmp-table td small { margin-left: 1px; color: var(--bs-ink-3, #6b746f); }
+.fcmp-table td:first-child em { margin-left: 18px; }
+.fcmp-table td em { display: block; font-size: 12px; font-style: normal; color: var(--bs-ink-3, #6b746f); }
+.fcmp-table .is-cur { background: var(--bs-line-2, #f1f4f1); font-weight: 700; }
+.fcmp-table .is-cur em { font-weight: 400; }
+.fcmp-note { margin: 10px 0 0; font-size: 13px; color: var(--bs-ink-3, #6b746f); }
+@media (max-width: 720px) {
+  .fcmp-list label { grid-template-columns: 20px 1fr auto; }
+  .fcmp-list label span:nth-of-type(2) { grid-column: 2; }
+  .fcmp-list label small { grid-column: 2 / -1; }
+}

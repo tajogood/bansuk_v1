@@ -139,10 +139,11 @@ app.include_router(farmops.router)
 app.include_router(setup.router)
 app.include_router(records.router)
 app.include_router(farm_reports.router)
-from .routers import house_plan, program_use  # noqa: E402
+from .routers import flock_compare, house_plan, program_use  # noqa: E402
 
 app.include_router(house_plan.router)
 app.include_router(program_use.router)
+app.include_router(flock_compare.router)
 app.include_router(ventilation.router)
 app.include_router(barns.router)
 app.include_router(groups.router)
