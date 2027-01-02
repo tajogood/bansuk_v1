@@ -408,6 +408,7 @@ export default function BansukFarm({ token, farmId, farms, who = "bansuk", embed
           ) : (
             <>
               <a className="btn-ghost" href={`/clinic/?farm=${farmId}`}>{t("진료 자료")}</a>
+              <a className="btn-ghost" href={`/house-plan/?farm=${farmId}`}>{t("계사 일정표")}</a>
               <a className="btn-ghost" href={`/flocks/?farm=${farmId}`}>{t("계군 관리")}</a>
               <a className="btn-primary" href={`/report/?farm=${farmId}`}>{t("성적 보고서")}</a>
             </>

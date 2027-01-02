@@ -155,7 +155,7 @@ export default function VaccinationPage() {
   const [vaccines, setVaccines] = useState<VaccineItem[]>([]);
   const [sheet, setSheet] = useState<{ row: ScheduleRow | null } | null>(null);
   const [assignOpen, setAssignOpen] = useState(false);
-  const [pick, setPick] = useState<number | "">("");
+  const [pick, setPick] = useState<number | "" | "none">(""); // none: 적용 안 함
   const [from, setFrom] = useState(todayLocal());
   const [reason, setReason] = useState("");
   const [showDone, setShowDone] = useState(false);
@@ -243,7 +243,7 @@ export default function VaccinationPage() {
               <h2>{ageOf(d.flock.age_days)}</h2>
               <div className="vx-program">
                 <span>{t("백신 프로그램")}<Tip term="program_version" /></span>
-                <strong>{d.current?.label ?? t("적용 안 함")}</strong>
+                <strong>{d.current?.label ?? (d.current ? t("적용 안 함") : t("기록 없음"))}</strong>
                 {d.current?.label && <small className="cs-muted">{t("{d}부터", { d: d.current.from })}</small>}
                 {d.can_edit && (
                   <button type="button" className="link-btn" onClick={() => setAssignOpen(!assignOpen)}>
@@ -272,14 +272,14 @@ export default function VaccinationPage() {
                 <h3>{t("프로그램 적용·변경")}</h3>
                 <label>
                   {t("프로그램")}
-                  <select value={pick} onChange={(e) => setPick(e.target.value === "none" ? "" : Number(e.target.value))}>
+                  <select value={pick} onChange={(e) => setPick(e.target.value === "none" || !e.target.value ? (e.target.value as "" | "none") : Number(e.target.value))}>
                     <option value="">{t("고르세요")}</option>
                     {programs.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.label}
                       </option>
                     ))}
-                    <option value="none">{t("프로그램 중단")}</option>
+                    <option value="none">{d.current?.label ? t("프로그램 중단") : t("적용 안 함")}</option>
                   </select>
                 </label>
                 <label>
@@ -294,9 +294,10 @@ export default function VaccinationPage() {
                   <button
                     type="button"
                     className="cs-primary"
+                    disabled={pick === ""}
                     onClick={async () => {
                       try {
-                        setData(await vaccinesApi.assign(session.token, d.flock.id, { program_id: pick === "" ? null : Number(pick), from_date: from, reason: reason || null }));
+                        setData(await vaccinesApi.assign(session.token, d.flock.id, { program_id: pick === "none" ? null : Number(pick), from_date: from, reason: reason || null }));
                         setAssignOpen(false);
                         setReason("");
                         flash(t("프로그램을 저장했습니다"));

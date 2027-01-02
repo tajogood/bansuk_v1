@@ -111,6 +111,10 @@ def _daily_references(db) -> None:
     if _ref_day != today:
         with monitor.track("references"):
             compute_all(db)
+        from .program_use import sync_all
+
+        with monitor.track("program_use"):
+            sync_all(db)  # 프로그램 적용 기록 보관: 산란 성적 요약까지
         _ref_day = today
 
 

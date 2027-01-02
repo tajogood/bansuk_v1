@@ -174,7 +174,7 @@ def briefing(db: Session, farm: Farm, today: dt.date, ref: int | None = None) ->
         cfg = stats.settings_of(e.alert_settings)
         for item in stats.current_houses(db, farm, as_of, lookback=110):
             if item["recs"] and item["recs"][-1].date == as_of:
-                alerts.extend(stats.alerts_for(item, stats.house_metrics(item, refs, cfg), as_of))
+                alerts.extend(stats.alerts_for(item, stats.house_metrics(item, refs, cfg), as_of, cfg))
 
     for h in houses:
         recs = by_house.get(h.id, [])

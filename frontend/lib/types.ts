@@ -461,7 +461,7 @@ export type LayStats = { days: number; avg_lay: number; peak7_lay: number | null
 export type LineageVersion = {
   id: number; version: number; label: string; active: boolean; status?: string; farm: string | null; created_at: string | null; created_by: string | null;
   ref_date: string | null; description: string | null; change_log: ChangeLog[]; diff: DiffRow[]; items: AdviceItem[]; validation: Validation[]; coverage?: Coverage[];
-  flocks: (AdviceFlock & { farm: string | null; from: string; lay: LayStats | null })[];
+  flocks: (AdviceFlock & { farm: string | null; from: string; lay: LayStats | null; left_on?: string })[];
 };
 export type SignalRow = { id: number; scope: "national" | "region" | "farm"; region: string | null; farm_id: number | null; farm: string | null; disease: string; kind: "outbreak" | "damage" | "risk"; from_date: string; to_date: string | null; note: string | null; created_by: string | null; active: boolean };
 export type AutoSignal = { disease: string; count: number; confirmed: number; regions: [string, number][]; farms: number; last: string; trending: boolean };

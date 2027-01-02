@@ -745,6 +745,58 @@ class FlockProgram(Base):
     set_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
 
 
+class ProgramUse(Base):
+    """프로그램 적용 기록 보관: 컨설팅사 × 계군 한 줄. 농장이 컨설팅 대상에서 빠지거나 지워져도 남는다.
+
+    그래서 농장·계군·프로그램은 번호만 적고 외래키를 걸지 않으며, 이름·일정·접종을 그때 내용 그대로 복사해 둔다.
+    services/program_use.py 가 관련 기록이 바뀔 때마다 맞추고, 농장이 빠지면(left_on) 그 시점 내용으로 굳힌다.
+    단가·금액은 담지 않는다."""
+
+    __tablename__ = "program_use"
+    __table_args__ = (UniqueConstraint("consultancy_id", "flock_id", name="uq_program_use"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    consultancy_id: Mapped[int | None] = mapped_column(ForeignKey("consultancy.id"), index=True)
+    farm_id: Mapped[int] = mapped_column(Integer, index=True)
+    farm_name: Mapped[str] = mapped_column(String(100))
+    region: Mapped[str | None] = mapped_column(String(100))
+    flock_id: Mapped[int] = mapped_column(Integer, index=True)
+    flock_code: Mapped[str | None] = mapped_column(String(60))
+    houses: Mapped[list] = mapped_column(JSON, default=list)  # [{name, kind, from, to}]
+    breed: Mapped[str | None] = mapped_column(String(50))
+    hatchery: Mapped[str | None] = mapped_column(String(100))
+    placed_on: Mapped[dt.date] = mapped_column(Date)
+    placed_count: Mapped[int] = mapped_column(Integer)
+    closed_on: Mapped[dt.date | None] = mapped_column(Date)
+    state: Mapped[str] = mapped_column(String(8))  # on(적용 중) | off(적용 안 함) | unset(접종만 있고 프로그램 기록 없음)
+    program_id: Mapped[int | None] = mapped_column(Integer, index=True)  # 마지막으로 적용한 버전
+    program_label: Mapped[str | None] = mapped_column(String(120))
+    periods: Mapped[list] = mapped_column(JSON, default=list)  # [{program_id, name, version, label, from, to, reason, set_by, items: [...]}]
+    shots: Mapped[list] = mapped_column(JSON, default=list)  # 실제 접종 [{date, age_days, vaccine, kind, components, route, birds, lot, planned_age, by}]
+    lay: Mapped[dict | None] = mapped_column(JSON)  # 산란 성적 요약 (버전 화면의 것과 같은 값)
+    left_on: Mapped[dt.date | None] = mapped_column(Date)  # 컨설팅 대상에서 빠진 날. 이 뒤로는 바꾸지 않는다
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class HousePlan(Base):
+    """계사 일정: 앞으로의 입추·이동·출하·청소. 실제로 일어난 일은 계군 기록에서 읽고 여기에는 예정만 둔다."""
+
+    __tablename__ = "house_plan"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farm.id", ondelete="CASCADE"), index=True)
+    house_id: Mapped[int] = mapped_column(ForeignKey("house.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(8))  # in(입추·전입) | out(출하·전출) | clean(청소·소독) | work(수리·공사)
+    start: Mapped[dt.date] = mapped_column(Date)
+    end: Mapped[dt.date] = mapped_column(Date)
+    count: Mapped[int | None] = mapped_column(Integer)
+    note: Mapped[str | None] = mapped_column(String(300))
+    done: Mapped[bool] = mapped_column(Boolean, default=False)  # 청소·수리는 손으로, 입추·출하는 계군 기록으로 끝난 것을 안다
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
+
+
 class Vaccination(Base):
     """실제 접종 기록 (반석이 직접 접종)."""
 

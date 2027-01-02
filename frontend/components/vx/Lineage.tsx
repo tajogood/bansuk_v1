@@ -285,12 +285,13 @@ export default function Lineage({
                   <ul className="ln-flocks">
                     {v.flocks.map((f) => (
                       <li key={f.id}>
-                        <a href={`/vaccination/?flock=${f.id}`}>
+                        <a href={f.left_on ? "/vaccines/?tab=use" : `/vaccination/?flock=${f.id}`}>
                           <strong>
                             {f.farm} · {f.house} {f.name ? `· ${f.name}` : ""}
                           </strong>
                           <span className="cs-muted">
                             {t("입추 {d}", { d: fmtDate(f.placed_on) })} · {t("{d}일령", { d: f.age_days })} · {f.house_kind === "rearing" ? t("육성동") : t("산란동")}
+                            {f.left_on && <> · {t("{d} 컨설팅 끝, 보관 기록", { d: f.left_on })}</>}
                           </span>
                         </a>
                         {f.lay ? (

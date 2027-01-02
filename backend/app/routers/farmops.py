@@ -296,6 +296,7 @@ class MetricSetting(BaseModel):
 class AlertSettingsIn(BaseModel):
     sensitivity: Literal["low", "normal", "high"] = "normal"
     metrics: dict[Literal["lay", "water", "feed", "mort"], MetricSetting] = Field(default_factory=dict)
+    light: Literal["auto", "off"] = "auto"  # 산란동 점등이 줄었을 때
 
 
 def _alert_payload(db: Session, farm: Farm, cfg: dict) -> dict:

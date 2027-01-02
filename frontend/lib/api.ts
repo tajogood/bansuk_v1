@@ -1,6 +1,8 @@
 import { go, stripBase } from "@/lib/base";
 import { reportNetwork } from "./monitor";
 import type {
+  LayStats,
+  VaccineComponent,
   OpinionGuide,
   OeCase,
   OePhrase,
@@ -1067,7 +1069,7 @@ export const groupApi = {
 /* ---------- 경보 설정 · 통계 분석 ---------- */
 export type StatMetric = "lay" | "water" | "feed" | "mort";
 export type AlertMode = "auto" | "fixed" | "off";
-export type AlertSettings = { sensitivity: "low" | "normal" | "high"; metrics: Record<StatMetric, { mode: AlertMode; fixed: number }> };
+export type AlertSettings = { sensitivity: "low" | "normal" | "high"; metrics: Record<StatMetric, { mode: AlertMode; fixed: number }>; light: "auto" | "off" };
 export type AlertPreview = Record<StatMetric, { alerts: number; house_days: number; per_house_month: number | null }>;
 export type AlertSettingsPayload = { settings: AlertSettings; defaults: AlertSettings; preview: AlertPreview | null; preview_days: number; as_of: string | null; labels: Record<StatMetric, string> };
 export type StatPoint = { date: string; value: number; expected?: number | null; lo?: number; hi?: number; z?: number; flag?: "warn" | "danger" | "drift"; drift_gap?: number; drift_since?: string | null };
@@ -1287,6 +1289,37 @@ export const farmReportsApi = {
   clinic: (t: string, f: number, b: { house_ids: number[] | null; days: number }) => request<Clinic>(`/api/farms/${f}/clinic`, sPost(b), t),
   outlook: (t: string, f: number) => request<Outlook>(`/api/farms/${f}/outlook`, {}, t),
   documents: (t: string, f: number, from: string, to: string, kinds: string[]) => request<FarmDocs>(`/api/farms/${f}/documents?from=${from}&to=${to}&kinds=${kinds.join(",")}`, {}, t),
+};
+
+/* ---------- 프로그램 적용 기록 (컨설팅사) ---------- */
+export type ProgramUseFlock = { flock_id: number; farm_id: number; farm: string; house: string | null; house_kind: string | null; code: string | null; placed_on: string; age_days: number; state: "on" | "off" | "unset"; program_id: number | null; label: string | null; since: string | null; reason: string | null };
+export type ProgramUseRecord = { id: number; farm: string; region: string | null; flock_id: number; code: string | null; houses: string[]; breed: string | null; placed_on: string; placed_count: number; closed_on: string | null; state: "on" | "off" | "unset"; label: string | null; programs: string[]; shots: number; due: number; done: number; lay: LayStats | null; left_on: string | null; updated_at: string | null };
+export type ProgramUseLine = { program: string | null; planned_age: number | null; planned_on: string | null; vaccine: string | null; kind: string | null; components: VaccineComponent[]; route: string | null; dose: string | null; condition: string | null; date: string | null; age: number | null; lot: string | null; birds: number | null; by: string | null; status: "done" | "missed" | "upcoming" | "optional" | "extra" };
+export type ProgramUseList = { today: string; flocks: ProgramUseFlock[]; records: ProgramUseRecord[] };
+export const programUseApi = {
+  list: (t: string) => request<ProgramUseList>("/api/program-use", {}, t),
+  one: (t: string, id: number) => request<ProgramUseRecord & { periods: { label: string | null; from: string; to: string | null; reason: string | null; set_by: string | null }[]; lines: ProgramUseLine[] }>(`/api/program-use/${id}`, {}, t),
+  lines: (t: string) => request<{ rows: (ProgramUseLine & { farm: string; code: string | null; breed: string | null; placed_on: string })[] }>("/api/program-use/lines", {}, t),
+};
+
+/* ---------- 계사 일정표 ---------- */
+export type PlanKind = "in" | "out" | "clean" | "work";
+export type HousePlanIn = { house_id: number; kind: PlanKind; start: string; end: string; count?: number | null; note?: string | null; done?: boolean };
+export type HousePlanItem = { id: number; kind: PlanKind; start: string; end: string; count: number | null; note: string | null; done: boolean; late: boolean };
+type Usual = { value: number; low: number; high: number; n: number } | null;
+export type HouseSchedule = {
+  today: string; can_edit: boolean; first: string | null;
+  houses: { house_id: number; house: string; kind: string; capacity: number | null; empty_since: string | null; cleans: string[]; guess: { date: string; age_days: number; n: number } | null; plans: HousePlanItem[];
+    stays: { flock_id: number; code: string | null; breed: string | null; from: string; to: string | null; age_in: number; age_out: number | null; count: number; placed_on: string; how: string | null }[];
+    gaps: { from: string; to: string; days: number; cleans: number }[] }[];
+  usual: Record<string, { gap: Usual; out_age: Usual }>;
+  warnings: { level: "info" | "warn" | "danger"; house: string; code: "in_full" | "out_empty" | "short_gap" | "no_clean" | "work_full" | "late"; date: string; kind?: PlanKind; days?: number; low?: number; n?: number }[];
+};
+export const housePlanApi = {
+  get: (t: string, f: number) => request<HouseSchedule>(`/api/farms/${f}/house-schedule`, {}, t),
+  add: (t: string, f: number, b: HousePlanIn) => request<HouseSchedule>(`/api/farms/${f}/house-schedule`, sPost(b), t),
+  update: (t: string, f: number, id: number, b: HousePlanIn) => request<HouseSchedule>(`/api/farms/${f}/house-schedule/${id}`, { method: "PUT", body: JSON.stringify(b) }, t),
+  remove: (t: string, f: number, id: number) => request<HouseSchedule>(`/api/farms/${f}/house-schedule/${id}`, { method: "DELETE" }, t),
 };
 
 /* ---------- 계사 환기 시뮬레이션 ---------- */

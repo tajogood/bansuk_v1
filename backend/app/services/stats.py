@@ -13,6 +13,9 @@
 흔들림 폭 = 최근 56일 잔차의 MAD × 1.4826 (튀는 날에 덜 휘둘리는 표준편차). 14일이 안 쌓이면 기본값.
 점수 z = 잔차 ÷ 흔들림 폭. 민감도에 따라 z 가 기준을 넘으면 주의·위험.
 
+점등(산란동): 그 동이 전에 적던 점등 시간의 중앙값과 견준다. 평소 적는 값이 흔들리는 폭을 넘게 줄고 사흘 넘게 이어지면 알린다.
+산란율이 서서히 떨어질 때는 그 무렵 점등이 바뀌었는지도 함께 알려 준다.
+
 서서히 나빠짐(산란율): 2~6주 전 수준으로 본 기대값과의 차이를 CUSUM 으로 누적한다. 하루로는
 기준을 넘지 않지만 2주 내내 조금씩 낮은 흐름을 잡는다.
 """
@@ -74,6 +77,7 @@ def settings_of(raw: dict | None) -> dict:
         except (TypeError, ValueError):
             pass
         out["metrics"][m] = d
+    out["light"] = "off" if raw.get("light") == "off" else "auto"
     return out
 
 
@@ -345,13 +349,57 @@ def house_metrics(item: dict, breed, cfg: dict) -> dict[str, dict]:
     return {m: analyze(item["recs"], item["flock"], breed, m, cfg) for m in METRICS if laying or m != "lay"}
 
 
+# ---------------------------------------------------------------- 점등
+
+def light_shift(recs: list[DailyRecord], pivot: dt.date, kw: float = 3.0) -> dict | None:
+    """pivot 앞 3주와 pivot 부터의 점등 시간(중앙값)을 견준다. 기록이 모자라면 None.
+
+    change: 바뀐 시간 수. 평소 흔들림(MAD) 의 kw 배 안이면 0 으로 본다. since: 줄거나 는 값이 이어지기 시작한 날."""
+    vals = [(r.date, float(r.light_hours)) for r in recs if r.light_hours]
+    old = [v for d, v in vals if pivot - dt.timedelta(days=21) <= d < pivot]
+    new = [(d, v) for d, v in vals if d >= pivot]
+    if len(old) < 5 or len(new) < 3:
+        return None
+    a, b, wobble = median(old), median([v for _, v in new]), kw * _mad_sigma(old)
+    out = {"before": round(a, 2), "after": round(b, 2), "change": 0.0, "since": None}
+    if round(abs(b - a) * 60) == 0 or abs(b - a) <= wobble:
+        return out
+    out["change"] = round(b - a, 2)
+    for d, v in reversed([x for x in vals if x[0] >= pivot - dt.timedelta(days=21)]):
+        if (v - a) * (b - a) <= 0 or abs(v - a) <= wobble:
+            break
+        out["since"] = d.isoformat()
+    return out
+
+
+def _light_now(recs: list[DailyRecord], as_of: dt.date, kw: float) -> dict | None:
+    """최근 사흘의 점등이 그 앞 3주보다 줄었는지."""
+    days = [r.date for r in recs if r.light_hours and r.date <= as_of][-3:]
+    if len(days) < 3 or (as_of - days[0]).days > 7:
+        return None
+    s = light_shift([r for r in recs if r.date <= as_of], days[0], kw)
+    return s if s and s["change"] < 0 and s["since"] and s["since"] <= days[0].isoformat() else None  # 사흘 내내
+
+
+def hours_text(h: float) -> str:
+    m = round(h * 60)
+    return f"{m // 60}시간" + (f" {m % 60}분" if m % 60 else "")
+
+
 # ---------------------------------------------------------------- 경보 (아침 브리핑에서 씀)
 
-def alerts_for(item: dict, res: dict[str, dict], as_of: dt.date) -> list[dict]:
+def alerts_for(item: dict, res: dict[str, dict], as_of: dt.date, cfg: dict | None = None) -> list[dict]:
     """마지막 날 판정을 경보 문장으로. 브리핑의 alert 형식(level, house, kind, title, detail)."""
     out = []
     hname = item["house"].name
     day = as_of.isoformat()
+    cfg = cfg or settings_of(None)
+    kw = SENS[cfg["sensitivity"]][0]
+    dark = _light_now(item["recs"], as_of, kw) if item["house"].kind == "laying" and cfg["light"] != "off" else None
+    if dark:
+        out.append({"level": "warn", "house": hname, "kind": "light",
+                    "title": f"점등 시간이 {hours_text(dark['before'])}에서 {hours_text(dark['after'])}으로 줄었습니다",
+                    "detail": f"{dark['since'][5:].replace('-', '/')}부터입니다. 일부러 줄인 것이 아니면 점등 타이머를 확인하세요"})
     for m, a in res.items():
         if not a["points"]:
             continue
@@ -366,9 +414,16 @@ def alerts_for(item: dict, res: dict[str, dict], as_of: dt.date) -> list[dict]:
             if f == "drift":
                 since = p.get("drift_since")
                 gap = p.get("drift_gap")
+                light = light_shift(item["recs"], dt.date.fromisoformat(since), kw) if since else None
+                if light is None:
+                    lit = ""
+                elif light["change"]:
+                    lit = f". 그 무렵 점등이 {hours_text(light['before'])}에서 {hours_text(light['after'])}으로 {'줄었습니다' if light['change'] < 0 else '늘었습니다'}"
+                else:
+                    lit = ". 그동안 점등 시간은 그대로였습니다"
                 out.append({"level": "warn", "house": hname, "kind": "lay_drift", "title": "산란율이 서서히 떨어지고 있습니다",
                             "detail": f"{since[5:].replace('-', '/') if since else '최근'}부터 2~6주 전 성적(주령 보정)보다 낮게 이어집니다"
-                                      + (f". 오늘은 {-gap:.1f}%p 낮음" if gap is not None and gap < 0 else "")})
+                                      + (f". 오늘은 {-gap:.1f}%p 낮음" if gap is not None and gap < 0 else "") + lit})
                 continue
             out.append({"level": level, "house": hname, "kind": "lay",
                         "title": f"산란율 {v:.1f}% · 예상보다 {exp - v:.1f}%p 낮음",
@@ -645,7 +700,7 @@ def dashboard(db: Session, farm: Farm, breed, cfg: dict, today: dt.date, days: i
     houses = []
     for it in items:
         res = house_metrics(it, breed, cfg)
-        alerts = alerts_for(it, res, as_of)  # 점의 보조 값(흔들림 폭 등)을 지우기 전에
+        alerts = alerts_for(it, res, as_of, cfg)  # 점의 보조 값(흔들림 폭 등)을 지우기 전에
         metrics = {}
         for m, a in res.items():
             pts = [p for p in a["points"] if p["date"] >= cut]
@@ -677,6 +732,7 @@ NEXT_ACTION = {
     "feed_intake": "급이기·사료 상태 점검",
     "lay": "산란 추이·사료·환기 확인",
     "lay_drift": "최근 2~6주 추세 검토",
+    "light": "점등 타이머 확인",
     "data": "수수(분모) 기록 확인",
     "missing": "기록 입력 요청",
 }
@@ -742,6 +798,11 @@ def _farm_signals(db: Session, farm: Farm, breed, cfg: dict, today: dt.date, day
                 if lv != "ok":
                     why[p["date"]].append(f"{LABEL[m]} {_short(m, p)}")
                     reasons[p["date"]].append(_reason(m, p, lv))
+        alerts = alerts_for(it, res, as_of, cfg)
+        for a in alerts:  # 점등은 지표 선이 없으므로 칸 색과 이유를 여기서 맞춘다
+            if a["kind"] == "light":
+                by_date[as_of.isoformat()] = max(by_date.get(as_of.isoformat(), "ok"), "warn", key=RANK.get)
+                why[as_of.isoformat()].append(a["title"])
         cells = []
         for d in dates:
             if d not in recorded:
@@ -749,7 +810,6 @@ def _farm_signals(db: Session, farm: Farm, breed, cfg: dict, today: dt.date, day
             else:
                 rs = sorted(reasons.get(d, []), key=lambda r: -RANK[r["level"]])
                 cells.append({"date": d, "level": by_date.get(d, "ok"), "why": why.get(d) or None, "reasons": rs or None})
-        alerts = alerts_for(it, res, as_of)
         for a in alerts:
             evidence.append({**a, "house_id": it["house"].id})
         last_rec = it["recs"][-1].date if it["recs"] else None

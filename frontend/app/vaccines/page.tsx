@@ -13,6 +13,7 @@ import type { DueRow, ProgramSummary, Session, Supplier, VaccineComponent, Vacci
 import AdviceWorkbench from "@/components/vx/AdviceWorkbench";
 import Lineage from "@/components/vx/Lineage";
 import ProgramWorkbench from "@/components/vx/ProgramWorkbench";
+import ProgramUse from "@/components/vx/ProgramUse";
 import Signals from "@/components/vx/Signals";
 import EngineRules from "@/components/vx/EngineRules";
 import VaccineInfoCard, { clearVaccineInfoCache, useVaccineInfo } from "@/components/vx/VaccineInfo";
@@ -24,7 +25,7 @@ import "../vaccines.css";
 import "../vx-advice.css";
 
 const BANSUK = new Set(["bansuk_vet", "bansuk_staff", "admin"]);
-type Tab = "due" | "advice" | "programs" | "signals" | "vaccines" | "engine";
+type Tab = "due" | "use" | "advice" | "programs" | "signals" | "vaccines" | "engine";
 
 function DueBoard({ token }: { token: string }) {
   const t = useT();
@@ -391,7 +392,7 @@ export default function VaccinesPage() {
     setSession(loadSession());
     const p = new URLSearchParams(window.location.search);
     const tb = p.get("tab") as Tab | null;
-    if (tb && ["due", "advice", "programs", "signals", "vaccines", "engine"].includes(tb)) setTab(tb);
+    if (tb && ["due", "use", "advice", "programs", "signals", "vaccines", "engine"].includes(tb)) setTab(tb);
     if (p.get("flock")) setAdviceFlock(Number(p.get("flock")));
     if (p.get("program")) {
       setLineageId(Number(p.get("program")));
@@ -457,6 +458,7 @@ export default function VaccinesPage() {
         {(
           [
             ["due", t("접종 일정")],
+            ["use", t("적용 기록")],
             ["advice", t("추천·점검")],
             ["programs", t("프로그램 {n}", { n: families.length })],
             ["signals", t("상황 신호")],
@@ -471,6 +473,7 @@ export default function VaccinesPage() {
       </nav>
       <div className="cs-body vx-body">
         {tab === "due" && <DueBoard token={session.token} />}
+        {tab === "use" && <ProgramUse token={session.token} programs={programs} flash={flash} />}
         {tab === "advice" && (
           <AdviceWorkbench
             key={adviceKey}

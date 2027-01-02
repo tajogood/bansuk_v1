@@ -30,7 +30,7 @@ def _demo_session():
 
 def SessionLocal():  # noqa: N802 — 예전 sessionmaker 이름 그대로 (모든 곳이 이걸 부른다)
     from .demo_mode import is_demo
-    from .services import flockcode  # noqa: F401 — 저장할 때 계군 고유번호를 맞추는 이벤트 등록
+    from .services import flockcode, program_use  # noqa: F401 — 저장할 때 계군 고유번호·프로그램 적용 기록을 맞추는 이벤트 등록
 
     return _demo_session() if is_demo() else _RealSession()
 

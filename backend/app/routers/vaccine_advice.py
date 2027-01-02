@@ -20,6 +20,7 @@ from ..models import (
     Flock,
     FlockLocation,
     FlockProgram,
+    ProgramUse,
     House,
     ProgramItem,
     User,
@@ -362,6 +363,14 @@ def lineage(program_id: int, user: User = Depends(_bansuk), db: Session = Depend
     names = {u.id: u.name for u in db.query(User.id, User.name)}
     farms = {f.id: f.name for f in db.query(Farm.id, Farm.name)}
     items = {v.id: rules.items_of(db, v.id) for v in versions}
+    # 컨설팅 대상에서 빠진 농장은 지금 기록을 보지 않고, 빠질 때 보관한 내용으로 보여 준다
+    left: dict[int, list] = {}
+    gone = set()
+    for r in db.query(ProgramUse).filter(cid_eq(ProgramUse.consultancy_id), ProgramUse.left_on.isnot(None)):
+        gone.add(r.flock_id)
+        for per in r.periods:
+            if per["program_id"]:
+                left.setdefault(per["program_id"], []).append((r, per))
     out = []
     prev = None
     for v in versions:
@@ -369,13 +378,21 @@ def lineage(program_id: int, user: User = Depends(_bansuk), db: Session = Depend
         flocks = []
         seen = set()
         for fp in db.query(FlockProgram).filter(FlockProgram.program_id == v.id).order_by(FlockProgram.from_date):
-            if fp.flock_id in seen:
+            if fp.flock_id in seen or fp.flock_id in gone:
                 continue
             seen.add(fp.flock_id)
             f = db.get(Flock, fp.flock_id)
             if not f:
                 continue
             flocks.append({**_flock_brief(db, f, today), "farm": farms.get(f.farm_id), "from": fp.from_date.isoformat(), "lay": lay_stats(db, f)})
+        for r, per in left.get(v.id, []):
+            if r.flock_id not in seen:
+                seen.add(r.flock_id)
+                end = min(x for x in (r.closed_on, r.left_on) if x)
+                flocks.append({"id": r.flock_id, "name": None, "code": r.flock_code, "placed_on": r.placed_on.isoformat(), "placed_count": r.placed_count,
+                               "status": "closed", "hatchery": r.hatchery, "age_days": (end - r.placed_on).days + 1,
+                               "house": r.houses[-1]["name"] if r.houses else None, "house_kind": r.houses[-1]["kind"] if r.houses else None,
+                               "farm": r.farm_name, "from": per["from"], "lay": r.lay, "left_on": r.left_on.isoformat()})
         out.append({
             "id": v.id, "version": v.version, "label": v.label, "active": v.active, "status": v.status, "farm": farms.get(v.farm_id) if v.farm_id else None,
             "created_at": v.created_at.isoformat() if v.created_at else None, "created_by": names.get(v.created_by),

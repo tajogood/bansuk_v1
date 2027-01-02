@@ -644,6 +644,18 @@ function Alerts({ can, token, farmId, done, fail }: { can: boolean; token: strin
                 </tr>
               );
             })}
+            <tr>
+              <th scope="row">{t("점등 시간")}</th>
+              <td>
+                <div className="sh-seg st-mode" role="radiogroup" aria-label={t("{m} 판정 방식", { m: t("점등 시간") })}>
+                  {([["auto", t("자동")], ["off", t("끄기")]] as const).map(([k, l]) => (
+                    <button key={k} type="button" role="radio" aria-checked={v.light === k} disabled={!can} onClick={() => change({ ...v, light: k })}>{l}</button>
+                  ))}
+                </div>
+              </td>
+              <td><span className="st-hint">{v.light === "off" ? t("알리지 않음") : t("산란동 점등이 그 앞 3주보다 줄어 사흘 이어지면")}</span></td>
+              <td className="num">–</td>
+            </tr>
           </tbody>
         </table>
         <p className="st-hint">{t("오른쪽 숫자는 지금 설정이면 지난 기록에서 경보가 뜬 날이 며칠이었을지 계산한 값입니다 (모든 계사 합계). 너무 많으면 둔감하게, 놓친 일이 있었다면 민감하게 바꿔 보세요.")}</p>

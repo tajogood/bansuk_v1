@@ -142,7 +142,7 @@ def build(db: Session, farm: Farm, house_ids: set[int] | None, days: int, now: d
         alerts = []
         if last:
             res = stats.house_metrics(it, refs, cfg)
-            alerts = [{"level": x["level"], "title": x["title"], "detail": x["detail"]} for x in stats.alerts_for(it, res, last)]
+            alerts = [{"level": x["level"], "title": x["title"], "detail": x["detail"]} for x in stats.alerts_for(it, res, last, cfg)]
         meds = [{"medicine": m.medicine_name, "from": m.start_date.isoformat(), "to": m.end_date.isoformat(), "route": m.route, "dose": m.dose,
                  "reason": m.reason, "prescriber": m.prescriber, "until": withdrawal_until(m).isoformat(), "active": withdrawal_until(m) >= today}
                 for m in db.query(MedicationLog).filter(MedicationLog.farm_id == farm.id, MedicationLog.end_date >= today - dt.timedelta(days=90))

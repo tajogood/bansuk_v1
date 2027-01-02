@@ -188,3 +188,44 @@ def test_signals_heatmap_and_overview(client):
     row = next(f for f in ov["farms"] if f["id"] == fid)
     assert row["signal"]["level"] == "danger"
     assert row["signal"]["evidence"][0]["action"]
+
+
+def _lit(hours):
+    """마지막 날이 어제인 점등 기록 (오래된 날부터)."""
+    T = local_today()
+    return [DailyRecord(date=T - dt.timedelta(days=len(hours) - i), light_hours=v) for i, v in enumerate(hours)]
+
+
+def test_light_shift():
+    T = local_today()
+    y = T - dt.timedelta(days=1)
+    now = lambda hs: stats._light_now(_lit(hs), y, 3.0)  # noqa: E731
+    assert now([16] * 24) is None
+    s = now([16] * 20 + [15.5] * 4)
+    assert (s["before"], s["after"], s["since"]) == (16, 15.5, (T - dt.timedelta(days=4)).isoformat())
+    assert now([16] * 22 + [15.5] * 2) is None  # 이틀로는 아직 (오타일 수 있다)
+    assert now([15.5] * 20 + [16] * 4) is None  # 늘어난 것은 알리지 않는다
+    assert now([16, 15.5] * 10 + [15.5] * 4) is None  # 평소에 이만큼 오르내리는 동
+    assert now([None] * 20 + [15] * 4) is None  # 견줄 기록이 없다
+    assert stats.hours_text(15.5) == "15시간 30분" and stats.hours_text(16) == "16시간"
+
+
+def test_light_alert_in_briefing(client):
+    db = SessionLocal()
+    last = local_today() - dt.timedelta(days=1)
+    hid = db.query(House).filter(House.name == "2동").one().id
+    for r in db.query(DailyRecord).filter(DailyRecord.house_id == hid):
+        r.light_hours = 15.0 if (last - r.date).days < 5 else 16.0
+    db.commit()
+    db.close()
+    h = _h(client, "01000000000")
+    get = lambda: [a for a in client.get(f"/api/farms/{client.farm_id}/briefing", headers=h).json()["alerts"] if a["kind"] == "light"]  # noqa: E731
+    a = get()
+    assert len(a) == 1 and a[0]["house"] == "2동" and "16시간에서 15시간으로" in a[0]["title"]
+    stats._cache.clear()  # 앞 시험이 같은 농장 번호로 1분 동안 남겨 둔 것
+    sig = client.get(f"/api/farms/{client.farm_id}/signals", headers=h).json()
+    assert next(x for x in sig["houses"] if x["house"] == "2동")["level"] in ("warn", "danger")
+    s = client.get(f"/api/farms/{client.farm_id}/alert-settings", headers=h).json()["settings"]
+    assert s["light"] == "auto"
+    client.put(f"/api/farms/{client.farm_id}/alert-settings", json={**s, "light": "off"}, headers=h)
+    assert get() == []

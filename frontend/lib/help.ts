@@ -463,6 +463,33 @@ export const HELP: HelpTopic[] = [
   },
 
   {
+    id: "vaccines-use",
+    group: G.vaccine,
+    title: l("적용 기록", "Program use"),
+    roles: ["staff"],
+    match: vtab("use"),
+    summary: l("계군마다 프로그램을 적용하고 있는지 적고, 지금까지 적용한 내용을 따로 보관해 둔 것을 봅니다.", "Record whether each flock is on a program, and see the kept history of every program you applied."),
+    sections: [
+      {
+        title: l("적용 여부 적기", "Recording"),
+        steps: [
+          l("'기록 없음'은 아직 아무도 적지 않은 계군입니다. '기록하기'를 눌러 적용 중이면 프로그램과 시작일을, 아니면 '적용 안 함'을 고릅니다.", "No record means nobody has recorded it yet. Choose On program with the program and start date, or No program."),
+          l("여러 계군이 같으면 왼쪽 칸을 골라 한 번에 적습니다.", "Tick several flocks to record them together."),
+        ],
+      },
+      {
+        title: l("보관 기록", "Kept records"),
+        steps: [
+          l("프로그램 일정, 실제 접종, 산란율 요약을 계군마다 저절로 복사해 둡니다. 따로 저장할 것은 없습니다.", "The schedule, actual vaccinations and a lay rate summary are copied for each flock automatically."),
+          l("농장을 '사용 안 함'으로 하거나 계약을 '검사만 의뢰'로 바꾸면 그날 내용으로 굳고, 그 뒤 농장 기록은 들어오지 않습니다.", "When a farm is deactivated or switched to test-only, the record freezes on that day and later farm data is not added."),
+          l("단가·금액과 일일 기록 원본은 보관하지 않습니다.", "Prices, amounts and raw daily records are not kept."),
+        ],
+      },
+    ],
+    terms: ["program_version"],
+    related: ["vaccines-programs"],
+  },
+  {
     id: "vaccines-advice",
     group: G.vaccine,
     title: l("추천·점검", "Recommendations & checks"),
@@ -791,6 +818,32 @@ export const HELP: HelpTopic[] = [
     related: ["report"],
   },
 
+  {
+    id: "house-plan",
+    group: G.farm,
+    title: l("계사 일정표", "House schedule"),
+    match: (x) => path("/house-plan")(x),
+    summary: l("동마다 계군이 들어오고 나간 때, 비운 기간, 앞으로의 입추·출하·청소 예정을 한 화면에서 봅니다.", "See when flocks came and went, how long houses stood empty, and planned placement, depletion and cleaning."),
+    sections: [
+      {
+        title: l("예정 만들기", "Planning"),
+        steps: [
+          l("계사 줄의 아래쪽 빈 곳을 누르거나 끌면 그 날짜로 예정이 생깁니다.", "Click or drag in the lower part of a house row to create a plan for those dates."),
+          l("막대를 끌면 날짜가 옮겨지고, 양 끝을 끌면 길이가 바뀝니다. 누르면 고치거나 지울 수 있습니다.", "Drag a bar to move it, its ends to resize it, or click it to edit or delete."),
+          l("실제 입추·출하를 계군 관리에 적으면 그 예정은 저절로 끝난 것으로 바뀝니다.", "Once the real placement or depletion is recorded, the plan is marked done."),
+        ],
+      },
+      {
+        title: l("어긋남과 '보통'", "Conflicts and usual values"),
+        steps: [
+          l("닭이 있는 동에 입추를 잡거나, 비우는 기간이 지난 어느 때보다 짧거나, 청소 예정이 없으면 위에 알려 줍니다.", "You are told when a placement overlaps birds, the empty period is shorter than ever before, or no cleaning is planned."),
+          l("'보통'과 점선은 이 농장의 지난 기록 가운데 값입니다. 정해 둔 기준이 아니라 기록이 쌓일수록 바뀝니다.", "Usual values and the dotted line are medians of this farm's own records and change as records build up."),
+        ],
+      },
+    ],
+    terms: ["age"],
+    related: ["barn3d"],
+  },
   {
     id: "barn3d",
     group: G.farm,

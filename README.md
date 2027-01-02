@@ -118,6 +118,9 @@ tools/                   실행 보조 스크립트
 - 계란·사료 단가, 기타 비용은 농장이 넣은 값만 쓴다. 빠진 단가가 있으면 수익·손익분기를 계산하지 않는다 (`farmops.price_gaps`).
 - 진료 자료 (`services/clinic.py`, `POST /api/farms/{id}/clinic`): 누른 시점의 기록을 동별로 모은다. 발행된 검사와 공유된 부검만 넣고 단가·내부 메모는 넣지 않는다. 동 담당은 맡은 동만. PDF는 화면의 `[data-sheet]`를 장마다 따로 떠서 만든다 (`components/lab/download.ts`).
 - 생산 전망 (`services/outlook.py`, `GET /api/farms/{id}/outlook`): `stats.forecast` 총량을 규격별로 나눈다. 규격 비율은 최근 28일 그대로(`now`)와 지난 계군들의 주령별 변화를 더한 것(`drift`)을 과거 여섯 시점에서 맞혀 보고 덜 틀린 쪽을 쓴다. 기준표가 끝난 뒤 주령은 표 끝 8주의 기울기를 잇는다 (`stats.lay_beyond`).
+- 계사 일정표 (`services/housecal.py`, `/api/farms/{id}/house-schedule`): 지난 일은 `flock_location`에서 읽고 예정만 `house_plan`에 둔다. 비우는 날수와 나가는 일령의 '보통'은 그 농장 기록의 중앙값이며 기록 수를 함께 준다.
+- 점등 (`stats.light_shift`): 산란동의 최근 사흘 점등이 그 앞 3주 중앙값보다 평소 흔들림을 넘게 줄면 알린다. 산란율이 서서히 떨어진다는 경보에는 그 무렵 점등 변화를 붙인다.
+- 프로그램 적용 기록 (`services/program_use.py`, `program_use`): 컨설팅사 × 계군 한 줄로 일정·접종·산란율 요약을 복사해 둔다. 농장·계군에 외래키를 걸지 않아 농장이 지워져도 남고, 농장이 컨설팅 대상에서 빠지면 그날 내용으로 굳는다. 저장 이벤트와 하루 한 번 전체 맞춤으로 채운다.
 - 점검 서류 (`services/farmdocs.py`, `GET /api/farms/{id}/documents`): 기록을 기간으로 묶은 표와 빠진 기록 목록(`gaps`, 화면에만). 법정 별지 서식의 모양을 따른 것은 아니다. 출하 기록은 농장주·관리인만 받는다.
 - 3D 계사 대시보드 (`routers/barns.py`, `components/barn/`): 실제 계사마다 크기·환기·배치(`barn_layout`)와 센서 값(`sensor_reading`)을 두고, 어제부터 앞 3일 날씨로 환기 엔진을 돌려 경고를 낸다. 배치한 물건(`items`)은 `cageRows`를 거쳐 CFD와 그림에 들어간다. 일일기록 온도의 뜻(`options.means`: 센서 평균·설정값·센서 하나·모름)에 따라 비교하거나 목표 온도로 쓴다.
 - 실측 반영 (`services/assimilate.py`, 화면 `components/vent/nudge.ts`): 어제 0시부터 잰 센서 값(`sensor_reading`)과 자리가 있으면 ① 설정 온도·최소 환기·팬 성능·닭 발열·틈새를 앙상블로 찾아 다시 풀고 ② 남는 차이를 최적 내삽으로 나눈다(6시간에 걸쳐 옅어짐). 센서가 없고 어제 일일기록 온도가 잰 값이면 ①만 한다. 잰 값은 모두 쓴다. 셋 이상 가운데 혼자 8℃ 넘게 다른 자리는 ①에서만 가볍게 보고 ②에서는 그대로 반영한다. 응답의 `fit`.
